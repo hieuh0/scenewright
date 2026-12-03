@@ -92,13 +92,19 @@ export interface QueueCoordinatorOptions {
   log?: QueueLogger;
 }
 
+/**
+ * `progressLimitMs` is fixed when the unit becomes active, from the same
+ * timeout its driver was given: a later config change must not shorten the
+ * deadline of a run that is already waiting on Flow.
+ */
 type ActiveWork =
-  | { kind: 'job'; id: string; reconcile: boolean; progressAt: number }
+  | { kind: 'job'; id: string; reconcile: boolean; progressAt: number; progressLimitMs: number }
   | {
       kind: 'batch';
       id: string;
       reconcile: boolean;
       progressAt: number;
+      progressLimitMs: number;
       downloads: Set<string>;
       /** Jobs with no result when the batch timed out: Flow Agent may still make them, so they wait for a reconcile pass. */
       deferred: Set<string>;
@@ -115,6 +121,9 @@ const WATCHDOG_MS = 30_000;
  * (for example a reload that left no content script) reaches it.
  */
 const PROGRESS_MARGIN_MS = 5 * 60 * 1000;
+
+/** How long a unit may go without a progress message: its driver timeout plus a margin. */
+const progressLimitMs = (timeoutS: number): number => timeoutS * 1000 + PROGRESS_MARGIN_MS;
 
 class JobFailure extends Error {
   constructor(
@@ -345,7 +354,7 @@ export class QueueCoordinator {
       this.schedule(0);
       return;
     }
-    const limit = this.progressLimitMs(active);
+    const limit = active.progressLimitMs;
     if (this.now() - active.progressAt > limit) {
       // Heartbeats alone do not keep a unit: its run is gone. Stop whatever is
       // left of it, then give it back. A recorded intent means reconcile only.
@@ -354,12 +363,6 @@ export class QueueCoordinator {
       this.releaseActive(why);
       this.schedule(0);
     }
-  }
-
-  /** How long the active unit may go without a progress message: its driver timeout plus a margin. */
-  private progressLimitMs(active: ActiveWork): number {
-    const config = this.config();
-    return (active.kind === 'job' ? config.job_timeout_s : config.agent_timeout_s) * 1000 + PROGRESS_MARGIN_MS;
   }
 
   /** The active unit moved forward (a driver message for it arrived). */
@@ -503,8 +506,9 @@ export class QueueCoordinator {
     const flowUrl = this.flowProjectUrl(job.project_id);
     if (!flowUrl) return this.failUnstarted(job, 'WRONG_PROJECT', 'Link the project to a Flow project first');
     if (!claimQueueJob(this.db, job.id, conn.id, this.config().lease_ttl_s)) return this.schedule(0);
-    this.active = { kind: 'job', id: job.id, reconcile: false, progressAt: this.now() };
-    this.send({ type: 'job.assign', job: this.buildClickSpec(job, extra, flowUrl) });
+    const spec = this.buildClickSpec(job, extra, flowUrl);
+    this.active = { kind: 'job', id: job.id, reconcile: false, progressAt: this.now(), progressLimitMs: progressLimitMs(spec.timeout_s) };
+    this.send({ type: 'job.assign', job: spec });
   }
 
   private startReconcileJob(job: QueueJob): void {
@@ -516,10 +520,11 @@ export class QueueCoordinator {
       return this.failUnstarted(job, 'RECONCILE_NOT_FOUND', 'Cannot reconcile: job settings or Flow project missing');
     }
     adoptQueueJob(this.db, job.id, conn.id, this.config().lease_ttl_s);
-    this.active = { kind: 'job', id: job.id, reconcile: true, progressAt: this.now() };
+    const spec = this.buildClickSpec(job, extra, flowUrl);
+    this.active = { kind: 'job', id: job.id, reconcile: true, progressAt: this.now(), progressLimitMs: progressLimitMs(spec.timeout_s) };
     this.send({
       type: 'job.reconcile',
-      job: this.buildClickSpec(job, extra, flowUrl),
+      job: spec,
       known_media_ids: job.known_media_ids ?? [],
     });
   }
@@ -580,8 +585,17 @@ export class QueueCoordinator {
       ttlSeconds: config.lease_ttl_s,
     });
     for (const { job } of members) claimQueueJob(this.db, job.id, conn.id, config.lease_ttl_s, batch.id);
-    this.active = { kind: 'batch', id: batch.id, reconcile: false, progressAt: this.now(), downloads: new Set(), deferred: new Set() };
-    this.send({ type: 'batch.assign', batch: this.batchSpec(batch, flowUrl) });
+    const spec = this.batchSpec(batch, flowUrl);
+    this.active = {
+      kind: 'batch',
+      id: batch.id,
+      reconcile: false,
+      progressAt: this.now(),
+      progressLimitMs: progressLimitMs(spec.timeout_s),
+      downloads: new Set(),
+      deferred: new Set(),
+    };
+    this.send({ type: 'batch.assign', batch: spec });
   }
 
   private startReconcileBatch(batch: AgentBatch): void {
@@ -599,8 +613,17 @@ export class QueueCoordinator {
     for (const job of listQueueJobs(this.db, { batch_id: batch.id })) {
       if (job.status === 'CLAIMED' || job.status === 'RUNNING') adoptQueueJob(this.db, job.id, conn.id, this.config().lease_ttl_s);
     }
-    this.active = { kind: 'batch', id: batch.id, reconcile: true, progressAt: this.now(), downloads: new Set(), deferred: new Set() };
-    this.send({ type: 'batch.reconcile', batch: this.batchSpec(batch, flowUrl), known_media_ids: batch.known_media_ids ?? [] });
+    const spec = this.batchSpec(batch, flowUrl);
+    this.active = {
+      kind: 'batch',
+      id: batch.id,
+      reconcile: true,
+      progressAt: this.now(),
+      progressLimitMs: progressLimitMs(spec.timeout_s),
+      downloads: new Set(),
+      deferred: new Set(),
+    };
+    this.send({ type: 'batch.reconcile', batch: spec, known_media_ids: batch.known_media_ids ?? [] });
   }
 
   private activeJob(jobId: string): QueueJob | null {

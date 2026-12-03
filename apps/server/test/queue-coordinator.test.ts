@@ -681,6 +681,37 @@ describe('releasing work the extension stopped', () => {
     }
   });
 
+  it('keeps the deadline a batch started with when agent_timeout_s is lowered while it waits', async () => {
+    await env.cleanup();
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+    try {
+      env = await createQueueTestEnv({ agent_timeout_s: 3600 });
+      ({ project, entities } = await seedProject(env.app));
+      await withReferences();
+      const { video } = await seedVideo(env.app, project.id, [{ prompt: 'Pip waits', character_names: ['Pip'] }]);
+      json(await env.app.inject({ method: 'POST', url: `/videos/${video.id}/scene-images`, payload: { orientation: 'VERTICAL' } }), 202);
+      const ext = await connect('ext-1');
+      await vi.waitFor(() => expect(ext.of('batch.assign')).toHaveLength(1));
+      const batch = ext.of('batch.assign')[0]!.batch;
+      expect(batch.timeout_s).toBe(3600);
+      await env.app.queue.receive(ext, { type: 'batch.send_intent', batch_id: batch.batch_id, visible_cost: null, known_media_ids: [] });
+      await env.app.queue.receive(ext, { type: 'batch.sent', batch_id: batch.batch_id, accepted: true });
+
+      // The user lowers the timeout while Flow Agent is still rendering.
+      json(await env.app.inject({ method: 'PATCH', url: '/queue/config', payload: { agent_timeout_s: 600 } }), 200);
+      // The waiting driver only heartbeats; 30 min is past the new limit (600 s + 5 min) but well inside the one it started with.
+      for (let t = 0; t < 15; t += 1) {
+        vi.advanceTimersByTime(120_000);
+        await env.app.queue.receive(ext, { type: 'heartbeat', job_id: null, batch_id: batch.batch_id });
+      }
+      await vi.waitFor(async () => expect((await status()).active).toMatchObject({ id: batch.batch_id, reconcile: false }));
+      expect(ext.of('abort')).toHaveLength(0);
+      expect(ext.of('batch.reconcile')).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('a warning seen outside the running driver aborts the running unit', async () => {
     const [job] = await queueReferences('click', [entity('Pip').id]);
     const ext = await connect('ext-1');
