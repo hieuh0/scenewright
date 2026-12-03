@@ -72,6 +72,7 @@ describe('click driver', () => {
     });
     expect(done.file_path).toBe(`/Users/me/Downloads/${created.id}.png`);
     expect(flow.downloads).toEqual([created.id]);
+    expect(host.downloadKinds).toEqual(['image']);
   });
 
   it('never clicks when the server refuses the submit intent', async () => {
@@ -94,6 +95,23 @@ describe('click driver', () => {
     expect(host.of('warning')[0]).toMatchObject({ kind: 'unusual_activity', job_id: 'job-1' });
     expect(host.of('job.downloaded')).toHaveLength(0);
     expect(host.of('job.failed')).toHaveLength(0);
+  });
+
+  it('re-checks for a Flow warning after the server approved and never clicks while one shows', async () => {
+    host.duringDecision = () => {
+      flow.$('#notice').textContent = 'We noticed unusual activity from your account';
+    };
+    await runClickJob(page, host, spec());
+    expect(host.events).toEqual(['submit_intent', 'warning']);
+    expect(host.of('warning')[0]).toMatchObject({ kind: 'unusual_activity', job_id: 'job-1' });
+  });
+
+  it('reports an upload that fails after its intent as not accepted, never as a preparation failure', async () => {
+    const upload = { file_url: 'http://127.0.0.1:8787/jobs/job-1/upload-file', file_name: 'owl.png', mime: 'image/png' };
+    await runClickJob(page, host, spec({ kind: 'upload', prompt: '', model_label: null, ingredients: [], upload }));
+    expect(host.events).toEqual(['submit_intent', 'job.failed']);
+    expect(host.of('job.failed')[0]).toMatchObject({ code: 'NOT_ACCEPTED' });
+    expect(host.of('job.failed')[0]?.message).toMatch(/after its intent was recorded/);
   });
 
   it('refuses to start before submitting when a warning is already visible', async () => {

@@ -24,8 +24,8 @@ export interface DriverHost {
   realClick(target: 'submit'): Promise<RealInputResult>;
   /** Real key press in the focused element through chrome.debugger. */
   realKey(key: 'Enter'): Promise<RealInputResult>;
-  /** Run `start` (which opens Flow's download menu) and wait for Chrome to save the file. */
-  download(start: () => Promise<void>, timeoutMs: number): Promise<DownloadResult>;
+  /** Run `start` (which opens Flow's download menu) and wait for Chrome to save that `media` file from Flow. */
+  download(media: 'image' | 'video', start: () => Promise<void>, timeoutMs: number): Promise<DownloadResult>;
   /** Bytes of a local file served by the Scenewright server (upload jobs). */
   fetchUpload(url: string): Promise<ArrayBuffer>;
   isAborted(): boolean;

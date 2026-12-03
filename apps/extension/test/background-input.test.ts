@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ALLOWED_CDP_METHODS, pressEnter, withInputDebugger, type DebuggerApi, type InputMethod } from '../src/background/cdp-input.js';
-import { DownloadWatcher, type DownloadDelta, type DownloadsApi } from '../src/background/downloads.js';
+import { DownloadWatcher, type DownloadDelta, type DownloadItemInfo, type DownloadsApi } from '../src/background/downloads.js';
 import { planHumanClick, runClickPlan } from '../src/background/human-mouse.js';
 
 function seeded(seed: number): () => number {
@@ -121,32 +121,57 @@ describe('Input-only debugger session', () => {
 });
 
 describe('DownloadWatcher', () => {
-  function fakeDownloads(items: Record<number, { filename: string; state: string }>) {
-    let created: ((item: { id: number }) => void) | null = null;
+  type Item = { filename: string; state: string };
+  function fakeDownloads(items: Record<number, Item>) {
+    let created: ((item: DownloadItemInfo) => void) | null = null;
     const api: DownloadsApi = {
       onCreated: { addListener: (cb) => (created = cb), removeListener: () => (created = null) },
       onChanged: { addListener: (_cb: (d: DownloadDelta) => void) => undefined, removeListener: () => undefined },
       search: ({ id }) => Promise.resolve(items[id] ? [{ id, ...items[id] }] : []),
     };
-    return { api, create: (id: number) => created?.({ id }) };
+    return { api, create: (item: DownloadItemInfo) => created?.(item) };
   }
+  const now = () => Date.parse('2026-12-04T01:00:00Z');
+  const FLOW_BLOB = { url: 'blob:https://flow.google.com/6c1f0a2e-1111-4222-8333-444455556666', referrer: '', mime: 'image/png', startTime: '2026-12-04T01:00:01Z' };
 
-  it('returns the path of the first download started after begin()', async () => {
+  it('returns the path of the Flow download started after begin()', async () => {
     const fake = fakeDownloads({ 5: { filename: '/Users/me/Downloads/Owl_573dbed7.png', state: 'complete' } });
-    const watcher = new DownloadWatcher(fake.api);
-    watcher.begin();
-    fake.create(5);
+    const watcher = new DownloadWatcher(fake.api, now);
+    watcher.begin('image');
+    fake.create({ id: 5, ...FLOW_BLOB });
     expect(await watcher.wait(2000)).toEqual({ ok: true, path: '/Users/me/Downloads/Owl_573dbed7.png' });
   });
 
-  it('times out when nothing is downloaded and reports interruptions', async () => {
-    const none = new DownloadWatcher(fakeDownloads({}).api);
-    none.begin();
-    expect(await none.wait(300)).toEqual({ ok: false, error: 'Chrome started no download' });
-    const fake = fakeDownloads({ 6: { filename: '', state: 'interrupted' } });
-    const watcher = new DownloadWatcher(fake.api);
-    watcher.begin();
-    fake.create(6);
+  it('ignores downloads the user starts meanwhile and takes the Flow file', async () => {
+    const fake = fakeDownloads({
+      1: { filename: '/Users/me/Downloads/cat.png', state: 'complete' },
+      2: { filename: '/Users/me/Downloads/old.png', state: 'complete' },
+      3: { filename: '/Users/me/Downloads/by-extension.png', state: 'complete' },
+      4: { filename: '/Users/me/Downloads/clip.mp4', state: 'complete' },
+      5: { filename: '/Users/me/Downloads/Flow_result.mp4', state: 'complete' },
+      9: { filename: '/Users/me/Downloads/Owl.png', state: 'complete' },
+    });
+    const watcher = new DownloadWatcher(fake.api, now);
+    watcher.begin('image');
+    fake.create({ id: 1, url: 'https://example.com/cat.png', referrer: 'https://example.com/', mime: 'image/png', startTime: '2026-12-04T01:00:01Z' });
+    fake.create({ id: 2, ...FLOW_BLOB, startTime: '2026-12-04T00:50:00Z' }); // started before the click
+    fake.create({ id: 3, ...FLOW_BLOB, byExtensionId: 'b'.repeat(32) });
+    fake.create({ id: 4, ...FLOW_BLOB, mime: 'video/mp4' }); // not the kind asked for
+    fake.create({ id: 5, ...FLOW_BLOB, mime: 'application/octet-stream' }); // generic type, wrong extension: skipped at completion
+    fake.create({ id: 9, url: 'https://lh3.googleusercontent.com/abc', referrer: 'https://flow.google.com/project/x', mime: 'image/png', startTime: '2026-12-04T01:00:02Z' });
+    expect(await watcher.wait(2000)).toEqual({ ok: true, path: '/Users/me/Downloads/Owl.png' });
+  });
+
+  it('times out when Flow starts nothing and reports interruptions', async () => {
+    const fake = fakeDownloads({ 1: { filename: '/Users/me/Downloads/cat.png', state: 'complete' } });
+    const none = new DownloadWatcher(fake.api, now);
+    none.begin('image');
+    fake.create({ id: 1, url: 'https://example.com/cat.png', mime: 'image/png' });
+    expect(await none.wait(300)).toEqual({ ok: false, error: 'Chrome started no download from Flow' });
+    const broken = fakeDownloads({ 6: { filename: '', state: 'interrupted' } });
+    const watcher = new DownloadWatcher(broken.api, now);
+    watcher.begin('video');
+    broken.create({ id: 6, ...FLOW_BLOB, mime: 'video/mp4' });
     expect(await watcher.wait(2000)).toMatchObject({ ok: false });
   });
 });

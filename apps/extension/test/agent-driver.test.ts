@@ -64,6 +64,15 @@ describe('agent driver', () => {
     expect(flow.agentMessages).toHaveLength(0);
   });
 
+  it('re-checks for a Flow warning after the server approved and never presses Enter while one shows', async () => {
+    host.duringDecision = () => {
+      flow.$('#notice').textContent = 'Complete the captcha to continue';
+    };
+    await runAgentBatch(page, host, batch());
+    expect(host.events).toEqual(['send_intent', 'warning']);
+    expect(flow.agentMessages).toHaveLength(0);
+  });
+
   it('pauses the queue when Flow Agent reports an error', async () => {
     flow.behaviour.agentReply = 'Something went wrong. Please try again later.';
     flow.behaviour.agentSkip = [0, 1, 2];

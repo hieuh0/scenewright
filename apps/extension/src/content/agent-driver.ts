@@ -105,6 +105,7 @@ export async function runAgentBatch(page: FlowPage, host: DriverHost, spec: Agen
     const decision = await host.sendIntent({ type: 'batch.send_intent', batch_id: spec.batch_id, visible_cost: null, known_media_ids: known.slice(0, 500) });
     if (!decision.allowed) return;
     sent = true;
+    run.guard(); // a warning may have appeared while the server decided
     page.composer().focus();
     const key = await host.realKey('Enter');
     if (!key.ok) {
@@ -152,7 +153,7 @@ export async function downloadBatchItems(
         await page.backToGrid(batch.flow_project_url);
       }
       const kind = item.kind === 'i2v' || item.kind === 'r2v' || item.kind === 't2v' ? 'video' : 'image';
-      const result = await host.download(() => page.startDownload(item.media_id, kind), DOWNLOAD_TIMEOUT_MS);
+      const result = await host.download(kind, () => page.startDownload(item.media_id, kind), DOWNLOAD_TIMEOUT_MS);
       if (result.ok) host.send({ type: 'job.downloaded', job_id: item.job_id, media, file_path: result.path });
       else host.send({ type: 'job.failed', job_id: item.job_id, code: 'DOWNLOAD_FAILED', message: result.error, failure_text: null });
     } catch (error) {

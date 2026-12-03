@@ -305,6 +305,8 @@ export class TestHost implements DriverHost {
   readonly sent: ExtensionMessage[] = [];
   readonly events: string[] = [];
   decision: Decision = { allowed: true, reason: null };
+  /** Runs while the server is deciding on an intent (e.g. Flow shows a warning meanwhile). */
+  duringDecision: (() => void) | null = null;
   clickResult: RealInputResult = { ok: true };
   aborted = false;
   readonly clock: Clock;
@@ -327,11 +329,13 @@ export class TestHost implements DriverHost {
   submitIntent(message: Extract<ExtensionMessage, { type: 'job.submit_intent' }>): Promise<Decision> {
     this.sent.push(message);
     this.events.push('submit_intent');
+    this.duringDecision?.();
     return Promise.resolve(this.decision);
   }
   sendIntent(message: Extract<ExtensionMessage, { type: 'batch.send_intent' }>): Promise<Decision> {
     this.sent.push(message);
     this.events.push('send_intent');
+    this.duringDecision?.();
     return Promise.resolve(this.decision);
   }
   realClick(): Promise<RealInputResult> {
@@ -344,7 +348,9 @@ export class TestHost implements DriverHost {
     if (this.clickResult.ok) this.flow.realEnter();
     return Promise.resolve(this.clickResult);
   }
-  async download(start: () => Promise<void>): Promise<DownloadResult> {
+  readonly downloadKinds: string[] = [];
+  async download(media: 'image' | 'video', start: () => Promise<void>): Promise<DownloadResult> {
+    this.downloadKinds.push(media);
     const before = this.flow.downloads.length;
     await start();
     const id = this.flow.downloads[before];

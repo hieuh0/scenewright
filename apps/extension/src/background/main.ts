@@ -102,10 +102,12 @@ function onServerMessage(message: ServerMessage): void {
     case 'job.submit_decision':
       decisions.get(`job:${message.job_id}`)?.({ allowed: message.allowed, reason: message.reason });
       decisions.delete(`job:${message.job_id}`);
+      if (!message.allowed) endRefused({ job_id: message.job_id, batch_id: null });
       return;
     case 'batch.send_decision':
       decisions.get(`batch:${message.batch_id}`)?.({ allowed: message.allowed, reason: message.reason });
       decisions.delete(`batch:${message.batch_id}`);
+      if (!message.allowed) endRefused({ job_id: null, batch_id: message.batch_id });
       return;
     case 'abort':
       void abortCurrent();
@@ -115,6 +117,20 @@ function onServerMessage(message: ServerMessage): void {
         current = { message, tabId: null };
         void deliver();
       }
+  }
+}
+
+/**
+ * The server refused the submit, so the driver stops without a terminal
+ * message: forget the work so heartbeats for it stop (the server already
+ * released it).
+ */
+function endRefused(ids: { job_id: string | null; batch_id: string | null }): void {
+  if (!current) return;
+  const work = workIds(current.message);
+  if ((ids.job_id !== null && work.job_id === ids.job_id) || (ids.batch_id !== null && work.batch_id === ids.batch_id)) {
+    current = null;
+    void setBadge('', '#000000', 'Scenewright: connected');
   }
 }
 
@@ -204,7 +220,7 @@ async function handleContent(request: ContentRequest, sender: chrome.runtime.Mes
     case 'real-key':
       return realInput(tab, 'key');
     case 'download-begin':
-      downloads.begin();
+      downloads.begin(request.media);
       return { ok: true };
     case 'download-wait':
       return downloads.wait(request.timeout_ms);

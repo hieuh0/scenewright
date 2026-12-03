@@ -10,6 +10,9 @@ const DOWNLOAD_TIMEOUT_MS = 90_000;
 const VIDEO_KINDS = new Set(['i2v', 'r2v', 't2v']);
 
 class JobRun {
+  /** `after_submit` once the server recorded the intent: Flow may have the job from then on. */
+  phase: 'prepare' | 'after_submit' = 'prepare';
+
   constructor(
     readonly page: FlowPage,
     readonly host: DriverHost,
@@ -81,7 +84,7 @@ async function deliver(run: JobRun, media: ObservedMedia): Promise<void> {
     return;
   }
   const kind = VIDEO_KINDS.has(spec.kind) ? 'video' : 'image';
-  const result = await host.download(() => page.startDownload(media.media_id, kind), DOWNLOAD_TIMEOUT_MS);
+  const result = await host.download(kind, () => page.startDownload(media.media_id, kind), DOWNLOAD_TIMEOUT_MS);
   if (!result.ok) {
     run.fail('DOWNLOAD_FAILED', `Generated as ${media.media_id} but the download failed: ${result.error}`);
     return;
@@ -134,7 +137,14 @@ async function runUpload(run: JobRun): Promise<void> {
   const failures = page.failureTexts();
   const decision = await host.submitIntent({ type: 'job.submit_intent', job_id: spec.job_id, visible_cost: 0, model_label: null, known_media_ids: known.slice(0, 500) });
   if (!decision.allowed) return;
-  await page.uploadFile(new File([bytes], spec.upload.file_name, { type: spec.upload.mime }));
+  run.phase = 'after_submit';
+  try {
+    await page.uploadFile(new File([bytes], spec.upload.file_name, { type: spec.upload.mime }));
+  } catch (error) {
+    // The intent is recorded, so Flow may hold the file: never report this as a preparation failure.
+    run.fail('NOT_ACCEPTED', `The upload failed after its intent was recorded; check the Flow project for the file before retrying: ${(error as Error).message}`);
+    return;
+  }
   host.send({ type: 'job.submitted', job_id: spec.job_id, accepted: true });
   if ((await watchForResult(run, known, failures)) === 'timeout') run.fail('TIMEOUT', 'The upload did not appear in the project');
 }
@@ -148,7 +158,6 @@ async function runUpload(run: JobRun): Promise<void> {
  */
 export async function runClickJob(page: FlowPage, host: DriverHost, spec: ClickJobSpec): Promise<void> {
   const run = new JobRun(page, host, spec);
-  let phase: 'prepare' | 'after_submit' = 'prepare';
   try {
     await ensureProjectGrid(page, spec.flow_project_url);
     run.guard();
@@ -176,8 +185,9 @@ export async function runClickJob(page: FlowPage, host: DriverHost, spec: ClickJ
       model_label: settings.label,
       known_media_ids: known.slice(0, 500),
     });
-    if (!decision.allowed) return; // the server failed or paused the job; nothing was clicked
-    phase = 'after_submit';
+    if (!decision.allowed) return; // the server refused (and released) the job; nothing was clicked
+    run.phase = 'after_submit';
+    run.guard(); // a warning may have appeared while the server decided
     const click = await host.realClick('submit');
     if (!click.ok) {
       run.fail(click.code, click.message);
@@ -197,7 +207,7 @@ export async function runClickJob(page: FlowPage, host: DriverHost, spec: ClickJ
       run.fail('TIMEOUT', `No result within ${spec.timeout_s}s; it may still appear in Flow`);
     }
   } catch (error) {
-    const failure = failureFor(error, phase);
+    const failure = failureFor(error, run.phase);
     if (failure) run.fail(failure.code, failure.message);
   }
 }

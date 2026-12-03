@@ -8,7 +8,7 @@ export type ContentRequest =
   | { kind: 'send-intent'; message: Extract<ExtensionMessage, { type: 'batch.send_intent' }> }
   | { kind: 'real-click'; target: 'submit' }
   | { kind: 'real-key'; key: 'Enter' }
-  | { kind: 'download-begin' }
+  | { kind: 'download-begin'; media: 'image' | 'video' }
   | { kind: 'download-wait'; timeout_ms: number }
   | { kind: 'fetch-upload'; url: string };
 

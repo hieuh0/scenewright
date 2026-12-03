@@ -19,6 +19,8 @@ const clock: Clock = {
 let work: Promise<void> = Promise.resolve();
 let aborted = false;
 let lastProjectUrl: string | null = null;
+/** The unit being run, for warnings raised outside a driver (the pre-click check in `locate`). */
+let currentIds: { job_id: string | null; batch_id: string | null } = { job_id: null, batch_id: null };
 
 function ask<T>(request: ContentRequest): Promise<T> {
   return chrome.runtime.sendMessage<ContentRequest, T>(request);
@@ -33,8 +35,8 @@ const host: DriverHost = {
     ask<RealInputResult>({ kind: 'real-click', target }).catch((error: unknown) => ({ ok: false, code: 'DEBUGGER_FAILED', message: String(error) })),
   realKey: (key) =>
     ask<RealInputResult>({ kind: 'real-key', key }).catch((error: unknown) => ({ ok: false, code: 'DEBUGGER_FAILED', message: String(error) })),
-  async download(start, timeoutMs): Promise<DownloadResult> {
-    await ask({ kind: 'download-begin' });
+  async download(media, start, timeoutMs): Promise<DownloadResult> {
+    await ask({ kind: 'download-begin', media });
     await start();
     return ask<DownloadResult>({ kind: 'download-wait', timeout_ms: timeoutMs });
   },
@@ -54,7 +56,14 @@ function projectUrlFromLocation(): string | null {
   return /^https:\/\/flow\.google\.com\/project\/[0-9a-f-]{36}/.exec(location.href)?.[0] ?? null;
 }
 
+function idsOf(message: RunnableMessage): { job_id: string | null; batch_id: string | null } {
+  if (message.type === 'job.assign' || message.type === 'job.reconcile') return { job_id: message.job.job_id, batch_id: null };
+  if (message.type === 'batch.download') return { job_id: null, batch_id: message.batch_id };
+  return { job_id: null, batch_id: message.batch.batch_id };
+}
+
 async function run(message: RunnableMessage): Promise<void> {
+  currentIds = idsOf(message);
   switch (message.type) {
     case 'job.assign':
       lastProjectUrl = message.job.flow_project_url;
@@ -88,7 +97,14 @@ chrome.runtime.onMessage.addListener((request: BackgroundRequest, _sender, sendR
   if (request.kind === 'locate') {
     let response: LocateResponse;
     try {
-      const rect = pageFor('en').submitRect();
+      // Last check before the real click lands: never click while Flow shows a warning.
+      const page = pageFor('en');
+      const restriction = page.restriction();
+      if (restriction) {
+        host.send({ type: 'warning', kind: restriction.kind, text: restriction.text, ...currentIds });
+        throw new Error(`Flow warning visible (${restriction.kind}); not clicking`);
+      }
+      const rect = page.submitRect();
       response = { ok: true, rect, viewport: { width: window.innerWidth, height: window.innerHeight } };
     } catch (error) {
       response = { ok: false, error: (error as Error).message };
