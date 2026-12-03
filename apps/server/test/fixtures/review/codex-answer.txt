@@ -1,0 +1,1 @@
+{"dimensions":{"character_consistency":6,"prompt_adherence":5,"motion_quality":7,"visual_fidelity":7,"temporal_coherence":6,"composition":4},"errors":[{"severity":"HIGH","time_range":"1s-2s","description":"Reverse motion: Pip steps forward then back"}],"usable_segments":[]}

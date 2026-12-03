@@ -23,7 +23,9 @@ export function loadMigrations(dir: string = MIGRATIONS_DIR): Migration[] {
       }
       return { version: Number(match[1]), name: file, sql: readFileSync(join(dir, file), 'utf8') };
     })
-    .sort((a, b) => a.version - b.version);
+    // Number first, then name, so two branches' files order deterministically
+    // until they are renumbered; duplicates are still rejected below.
+    .sort((a, b) => a.version - b.version || a.name.localeCompare(b.name));
 
   migrations.forEach((migration, index) => {
     if (migration.version !== index + 1) {
