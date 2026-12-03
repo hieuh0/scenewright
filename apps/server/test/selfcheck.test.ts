@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SelfCheckReport } from '@scenewright/shared';
 import { runSelfCheckCli } from '../src/selfcheck-cli.js';
+import { pinExtension } from '../src/repositories/extension-pin-repository.js';
 import { SelfCheckStore, type SelfCheckRecord } from '../src/selfcheck/self-check-store.js';
 import { json } from './helpers.js';
 import { FLOW_PROJECT_ID, FakeExtension, createQueueTestEnv, seedProject, type QueueTestEnv } from './queue-helpers.js';
@@ -34,6 +35,7 @@ describe('self-check API', () => {
   let env: QueueTestEnv;
   beforeEach(async () => {
     env = await createQueueTestEnv();
+    pinExtension(env.app.db, 'a'.repeat(32));
   });
   afterEach(async () => {
     await env.cleanup();
@@ -68,6 +70,8 @@ describe('self-check API', () => {
     // Without the extension's origin nobody can post a result (a page could forge a pass).
     expect((await post(`/selfcheck/${requested.id}/result`, { report: report(), error: null })).statusCode).toBe(403);
     expect((await post(`/selfcheck/${requested.id}/result`, { report: report(), error: null }, 'https://evil.example')).statusCode).toBe(403);
+    // Nor can another installed extension.
+    expect((await post(`/selfcheck/${requested.id}/result`, { report: report(), error: null }, `chrome-extension://${'b'.repeat(32)}`)).statusCode).toBe(403);
     expect((await post(`/selfcheck/${requested.id}/result`, { report: null, error: null }, ORIGIN)).statusCode).toBe(400);
     expect((await post(`/selfcheck/${requested.id}/result`, { report: { ok: true }, error: null }, ORIGIN)).statusCode).toBe(400);
     expect((await post('/selfcheck/other/result', { report: report(), error: null }, ORIGIN)).statusCode).toBe(404);

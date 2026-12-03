@@ -16,7 +16,7 @@ function readPort(raw: string | undefined): number {
 async function main(): Promise<void> {
   const port = readPort(process.env.SCENEWRIGHT_PORT);
   const dbPath = databasePath();
-  const app = buildApp({ dbPath, logger: { level: process.env.LOG_LEVEL ?? 'info' } });
+  const app = buildApp({ dbPath, port, logger: { level: process.env.LOG_LEVEL ?? 'info' } });
 
   const shutdown = (signal: string): void => {
     app.log.info({ signal }, 'shutting down');

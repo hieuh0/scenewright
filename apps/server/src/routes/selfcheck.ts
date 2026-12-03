@@ -2,10 +2,10 @@ import { z } from 'zod';
 import { IdSchema, SelfCheckResultBodySchema } from '@scenewright/shared';
 import { HttpError, notFound, parseInput } from '../http/errors.js';
 import { getFlowProjectId } from '../repositories/flow-asset-repository.js';
+import { checkExtensionOrigin } from '../repositories/extension-pin-repository.js';
 import { getProject } from '../repositories/project-repository.js';
 import { getActiveProject } from '../services/active-project.js';
 import { SelfCheckError, SelfCheckStore } from '../selfcheck/self-check-store.js';
-import { isAllowedExtensionOrigin } from './queue.js';
 import type { RouteModule } from './route-module.js';
 
 const RequestBodySchema = z.strictObject({ project_id: IdSchema.optional() });
@@ -55,9 +55,10 @@ export const selfCheckRoutes: RouteModule = (app) => {
     return { id: record.id, flow_project_url: record.flow_project_url, requested_at: record.requested_at };
   });
 
-  /** Only the extension may answer (web pages on this machine could otherwise forge a pass). */
+  /** Only the paired extension may answer (web pages or other extensions could otherwise forge a pass). */
   app.post('/selfcheck/:id/result', (request) => {
-    if (!isAllowedExtensionOrigin(request.headers.origin)) throw new HttpError(403, 'Only the Scenewright extension may post self-check results');
+    const check = checkExtensionOrigin(app.db, request.headers.origin);
+    if (!check.ok) throw new HttpError(403, `Only the paired Scenewright extension may post self-check results: ${check.reason}`);
     const { id } = parseInput(ResultParamsSchema, request.params);
     const body = parseInput(SelfCheckResultBodySchema, request.body);
     try {

@@ -14,6 +14,7 @@ import { HttpError, notFound, parseInput } from '../http/errors.js';
 import { idParam } from '../http/params.js';
 import { getAgentBatch, listAgentBatches } from '../repositories/agent-batch-repository.js';
 import { getQueueJob, insertQueueJob, listQueueJobs } from '../repositories/queue-job-repository.js';
+import { checkExtensionOrigin, recordRefusedExtension } from '../repositories/extension-pin-repository.js';
 import { updateQueueConfig } from '../repositories/queue-state-repository.js';
 import { QueueCoordinator, type ExtensionConnection } from '../queue/coordinator.js';
 import { parseJobExtra } from '../queue/job-extra.js';
@@ -25,19 +26,7 @@ declare module 'fastify' {
   }
 }
 
-const EXTENSION_ORIGIN = /^chrome-extension:\/\/([a-p]{32})$/;
 const MAX_MESSAGE_BYTES = 1024 * 1024;
-
-/**
- * Only the Scenewright extension may open the queue socket. Browsers always
- * send an Origin on WebSocket upgrades, so web pages (which could otherwise
- * reach 127.0.0.1) are refused. SCENEWRIGHT_EXTENSION_ID pins one extension.
- */
-export function isAllowedExtensionOrigin(origin: string | undefined, pinnedId = process.env.SCENEWRIGHT_EXTENSION_ID): boolean {
-  const match = origin ? EXTENSION_ORIGIN.exec(origin) : null;
-  if (!match) return false;
-  return !pinnedId || match[1] === pinnedId;
-}
 
 const RetryBodySchema = z.strictObject({ driver: DriverSchema.default('click') });
 
@@ -139,9 +128,18 @@ export const queueRoutes: RouteModule = (app) => {
   void app.register(fastifyWebsocket, {
     options: {
       maxPayload: MAX_MESSAGE_BYTES,
+      // Only the paired Scenewright extension may open the queue socket. Browsers
+      // always send an Origin on WebSocket upgrades, so web pages are refused,
+      // and so is any other installed extension.
       verifyClient: (info: { origin: string }, done: (ok: boolean, code?: number, message?: string) => void) => {
-        if (isAllowedExtensionOrigin(info.origin)) done(true);
-        else done(false, 403, 'Only the Scenewright extension may connect');
+        const check = checkExtensionOrigin(app.db, info.origin);
+        if (check.ok) {
+          done(true);
+          return;
+        }
+        if (check.id) recordRefusedExtension(app.db, check.id);
+        app.log.warn({ origin: info.origin }, `refused an extension socket: ${check.reason}`);
+        done(false, 403, check.reason);
       },
     },
   });

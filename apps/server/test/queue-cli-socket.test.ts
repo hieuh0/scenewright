@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
 import type { ServerMessage } from '@scenewright/shared';
 import { runCli } from '../src/queue-cli.js';
-import { isAllowedExtensionOrigin } from '../src/routes/queue.js';
+import { pinExtension } from '../src/repositories/extension-pin-repository.js';
 import { createQueueTestEnv, type QueueTestEnv } from './queue-helpers.js';
 
 const EXTENSION_ORIGIN = `chrome-extension://${'a'.repeat(32)}`;
@@ -50,15 +50,9 @@ describe('extension socket', () => {
     env = null;
   });
 
-  it('accepts only chrome-extension origins (optionally one pinned id)', () => {
-    expect(isAllowedExtensionOrigin(EXTENSION_ORIGIN, undefined)).toBe(true);
-    expect(isAllowedExtensionOrigin(EXTENSION_ORIGIN, 'b'.repeat(32))).toBe(false);
-    expect(isAllowedExtensionOrigin('https://flow.google.com', undefined)).toBe(false);
-    expect(isAllowedExtensionOrigin(undefined, undefined)).toBe(false);
-  });
-
   it('greets the extension over a real WebSocket on 127.0.0.1 and refuses web pages', async () => {
     env = await createQueueTestEnv();
+    pinExtension(env.app.db, 'a'.repeat(32));
     await env.app.listen({ host: '127.0.0.1', port: 0 });
     const address = env.app.server.address();
     if (!address || typeof address === 'string') throw new Error('no address');

@@ -148,9 +148,13 @@ export class QueueCoordinator {
   connect(conn: ExtensionConnection): void {
     void this.enqueue(() => {
       if (this.conn && this.conn !== conn) {
+        // Only the paired extension gets here (the socket route checks its id), so
+        // this is the same extension reconnecting, e.g. after a service-worker
+        // restart. Close the old link explicitly and release its work first.
         const old = this.conn;
+        this.log.warn({ old: old.id, new: conn.id }, 'extension reconnected: closing the previous connection');
         this.dropConnection();
-        old.close('replaced by a newer extension connection');
+        old.close('replaced by a newer connection from the same extension');
       }
       this.conn = conn;
       this.ready = false;

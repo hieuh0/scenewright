@@ -3,6 +3,7 @@ import Fastify from 'fastify';
 import type { FastifyError, FastifyInstance, FastifyServerOptions } from 'fastify';
 import { openDatabase, type Database } from './db/database.js';
 import { HttpError } from './http/errors.js';
+import { registerHostGuard } from './http/host-guard.js';
 import { routeModules, type RouteModule } from './routes/index.js';
 
 declare module 'fastify' {
@@ -17,6 +18,12 @@ export interface BuildAppOptions {
   logger?: FastifyServerOptions['logger'];
   /** Route modules registered after the built-in ones. */
   extraRoutes?: readonly RouteModule[];
+  /**
+   * The port the server listens on. Requests must name it in their Host
+   * header (DNS-rebinding guard); omit it only for in-process use, where the
+   * hostname alone is checked.
+   */
+  port?: number;
 }
 
 export type { RouteModule } from './routes/index.js';
@@ -48,6 +55,8 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   app.addHook('onClose', () => {
     db.close();
   });
+
+  registerHostGuard(app, options.port);
 
   app.setErrorHandler((error: FastifyError, request, reply) => {
     const { status, body } = toErrorResponse(error);

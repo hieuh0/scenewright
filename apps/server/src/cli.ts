@@ -3,6 +3,7 @@ import { parseArgs } from 'node:util';
 import { databasePath } from './config/paths.js';
 import { openDatabase } from './db/database.js';
 import { importFlowkit, type ImportReport } from './import/flowkit-import.js';
+import { runPairExtension } from './pair-extension-cli.js';
 import { authorizeChannel } from './publishing/youtube.js';
 import { runCli as runQueueCli } from './queue-cli.js';
 import { runSelfCheckCli } from './selfcheck-cli.js';
@@ -17,6 +18,8 @@ Commands:
       --flowkit-output <dir>       Flow Kit output/ directory with downloaded clips (default: next to the database)
       --json                       Print the full report as JSON
   queue status|pause [reason]|resume  Control the Flow job queue of the running server
+  pair-extension [<id>]            Trust the Scenewright Chrome extension with this id (from chrome://extensions);
+                                   without an id, show the paired id and the last refused one
   selfcheck [--project <id>] [--json]  Check that the extension finds every Flow control it needs (no clicks)
   youtube-auth <channel>           Authorise a YouTube channel (needs client_secrets.json in its channel directory)
   help                             Show this message
@@ -92,6 +95,14 @@ async function main(argv: string[]): Promise<number> {
       return importCommand(rest);
     case 'youtube-auth':
       return youtubeAuthCommand(rest);
+    case 'pair-extension': {
+      const db = openDatabase(databasePath());
+      try {
+        return runPairExtension(rest, { db, env: process.env, out: (line) => console.log(line), err: (line) => console.error(line) });
+      } finally {
+        db.close();
+      }
+    }
     case 'queue':
       return runQueueCli(argv, {
         baseUrl: `http://127.0.0.1:${process.env.SCENEWRIGHT_PORT || '8787'}`,

@@ -46,26 +46,39 @@ async function seed(): Promise<{ project: Project; video: Video; scenes: Scene[]
 }
 
 describe('CORS for the dashboard dev server', () => {
-  it('answers a preflight from the Vite origin', async () => {
-    const res = await app.inject({ method: 'OPTIONS', url: '/projects', headers: { origin: 'http://127.0.0.1:5173', 'access-control-request-method': 'POST' } });
+  let dev: FastifyInstance;
+  beforeEach(() => {
+    process.env.SCENEWRIGHT_DASHBOARD_DEV = '1';
+    dev = createTestApp();
+    delete process.env.SCENEWRIGHT_DASHBOARD_DEV;
+  });
+  afterEach(async () => {
+    await dev.close();
+  });
+
+  it('answers a preflight from the Vite origin when the dev flag is set', async () => {
+    const res = await dev.inject({ method: 'OPTIONS', url: '/projects', headers: { origin: 'http://127.0.0.1:5173', 'access-control-request-method': 'POST' } });
     expect(res.statusCode).toBe(204);
     expect(res.headers['access-control-allow-origin']).toBe('http://127.0.0.1:5173');
     expect(String(res.headers['access-control-allow-methods'])).toContain('PATCH');
   });
 
   it('adds the header to normal and error responses for that origin only', async () => {
-    const ok = await app.inject({ method: 'GET', url: '/health', headers: { origin: 'http://localhost:5173' } });
-    expect(ok.headers['access-control-allow-origin']).toBe('http://localhost:5173');
-    const missing = await app.inject({ method: 'GET', url: '/projects/nope', headers: { origin: 'http://127.0.0.1:5173' } });
+    const missing = await dev.inject({ method: 'GET', url: '/projects/nope', headers: { origin: 'http://127.0.0.1:5173' } });
     expect(missing.statusCode).toBe(404);
     expect(missing.headers['access-control-allow-origin']).toBe('http://127.0.0.1:5173');
-    const foreign = await app.inject({ method: 'GET', url: '/health', headers: { origin: 'https://evil.example' } });
-    expect(foreign.headers['access-control-allow-origin']).toBeUndefined();
+    for (const origin of ['http://localhost:5173', 'https://evil.example']) {
+      const foreign = await dev.inject({ method: 'GET', url: '/health', headers: { origin } });
+      expect(foreign.headers['access-control-allow-origin']).toBeUndefined();
+    }
   });
 
-  it('reads extra origins from the environment', () => {
-    expect([...allowedOrigins('http://127.0.0.1:4000/, http://a.local')]).toEqual(['http://127.0.0.1:4000', 'http://a.local']);
-    expect(allowedOrigins('').has('http://127.0.0.1:5173')).toBe(true);
+  it('allows no other origin by default, and only opted-in origins otherwise', async () => {
+    expect([...allowedOrigins({})]).toEqual([]);
+    expect([...allowedOrigins({ SCENEWRIGHT_DASHBOARD_DEV: '1' })]).toEqual(['http://127.0.0.1:5173']);
+    expect([...allowedOrigins({ SCENEWRIGHT_DASHBOARD_ORIGINS: 'http://127.0.0.1:4000/, http://a.local' })]).toEqual(['http://127.0.0.1:4000', 'http://a.local']);
+    const preflight = await app.inject({ method: 'OPTIONS', url: '/projects', headers: { origin: 'http://localhost:5173', 'access-control-request-method': 'POST' } });
+    expect(preflight.headers['access-control-allow-origin']).toBeUndefined();
   });
 });
 
