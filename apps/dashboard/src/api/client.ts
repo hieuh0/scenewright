@@ -2,7 +2,7 @@
  * Base URL of the Scenewright API.
  *
  * - `VITE_API_BASE` wins when set at build or dev time.
- * - The Vite dev server (127.0.0.1:5173) talks to the API directly on
+ * - The Vite dev server (127.0.0.1:5173 or localhost:5173) talks to the API directly on
  *   127.0.0.1:8787; the server allows that origin through CORS only when it
  *   runs with SCENEWRIGHT_DASHBOARD_DEV=1.
  * - A production build is served by the API server itself under /dashboard/,

@@ -1,8 +1,8 @@
 import { checkExtensionOrigin } from '../repositories/extension-pin-repository.js';
 import type { RouteModule } from '../routes/route-module.js';
 
-/** The dashboard's Vite dev server (`pnpm --filter @scenewright/dashboard dev`). */
-export const DEV_DASHBOARD_ORIGIN = 'http://127.0.0.1:5173';
+/** The dashboard's Vite dev server (`pnpm --filter @scenewright/dashboard dev`), opened by IP or by name. */
+export const DEV_DASHBOARD_ORIGINS = ['http://127.0.0.1:5173', 'http://localhost:5173'] as const;
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
@@ -10,7 +10,7 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
  * Origins other than the server's own that may call the API from a browser.
  * Empty by default: the built dashboard is served by this server under
  * /dashboard/ and is same-origin. Each entry is an explicit opt-in:
- * `SCENEWRIGHT_DASHBOARD_DEV=1` adds the Vite dev server (127.0.0.1:5173),
+ * `SCENEWRIGHT_DASHBOARD_DEV=1` adds the Vite dev server (127.0.0.1:5173 and localhost:5173),
  * `SCENEWRIGHT_DASHBOARD_ORIGINS` (comma separated) adds the origins it lists.
  */
 export function allowedOrigins(env: Record<string, string | undefined> = process.env): Set<string> {
@@ -19,7 +19,7 @@ export function allowedOrigins(env: Record<string, string | undefined> = process
     const trimmed = origin.trim().replace(/\/+$/, '');
     if (trimmed) origins.add(trimmed);
   }
-  if (env.SCENEWRIGHT_DASHBOARD_DEV === '1') origins.add(DEV_DASHBOARD_ORIGIN);
+  if (env.SCENEWRIGHT_DASHBOARD_DEV === '1') for (const origin of DEV_DASHBOARD_ORIGINS) origins.add(origin);
   return origins;
 }
 
