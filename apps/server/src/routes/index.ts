@@ -12,6 +12,7 @@ import { reviewRoutes } from './reviews.js';
 import { queueRoutes } from './queue.js';
 import type { RouteModule } from './route-module.js';
 import { sceneRoutes } from './scenes.js';
+import { selfCheckRoutes } from './selfcheck.js';
 import { videoRoutes } from './videos.js';
 
 export type { RouteModule } from './route-module.js';
@@ -32,4 +33,5 @@ export const routeModules: readonly RouteModule[] = [
   publishingRoutes,
   queueRoutes,
   flowPipelineRoutes,
+  selfCheckRoutes,
 ];

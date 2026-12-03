@@ -1,5 +1,6 @@
 import type { ExtensionMessage, ServerMessage } from '@scenewright/shared';
 import type { PageRect } from './flow/flow-page.js';
+import type { SelfCheckReport } from './flow/self-check.js';
 
 /** Content script -> background. */
 export type ContentRequest =
@@ -22,7 +23,10 @@ export type RunnableMessage = Extract<
 export type BackgroundRequest =
   | { kind: 'run'; message: RunnableMessage }
   | { kind: 'locate'; target: 'submit' }
+  | { kind: 'selfcheck'; expected_project_url: string | null }
   | { kind: 'abort' };
+
+export type SelfCheckResponse = { ok: true; report: SelfCheckReport } | { ok: false; error: string };
 
 export type LocateResponse =
   | { ok: true; rect: PageRect; viewport: { width: number; height: number } }
