@@ -709,7 +709,11 @@ export class QueueCoordinator {
     };
     if (getQueuePause(this.db).paused) return refuse('queue is paused');
     // A duplicate request for work already submitted: refuse it, the first submit stands.
-    if (job.submit_intent_at) return deny('submit intent already recorded; reconcile instead of submitting again');
+    // The job stays active (the first run is still at work), so the extension keeps its heartbeats.
+    if (job.submit_intent_at) {
+      this.send({ type: 'job.submit_decision', job_id: job.id, allowed: false, reason: 'submit intent already recorded; the first submit stands', duplicate: true });
+      return;
+    }
     if (job.kind !== 'upload') {
       const extra = parseJobExtra(job.extra);
       const check = this.creditCheck(
@@ -740,7 +744,11 @@ export class QueueCoordinator {
     };
     if (getQueuePause(this.db).paused) return refuse('queue is paused');
     // A duplicate request for a batch already sent: refuse it, the first send stands.
-    if (batch.send_intent_at) return deny('send intent already recorded; reconcile instead of sending again');
+    // The batch stays active (the first run is still at work), so the extension keeps its heartbeats.
+    if (batch.send_intent_at) {
+      this.send({ type: 'batch.send_decision', batch_id: batch.id, allowed: false, reason: 'send intent already recorded; the first send stands', duplicate: true });
+      return;
+    }
     const jobs = listQueueJobs(this.db, { batch_id: batch.id });
     const label = parseJobExtra(jobs[0]?.extra)?.model_label ?? null;
     const config = this.config();

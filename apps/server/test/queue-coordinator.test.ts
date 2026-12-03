@@ -449,6 +449,56 @@ describe('releasing work the extension stopped', () => {
     expect(ext.of('batch.assign')[1]!.batch.items.map((i) => i.job_id)).toEqual(batch.items.map((i) => i.job_id));
   });
 
+  it('a duplicate submit intent keeps the first submit running, with its lease, and never resubmits', async () => {
+    const [first, second] = await queueReferences('click', [entity('Pip').id, entity('Captain Mira').id]);
+    const ext = await connect('ext-1');
+    await vi.waitFor(() => expect(ext.of('job.assign')).toHaveLength(1));
+    await env.app.queue.receive(ext, submitIntent(first!.id));
+    // A second run of the same job (e.g. after a service worker restart) asks again.
+    await env.app.queue.receive(ext, submitIntent(first!.id));
+    expect(ext.of('job.submit_decision')).toEqual([
+      { type: 'job.submit_decision', job_id: first!.id, allowed: true, reason: null },
+      { type: 'job.submit_decision', job_id: first!.id, allowed: false, reason: 'submit intent already recorded; the first submit stands', duplicate: true },
+    ]);
+    // The job stays the active unit: no release, no reconcile, nothing else dispatched.
+    expect((await status()).active).toMatchObject({ kind: 'job', id: first!.id });
+    expect(await getJob(env.app, first!.id)).toMatchObject({ status: 'RUNNING', claimed_by: 'ext-1' });
+    // The background keeps heartbeating for it, and the lease follows.
+    const lease = (await getJob(env.app, first!.id)).lease_expires_at;
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    await env.app.queue.receive(ext, { type: 'heartbeat', job_id: first!.id, batch_id: null });
+    expect((await getJob(env.app, first!.id)).lease_expires_at).not.toBe(lease);
+
+    // The first run's result is taken as soon as it arrives, then the queue moves on.
+    const file = writePng(join(env.downloads, 'pip.png'), 768, 1376);
+    await env.app.queue.receive(ext, { type: 'job.downloaded', job_id: first!.id, media: observed(1, { title: 'Fox in raincoat' }), file_path: file });
+    expect(await getJob(env.app, first!.id)).toMatchObject({ status: 'SUCCEEDED', media_id: uuid(1) });
+    await vi.waitFor(() => expect(ext.of('job.assign')).toHaveLength(2));
+    expect(ext.of('job.assign')[1]?.job.job_id).toBe(second!.id);
+    expect(ext.of('job.reconcile')).toHaveLength(0);
+  });
+
+  it('a duplicate send intent keeps the sent batch active', async () => {
+    await withReferences();
+    const { video } = await seedVideo(env.app, project.id, [
+      { prompt: 'Pip waits', character_names: ['Pip'] },
+      { prompt: 'Mira steers', character_names: ['Captain Mira'] },
+    ]);
+    json(await env.app.inject({ method: 'POST', url: `/videos/${video.id}/scene-images`, payload: { orientation: 'VERTICAL' } }), 202);
+    const ext = await connect('ext-1');
+    await vi.waitFor(() => expect(ext.of('batch.assign')).toHaveLength(1));
+    const batch = ext.of('batch.assign')[0]!.batch;
+    const intent = { type: 'batch.send_intent', batch_id: batch.batch_id, visible_cost: null, known_media_ids: [] };
+    await env.app.queue.receive(ext, intent);
+    await env.app.queue.receive(ext, intent);
+    expect(ext.of('batch.send_decision').map((d) => [d.allowed, d.duplicate])).toEqual([
+      [true, undefined],
+      [false, true],
+    ]);
+    expect((await status()).active).toMatchObject({ kind: 'batch', id: batch.batch_id });
+    expect(ext.of('batch.reconcile')).toHaveLength(0);
+  });
+
   it('a heartbeat extends only the lease of the unit it names', async () => {
     const [first, second] = await queueReferences('click', [entity('Pip').id, entity('Captain Mira').id]);
     const ext = await connect('ext-1');

@@ -216,6 +216,13 @@ export type ObservedMedia = z.infer<typeof ObservedMediaSchema>;
 const JobRef = { job_id: IdSchema };
 const BatchRef = { batch_id: IdSchema };
 const KnownMediaIds = z.array(FlowMediaIdSchema).max(500);
+/**
+ * Set on a refusal of a duplicate intent: an earlier run of the same unit
+ * already recorded its intent and submitted, and that run is still the one
+ * at work. The unit stays active, so the extension keeps it (and its
+ * heartbeats); only the duplicate run stops.
+ */
+const Duplicate = { duplicate: z.literal(true).optional() };
 
 /** Messages from the server to the extension. */
 export const ServerMessageSchema = z.discriminatedUnion('type', [
@@ -223,11 +230,11 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('job.assign'), job: ClickJobSpecSchema }),
   /** Outcome unknown after a disconnect: find the result in Flow, never submit again. */
   z.object({ type: z.literal('job.reconcile'), job: ClickJobSpecSchema, known_media_ids: KnownMediaIds }),
-  z.object({ type: z.literal('job.submit_decision'), ...JobRef, allowed: z.boolean(), reason: z.string().nullable() }),
+  z.object({ type: z.literal('job.submit_decision'), ...JobRef, allowed: z.boolean(), reason: z.string().nullable(), ...Duplicate }),
   z.object({ type: z.literal('batch.assign'), batch: AgentBatchSpecSchema }),
   /** A batch message was (maybe) sent before a disconnect: observe, never send again. */
   z.object({ type: z.literal('batch.reconcile'), batch: AgentBatchSpecSchema, known_media_ids: KnownMediaIds }),
-  z.object({ type: z.literal('batch.send_decision'), ...BatchRef, allowed: z.boolean(), reason: z.string().nullable() }),
+  z.object({ type: z.literal('batch.send_decision'), ...BatchRef, allowed: z.boolean(), reason: z.string().nullable(), ...Duplicate }),
   z.object({
     type: z.literal('batch.download'),
     ...BatchRef,

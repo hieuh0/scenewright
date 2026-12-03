@@ -5,6 +5,7 @@ import { chromeDebugger, pressEnter, withInputDebugger } from './cdp-input.js';
 import { DownloadWatcher } from './downloads.js';
 import { planHumanClick, runClickPlan, type Point } from './human-mouse.js';
 import { UNREACHABLE, disconnectBadge } from './pairing-hint.js';
+import { refusalEndsWork } from './refusal.js';
 import { SelfCheckPoller, runSelfCheckInTab, type TabsApi } from './self-check-poller.js';
 import { ServerLink } from './server-link.js';
 
@@ -105,12 +106,12 @@ function onServerMessage(message: ServerMessage): void {
     case 'job.submit_decision':
       decisions.get(`job:${message.job_id}`)?.({ allowed: message.allowed, reason: message.reason });
       decisions.delete(`job:${message.job_id}`);
-      if (!message.allowed) endRefused({ job_id: message.job_id, batch_id: null });
+      if (refusalEndsWork(message)) endRefused({ job_id: message.job_id, batch_id: null });
       return;
     case 'batch.send_decision':
       decisions.get(`batch:${message.batch_id}`)?.({ allowed: message.allowed, reason: message.reason });
       decisions.delete(`batch:${message.batch_id}`);
-      if (!message.allowed) endRefused({ job_id: null, batch_id: message.batch_id });
+      if (refusalEndsWork(message)) endRefused({ job_id: null, batch_id: message.batch_id });
       return;
     case 'abort':
       void abortCurrent();
@@ -124,9 +125,8 @@ function onServerMessage(message: ServerMessage): void {
 }
 
 /**
- * The server refused the submit, so the driver stops without a terminal
- * message: forget the work so heartbeats for it stop (the server already
- * released it).
+ * The server refused the submit and released the unit, so the driver stops
+ * without a terminal message: forget the work so heartbeats for it stop.
  */
 function endRefused(ids: { job_id: string | null; batch_id: string | null }): void {
   if (!current) return;
