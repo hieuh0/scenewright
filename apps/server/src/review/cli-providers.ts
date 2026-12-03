@@ -181,7 +181,9 @@ export class ProviderCatalog implements ProviderEnv {
   /** Order of loads, so a slower, older load never overwrites a newer result. */
   private loadSeq = 0;
   private readonly writtenSeq = new Map<CliProvider, number>();
-  private readonly binaries = new Map<string, { at: number; found: boolean }>();
+  /** PATH lookups by binary; `seq` orders them so an older lookup that finishes last never overwrites a newer one. */
+  private readonly binaries = new Map<string, { at: number; found: boolean; seq: number }>();
+  private binarySeq = 0;
 
   constructor(
     private readonly runner: ProcessRunner = runProcess,
@@ -192,6 +194,7 @@ export class ProviderCatalog implements ProviderEnv {
   async hasBinary(binary: string, fresh = false): Promise<boolean> {
     const hit = this.binaries.get(binary);
     if (!fresh && hit && this.now() - hit.at < SHORT_TTL_MS) return hit.found;
+    const seq = ++this.binarySeq;
     let found: boolean;
     try {
       const result = await this.runner('which', [binary], { timeoutMs: 5000 });
@@ -200,7 +203,7 @@ export class ProviderCatalog implements ProviderEnv {
       if (!(error instanceof CommandNotFoundError)) throw error;
       found = false;
     }
-    this.binaries.set(binary, { at: this.now(), found });
+    if (seq > (this.binaries.get(binary)?.seq ?? 0)) this.binaries.set(binary, { at: this.now(), found, seq });
     return found;
   }
 

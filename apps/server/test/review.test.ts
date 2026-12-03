@@ -242,6 +242,29 @@ describe('provider model catalog', () => {
     expect(await catalog.listModels('agy')).toEqual([{ id: 'm1', label: 'Model one' }]);
   });
 
+  it('keeps the newer PATH lookup when an older one finishes after it', async () => {
+    const pending: (() => void)[] = [];
+    let installed = false;
+    const runner: ProcessRunner = (command, args) => {
+      if (command !== 'which') throw new Error(`unexpected ${command}`);
+      const found = installed;
+      return new Promise((resolve) => pending.push(() => resolve({ code: found ? 0 : 1, stdout: found ? `/usr/bin/${args[0]}\n` : '', stderr: '' })));
+    };
+    const catalog = new ProviderCatalog(runner, '/nonexistent', () => 0);
+
+    const plain = catalog.hasBinary('agy'); // started before the install
+    installed = true;
+    const forced = catalog.hasBinary('agy', true);
+    await vi.waitFor(() => expect(pending).toHaveLength(2));
+    pending[1]!(); // the forced lookup finishes first
+    expect(await forced).toBe(true);
+    pending[0]!(); // the older lookup finishes last
+    expect(await plain).toBe(false);
+    // The cached answer is the newer lookup's, so no further `which` runs.
+    expect(await catalog.hasBinary('agy')).toBe(true);
+    expect(pending).toHaveLength(2);
+  });
+
   it('caches a missing binary briefly instead of looking it up on every request', async () => {
     const calls: string[] = [];
     let now = 0;
