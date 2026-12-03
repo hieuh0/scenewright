@@ -44,6 +44,10 @@ const NETWORK_GLOBALS = new Set(['fetch', 'XMLHttpRequest', 'sendBeacon', 'WebSo
 const HEADER_NAME = /^(referer|referrer|cookie|set-cookie)$/i;
 /** Network APIs whose URL the scanner checks at the call site, so they may only be called directly. */
 const DIRECT_ONLY = new Set(['fetch', 'XMLHttpRequest']);
+/** Names of the global object: a computed member of one could be any global, `fetch` included. */
+const GLOBAL_OBJECTS = new Set(['globalThis', 'self', 'window']);
+/** Reflect methods that read or call a member by name, which would hide a network call from the call-site check. */
+const REFLECT_ACCESS = new Set(['get', 'apply', 'construct', 'getOwnPropertyDescriptor']);
 
 const TEXT_PATTERNS: { rule: RuleId; pattern: RegExp; detail: string; sourceOnly?: boolean }[] = [
   { rule: 'isolatedWorld', pattern: /world\s*:\s*['"`]MAIN['"`]/, detail: 'MAIN world injection' },
@@ -147,6 +151,48 @@ function staticText(node: ts.Expression, scope: Map<string, ts.Expression[]>, de
   return '';
 }
 
+/**
+ * The exact text of an expression when every part of it is known statically
+ * (literals, templates and `+` of those, and variables whose every assignment
+ * is such), else null.
+ */
+function staticKey(node: ts.Expression, scope: Map<string, ts.Expression[]>, depth = 0): string | null {
+  if (depth > 8) return null;
+  const expr = unwrap(node);
+  if (isStringy(expr) || ts.isNumericLiteral(expr)) return expr.text;
+  if (ts.isTemplateExpression(expr)) {
+    let text = expr.head.text;
+    for (const span of expr.templateSpans) {
+      const part = staticKey(span.expression, scope, depth + 1);
+      if (part === null) return null;
+      text += part + span.literal.text;
+    }
+    return text;
+  }
+  if (ts.isBinaryExpression(expr) && expr.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+    const left = staticKey(expr.left, scope, depth + 1);
+    const right = left === null ? null : staticKey(expr.right, scope, depth + 1);
+    return left === null || right === null ? null : left + right;
+  }
+  if (ts.isIdentifier(expr)) {
+    // Only a single `const`: a `let` or `var` can be reassigned to anything later.
+    const inits = scope.get(expr.text) ?? [];
+    const init = inits.length === 1 ? inits[0] : undefined;
+    const list = init?.parent.parent;
+    if (!init || !list || !ts.isVariableDeclarationList(list) || (list.flags & ts.NodeFlags.Const) === 0) return null;
+    return staticKey(init, scope, depth + 1);
+  }
+  return null;
+}
+
+/** Is this expression the global object, directly or through a local alias (`const g = globalThis`)? */
+function isGlobalObject(node: ts.Expression, scope: Map<string, ts.Expression[]>, depth = 0): boolean {
+  const expr = unwrap(node);
+  if (!ts.isIdentifier(expr) || depth > 8) return false;
+  if (GLOBAL_OBJECTS.has(expr.text) && !scope.has(expr.text)) return true;
+  return (scope.get(expr.text) ?? []).some((init) => isGlobalObject(init, scope, depth + 1));
+}
+
 function isConcatenation(node: ts.Node): node is ts.TemplateExpression | ts.BinaryExpression {
   return ts.isTemplateExpression(node) || (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken);
 }
@@ -216,10 +262,11 @@ function scanTree(source: ts.SourceFile, where: string, isBundle: boolean, add: 
 
     if (ts.isCallExpression(node)) {
       const callee = unwrap(node.expression);
+      // A computed name is resolved like the alias check below does, so `x['fe' + 'tch'](url)` is checked as fetch.
       const method = ts.isPropertyAccessExpression(callee)
         ? callee.name.text
-        : ts.isElementAccessExpression(callee) && isStringy(unwrap(callee.argumentExpression))
-          ? (unwrap(callee.argumentExpression) as ts.StringLiteral).text
+        : ts.isElementAccessExpression(callee)
+          ? staticText(callee.argumentExpression, scope)
           : ts.isIdentifier(callee)
             ? callee.text
             : null;
@@ -232,6 +279,23 @@ function scanTree(source: ts.SourceFile, where: string, isBundle: boolean, add: 
       if (method === 'sendBeacon') checkRequest('sendBeacon', node.arguments[0]);
       if (method === 'open' && node.arguments.length >= 2 && ts.isPropertyAccessExpression(callee)) {
         if (GOOGLE_HOST.test(staticText(node.arguments[1]!, scope))) add('flowRpc', 'direct XMLHttpRequest to a Google host');
+      }
+      // `Reflect.get(globalThis, 'fetch')(url)` or `Reflect.apply(fetch, …)` reach a network API without a checked call site.
+      if (
+        !isBundle &&
+        ts.isPropertyAccessExpression(callee) &&
+        ts.isIdentifier(unwrap(callee.expression)) &&
+        (unwrap(callee.expression) as ts.Identifier).text === 'Reflect' &&
+        REFLECT_ACCESS.has(callee.name.text)
+      ) {
+        const [target, key] = node.arguments;
+        // An argument names an API directly (`fetch`) or holds its name (`'fetch'`, a const built from it).
+        const names = node.arguments.flatMap((arg) => (ts.isIdentifier(unwrap(arg)) ? [(unwrap(arg) as ts.Identifier).text, staticText(arg, scope)] : [staticText(arg, scope)]));
+        const hidden = names.find((name) => DIRECT_ONLY.has(name));
+        if (hidden) add('flowRpc', `${hidden} reached through Reflect.${callee.name.text}`);
+        else if ((callee.name.text === 'get' || callee.name.text === 'getOwnPropertyDescriptor') && target && isGlobalObject(target, scope) && (!key || staticKey(key, scope) === null)) {
+          add('flowRpc', `Reflect.${callee.name.text} on the global object with a computed name`);
+        }
       }
       if ((method === 'set' || method === 'append') && node.arguments[0] && /^(origin|referer|referrer|cookie)$/i.test(staticText(node.arguments[0], scope))) {
         add('requestTampering', `request header ${staticText(node.arguments[0], scope)}`);
@@ -253,6 +317,10 @@ function scanTree(source: ts.SourceFile, where: string, isBundle: boolean, add: 
     if (!isBundle && (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node))) {
       const name = ts.isPropertyAccessExpression(node) ? node.name.text : staticText(node.argumentExpression, scope);
       if (DIRECT_ONLY.has(name) && !isDirectUse(node)) add('flowRpc', `${name} aliased or used without a direct call`);
+    }
+    // A member of the global object whose name is not known statically could be fetch under any spelling.
+    if (!isBundle && ts.isElementAccessExpression(node) && isGlobalObject(node.expression, scope) && staticKey(node.argumentExpression, scope) === null) {
+      add('flowRpc', 'global object member with a computed name (the scanner cannot tell it is not fetch)');
     }
     // Page code reaches the network only through the background, so no request can carry Flow's cookies.
     if (pageCode && !isBundle && ts.isIdentifier(node) && NETWORK_GLOBALS.has(node.text)) {

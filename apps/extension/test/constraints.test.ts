@@ -88,6 +88,14 @@ describe('constraint scanner', () => {
     ['fetch passed as a value', { 'src/background/x.ts': 'register({ get: fetch });' }, undefined, RULES.flowRpc],
     ['XMLHttpRequest aliased', { 'src/background/x.ts': 'const X = XMLHttpRequest; new X();' }, undefined, RULES.flowRpc],
     ['self.fetch to a Flow host', { 'src/background/x.ts': "void self['fetch']('https://flow.google.com/x');" }, undefined, RULES.flowRpc],
+    ['fetch called through a computed name built in a variable', { 'src/background/x.ts': "const n = 'fe' + 'tch'; (globalThis as any)[n]('https://labs.google/x');" }, undefined, RULES.flowRpc],
+    ['fetch read with Reflect.get', { 'src/background/x.ts': "Reflect.get(globalThis, 'fetch')(url);" }, undefined, RULES.flowRpc],
+    ['fetch name built for Reflect.get', { 'src/background/x.ts': "const k = 'fe' + 'tch'; Reflect.get(self, k)(url);" }, undefined, RULES.flowRpc],
+    ['fetch called with Reflect.apply', { 'src/background/x.ts': 'Reflect.apply(fetch, undefined, [url]);' }, undefined, RULES.flowRpc],
+    ['XMLHttpRequest built with Reflect.construct', { 'src/background/x.ts': 'Reflect.construct(XMLHttpRequest, []);' }, undefined, RULES.flowRpc],
+    ['Reflect.get on the global object with a computed name', { 'src/background/x.ts': 'Reflect.get(globalThis, pick())(url);' }, undefined, RULES.flowRpc],
+    ['global member found at run time', { 'src/background/x.ts': "const g = globalThis as any; g[Object.keys(g).find((k) => k.length === 5)](url);" }, undefined, RULES.flowRpc],
+    ['window member with a variable name', { 'src/background/x.ts': 'let name = "x"; name = pick(); void window[name](url);' }, undefined, RULES.flowRpc],
   ];
 
   it.each(cases)('fails on %s', (_name, files, manifest, rule) => {
@@ -112,6 +120,8 @@ describe('constraint scanner', () => {
         'const deps: Deps = { fetch: (input, init) => fetch(input, init) };',
         "void deps.fetch('http://127.0.0.1:8787/selfcheck/next');",
         "void globalThis.fetch('http://127.0.0.1:8787/health');",
+        "const key = 'scenewright' + 'Port'; void globalThis[key];",
+        "void Reflect.get(settings, 'port');",
         'const x = new XMLHttpRequest();',
       ].join('\n'),
     });
