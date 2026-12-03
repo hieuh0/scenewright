@@ -1,0 +1,141 @@
+# Scenewright API reference (for skills)
+
+Base URL: `http://127.0.0.1:8787` (`SCENEWRIGHT_PORT` changes the port). Every
+skill calls only the routes listed here; `apps/server/test/skills.test.ts`
+fails if a skill names a route the server does not register.
+
+Conventions:
+
+- JSON in, JSON out. Send `-H 'Content-Type: application/json'` with every body.
+- Errors come back as `{"error": "...", "details": ...}`: 400 invalid input,
+  404 missing resource, 409 conflict, 422 unsupported in the Flow UI,
+  502/503 an external tool failed or is missing.
+- Ids are opaque strings. Flow media ids are UUIDs
+  (`xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`), read from `/edit/<uuid>` links.
+- Media is stored as local files under the project output directory
+  (`$SCENEWRIGHT_OUTPUT_DIR`, default `~/.scenewright/output`, one folder
+  `<project-slug>_<id8>/` per project). `*_url` fields on scenes and entities
+  hold those local paths. Nothing expires, so nothing needs refreshing.
+- Generation never happens in the HTTP call. Pipelines queue jobs (HTTP 202);
+  the browser extension runs them in the visible Flow tab one unit at a time.
+  Watch progress with `GET /queue`, `GET /jobs?project_id=<PID>` and the scene
+  or entity status fields.
+
+## Health and diagnostics
+
+| Method and path | Purpose |
+|---|---|
+| `GET /health` | Liveness, database included |
+| `GET /queue` | Pause state, `extension_connected`, active work, `next_dispatch_at`, job counts |
+| `POST /queue/pause` | `{"detail": "why"}` stops new work (work already in Flow finishes) |
+| `POST /queue/resume` | `{"confirm": true}`; only a person resumes after a Flow warning |
+| `GET /queue/config` / `PATCH /queue/config` | `min_delay_s`, `max_delay_s`, `max_credits_per_job`, `credit_cost_estimates` (by model label), `batch_size` (1-10), `verification` (`text`, `text+vision`, `off`), `agent_timeout_s`, `job_timeout_s`, `lease_ttl_s`, `ui_language`, `download_roots` |
+| `GET /jobs?status=&project_id=&limit=` | Queue jobs with `driver`, `status`, `error_code`, `media_id`, `flow_title`, `output_path` |
+| `GET /jobs/:id` | One job |
+| `POST /jobs/:id/cancel` | Cancel a job that Flow does not have yet (409 once submitted: it will be reconciled) |
+| `POST /jobs/:id/retry` | `{"driver": "click"}` (default) or `{"driver": "agent"}` for image jobs; a person decides to retry a FAILED or CANCELLED job |
+| `GET /batches` / `GET /batches/:id` | Flow Agent batches with their message, verification and jobs |
+| `POST /selfcheck` | `{"project_id": "<PID>"}` optional; asks the extension to check the Flow tab's controls (no clicks). 409 when the extension is not connected |
+| `GET /selfcheck` | Latest self-check: `status` (`pending`, `done`, `expired`) and its `result` |
+
+CLI equivalents (run in `apps/server`, or anywhere `scenewright` is linked):
+`scenewright queue status`, `scenewright queue pause [reason]`,
+`scenewright queue resume`, `scenewright selfcheck [--project <PID>] [--json]`.
+
+## Projects, entities, videos, scenes
+
+| Method and path | Purpose |
+|---|---|
+| `GET /projects?status=ACTIVE` | List projects |
+| `POST /projects` | Create: `name`, `story`, `description`, `language` (default `en`), `material` (default `realistic`), `allow_music`, `allow_voice`, `video_model_family` (`veo` or `omni_flash`), `entities[]` (created and linked atomically) |
+| `GET /projects/:id` / `PATCH /projects/:id` / `DELETE /projects/:id` | Read, edit (also `narrator_voice`, `narrator_ref_audio`, `status`), delete (cascades) |
+| `GET /projects/:id/entities` | Entities of a project, with `media_id` and `reference_image_url` |
+| `POST /projects/:id/entities` | Add one entity: `name`, `entity_type` (`character`, `location`, `creature`, `visual_asset`, `generic_troop`, `faction`), `description`, `voice_description` |
+| `PUT /projects/:id/entities/:entityId` / `DELETE /projects/:id/entities/:entityId` | Link or unlink an existing entity |
+| `GET /entities/:id` / `PATCH /entities/:id` / `DELETE /entities/:id` | Read, edit (`description`, `image_prompt`, `media_id`, ...), delete |
+| `GET /projects/:id/videos` / `POST /projects/:id/videos` | List videos, or create one: `title`, `description`, `orientation` (`VERTICAL` or `HORIZONTAL`), `target_duration_s`, `display_order` |
+| `GET /videos/:id` / `PATCH /videos/:id` / `DELETE /videos/:id` | Read, edit, delete a video |
+| `GET /videos/:id/scenes` | Scenes in `display_order` |
+| `POST /videos/:id/scenes` | Create: `prompt` (required), `image_prompt`, `video_prompt`, `transition_prompt`, `narrator_text`, `character_names[]`, `chain_type` (`ROOT`, `CONTINUATION`, `INSERT`), `parent_scene_id`, `display_order` (INSERT shifts later scenes), `source` |
+| `DELETE /videos/:id/scenes?source=system` | Bulk-remove scenes of one source (`system` or `user`), then renumber |
+| `GET /scenes/:id` / `PATCH /scenes/:id` / `DELETE /scenes/:id` | Read, edit (prompts, chain, `*_status`, `*_media_id`, `*_url`, `trim_*`, `narrator_text`), delete |
+| `GET /active-project` / `PUT /active-project` / `DELETE /active-project` | Active project (`{"project_id": "<PID>"}`); falls back to the newest project |
+| `GET /materials` / `POST /materials` / `GET /materials/:id` / `DELETE /materials/:id` | 13 built-in materials plus custom ones: `id`, `name`, `style_instruction`, `environment_style_instruction`, `negative_prompt`, `scene_prefix`, `lighting` |
+| `GET /models` / `PATCH /models` | Flow model catalog by UI label; `{"default_image_model": "NANO_BANANA_PRO", "default_video_model": "VEO_3_1_LITE"}` |
+
+## Flow project and assets
+
+| Method and path | Purpose |
+|---|---|
+| `GET /projects/:id/flow-project` | The linked Flow project (`flow_project_id`, `url`) |
+| `PUT /projects/:id/flow-project` | `{"flow_project_id": "<uuid from flow.google.com/project/<uuid>>"}`. Create the project in the Flow UI yourself, then link it |
+| `GET /projects/:id/flow-assets` | Every Flow asset the project knows: entity or scene, `title` (Flow's title), `media_id`, flags such as `duplicate_title` or `extra` |
+| `PATCH /flow-assets/:id` | `{"title": "..."}` after renaming the asset in Flow (reference titles must be unique) |
+
+## Generation pipelines (queued, HTTP 202)
+
+All take `driver` where it applies: `agent` (default, one Flow Agent message per
+batch of up to `batch_size` images) or `click` (the extension fills the composer
+and makes one real click on Generate per job). Answers are
+`{"queued": [jobs], "skipped": [{"id", "reason"}]}`.
+
+| Method and path | Body |
+|---|---|
+| `POST /projects/:id/reference-images` | `driver`, `entity_ids[]` (default all), `force`, `model_label` (e.g. `"Nano Banana Pro"`). Locations are landscape, everything else portrait |
+| `POST /videos/:id/scene-images` | `orientation` (required), `driver`, `scene_ids[]`, `force`, `model_label`. ROOT and INSERT scenes are generated with their entities' references; CONTINUATION scenes become `click` edits of the parent's image once the parent exists in Flow |
+| `POST /projects/:id/uploads` | `path` (absolute local image), `entity_id` or `scene_id`, `orientation`. Always `click` (Flow's upload control) |
+| `POST /videos/:id/scene-videos` | `orientation` (required), `duration_s` (required; Veo 4/6/8, Omni 1.2 3-15), `mode` (`first_frame` default, `first_last`, `reference`, `text`), `resolution` (`720p` default or `360p`), `model_label`, `scene_ids[]`, `force`, `chain` (each scene runs into the next scene's image with `transition_prompt`). Always `click` |
+| `POST /videos/:id/upscale` | Always 422 `UNSUPPORTED`: Flow's UI has no video upscale |
+| `POST /projects/:id/thumbnail-jobs` | `prompt`, `character_names[]`, `orientation` (default `HORIZONTAL`), `driver`, `variant`. Answers 201 with the single queued job; follow it with `GET /jobs/:id` |
+
+## Post-production
+
+| Method and path | Body or purpose |
+|---|---|
+| `GET /videos/:id/text-overlays` / `PUT /videos/:id/text-overlays` | Map keyed by scene `display_order`: `{"0": [{"text": "1944", "style": "date"}]}`; styles `date`, `name`, `stat`, `cost`; at most 2 per scene, 40 characters each |
+| `POST /videos/:id/subtitles` | `orientation`, `buffer_s`, `default_scene_duration_s`; writes SRT and VTT |
+| `POST /videos/:id/film` | Final film: `orientation`, `fit_narration` (default true; false is a plain concat), `buffer_s`, `skip_head_s`, `sfx_volume`, `narration_volume`, `crossfade_chains`, `crossfade_s`, `text_overlays`, `subtitles: {"style": "cinematic_gold"}`, `music: {"path", "volume", "fade_in_s", "fade_out_s"}`, `fps` |
+| `POST /tts/generate` | One clip: `text`, `template` or `ref_audio` + `ref_text`, `instruct`, `speed` |
+| `POST /videos/:id/narrate` | Narrate every scene's `narrator_text`: `template`, `instruct`, `ref_audio`, `ref_text`, `speed`, `from_scene`, `to_scene` |
+| `GET /tts/templates` / `POST /tts/templates` | List, or create a voice template: `name`, `text`, `instruct`, `speed` |
+| `POST /tts/templates/import` | Import a recording: `name`, `audio_path`, `ref_text` or `transcribe: true`, `instruct` |
+| `GET /tts/templates/:name` / `DELETE /tts/templates/:name` | Read or delete one template |
+| `GET /music/templates` / `GET /music/templates/:id` | Song templates (`SONG_TEMPLATES_DIR`, see `skills/song-templates/`) |
+| `POST /music/generate` | `prompt`, `style`, `title`, `instrumental`, `model`, `custom_mode`, `template_id`, `poll` |
+| `POST /music/generate-lyrics` | `prompt`, `template_id`, `poll` |
+| `POST /music/extend` | `audio_id`, `prompt`, `continue_at`, `model`, `poll` |
+| `POST /music/vocal-removal` / `POST /music/convert-to-wav` | `task_id`, `audio_id`, `poll` |
+| `GET /music/tasks/:taskId` / `POST /music/tasks/:taskId/poll` | Task state |
+| `POST /music/tasks/:taskId/download` | `{"project_id": "<PID>"}`; saves the tracks into the project's `music/` |
+| `GET /music/credits` | Remaining Suno credits |
+
+## Review
+
+| Method and path | Body or purpose |
+|---|---|
+| `POST /videos/:id/review` | AI review of every scene clip: `mode` (`light` or `deep`), `orientation`, `scene_ids[]` |
+| `POST /scenes/:id/review` | One scene: `mode`, `orientation` |
+| `POST /videos/:id/review-sheets` | Contact sheets only, for hand scoring (provider `manual`) |
+| `POST /videos/:id/review-submit` | Hand scores: `mode`, `orientation`, `scores[]` with `scene_id`, `dimensions`, `errors`, `usable_segments` |
+| `GET /cli-providers/roles` / `PATCH /cli-providers/roles` | Which CLI (`claude`, `agy`, `codex`, `manual`), model and effort each role uses (`video_review`, `seo_writer`) |
+| `GET /cli-providers/:provider/models` | Models a CLI offers (`?force=true` refreshes) |
+
+## Publishing
+
+| Method and path | Body or purpose |
+|---|---|
+| `POST /thumbnails/compose` | `image_path`, `line1` (hook), `line2` (context), `channel` or `logo_path`, `output_path`; 1280x720 |
+| `POST /brand/video` | `channel`, `video_path`, `intro`, `outro`, `logo_size`, `output_path` |
+| `POST /videos/:id/seo` | `channel`, `language`, `niche`, `draft` (or omit it to let the `seo_writer` CLI role write one) |
+| `GET /youtube/channels/:channel` | Channel status (OAuth present) and rules |
+| `POST /youtube/channels/:channel/schedule` | `count`, `is_short`; next free slots under the channel rules |
+| `POST /youtube/channels/:channel/upload` | `video_path`, `title`, `description`, `tags[]`, `privacy_status` (default `private`), `schedule_at`, `thumbnail_path`, `is_short`, `video_id` |
+
+Channel authorisation is a CLI step: `scenewright youtube-auth <channel>`.
+
+## Not in the API on purpose
+
+- Creating a Flow project: do it in the Flow UI, then `PUT /projects/:id/flow-project`.
+- Refreshing media URLs: files are stored locally and never expire.
+- Video upscale and Veo reference-to-video: the Flow UI has neither (422).
+- Any direct call to Flow: every generation goes through the visible UI.
