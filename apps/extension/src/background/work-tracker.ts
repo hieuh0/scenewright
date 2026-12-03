@@ -157,6 +157,8 @@ export class WorkTracker {
         this.lost('tab_reloaded');
         return;
       }
+      // Handed over: from here a content-ready is compared with work.doc directly (also during the badge update).
+      work.delivering = false;
       await this.deps.setBadge('RUN', '#1a73e8', 'Scenewright is working in the Flow tab');
     } finally {
       work.delivering = false;

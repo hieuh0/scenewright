@@ -34,6 +34,8 @@ function harness(options: { tab?: TrackedTab | undefined; failSends?: number; ho
   let doc = 'doc-1';
   /** With `holdAnswers`, the content script's answers wait here until `answer()`. */
   const held: (() => void)[] = [];
+  /** Runs while a badge is being set, i.e. inside the tracker's await on it. */
+  let onBadge: (text: string) => void = () => undefined;
   const tracker = new WorkTracker({
     findTab: () => Promise.resolve(tab),
     sendToTab: (tabId, request) => {
@@ -52,6 +54,7 @@ function harness(options: { tab?: TrackedTab | undefined; failSends?: number; ho
     },
     setBadge: (text, _color, title) => {
       badges.push(`${text}: ${title}`);
+      onBadge(text);
       return Promise.resolve();
     },
   });
@@ -63,6 +66,7 @@ function harness(options: { tab?: TrackedTab | undefined; failSends?: number; ho
     setTab: (next: TrackedTab | undefined) => (tab = next),
     newDocument: (next: string) => (doc = next),
     answer: () => held.shift()?.(),
+    whileSettingBadge: (hook: (text: string) => void) => (onBadge = hook),
   };
 }
 
@@ -107,6 +111,16 @@ describe('the work held by the background', () => {
     h.tracker.onContentReady(TAB, 'doc-2'); // the tab reloaded before the answer was processed
     h.answer();
     await assigned;
+    expect(h.server).toEqual([{ type: 'work.lost', job_id: 'job-1', batch_id: null, reason: 'tab_reloaded' }]);
+    expect(h.tracker.heartbeat()).toBeNull();
+  });
+
+  it('reports the work lost when the tab reloads while the RUN badge is being set after the hand-over', async () => {
+    const h = harness();
+    h.whileSettingBadge((text) => {
+      if (text === 'RUN') h.tracker.onContentReady(TAB, 'doc-2');
+    });
+    await h.tracker.assign(assign);
     expect(h.server).toEqual([{ type: 'work.lost', job_id: 'job-1', batch_id: null, reason: 'tab_reloaded' }]);
     expect(h.tracker.heartbeat()).toBeNull();
   });
