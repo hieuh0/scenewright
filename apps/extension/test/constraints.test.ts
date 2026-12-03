@@ -80,6 +80,14 @@ describe('constraint scanner', () => {
     ['injection world from a variable in a .mjs file', { 'src/a.mjs': "const w = 'MA' + 'IN'; api.run({ world: w });" }, undefined, RULES.isolatedWorld],
     ['bracket access to chrome in a .cjs file', { 'src/b.cjs': "chrome['scripting'].executeScript({ target: { tabId: 1 } });" }, undefined, RULES.isolatedWorld],
     ['reCAPTCHA in a .jsx file', { 'src/c.jsx': "export const C = () => <div>{window.grecaptcha}</div>;" }, undefined, RULES.recaptcha],
+    ['fetch aliased to a variable', { 'src/background/x.ts': "const f = fetch; f('https://labs.google/fx/api');" }, undefined, RULES.flowRpc],
+    ['globalThis.fetch taken as a value', { 'src/background/x.ts': 'const f = globalThis.fetch; void f(url);' }, undefined, RULES.flowRpc],
+    ['fetch taken with a computed name', { 'src/background/x.ts': "const f = self['fe' + 'tch']; void f(url);" }, undefined, RULES.flowRpc],
+    ['fetch destructured from the global object', { 'src/background/x.ts': 'const { fetch: f } = globalThis; void f(url);' }, undefined, RULES.flowRpc],
+    ['fetch called through .call', { 'src/background/x.ts': 'void fetch.call(null, url);' }, undefined, RULES.flowRpc],
+    ['fetch passed as a value', { 'src/background/x.ts': 'register({ get: fetch });' }, undefined, RULES.flowRpc],
+    ['XMLHttpRequest aliased', { 'src/background/x.ts': 'const X = XMLHttpRequest; new X();' }, undefined, RULES.flowRpc],
+    ['self.fetch to a Flow host', { 'src/background/x.ts': "void self['fetch']('https://flow.google.com/x');" }, undefined, RULES.flowRpc],
   ];
 
   it.each(cases)('fails on %s', (_name, files, manifest, rule) => {
@@ -92,6 +100,19 @@ describe('constraint scanner', () => {
         'export function chromeDebugger() { return chrome.debugger; }',
         "if (method === 'Input.dispatchMouseEvent') await api.sendCommand(target, 'Input.dispatchMouseEvent', params);",
         "else await api.sendCommand(target, 'Input.dispatchKeyEvent', params);",
+      ].join('\n'),
+    });
+    expect(scanExtension(root)).toEqual([]);
+  });
+
+  it('allows direct fetch calls, fetch-typed members and wrappers that call fetch directly', () => {
+    const root = fixture({
+      'src/background/x.ts': [
+        'interface Deps { fetch: typeof fetch }',
+        'const deps: Deps = { fetch: (input, init) => fetch(input, init) };',
+        "void deps.fetch('http://127.0.0.1:8787/selfcheck/next');",
+        "void globalThis.fetch('http://127.0.0.1:8787/health');",
+        'const x = new XMLHttpRequest();',
       ].join('\n'),
     });
     expect(scanExtension(root)).toEqual([]);

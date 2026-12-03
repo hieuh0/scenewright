@@ -42,6 +42,8 @@ const SOURCE_FILE = /\.(m?[jt]sx?|c[jt]s|html)$/;
 const GOOGLE_HOST = /google(apis|usercontent)?\.com|labs\.google|aisandbox-pa/i;
 const NETWORK_GLOBALS = new Set(['fetch', 'XMLHttpRequest', 'sendBeacon', 'WebSocket', 'EventSource']);
 const HEADER_NAME = /^(referer|referrer|cookie|set-cookie)$/i;
+/** Network APIs whose URL the scanner checks at the call site, so they may only be called directly. */
+const DIRECT_ONLY = new Set(['fetch', 'XMLHttpRequest']);
 
 const TEXT_PATTERNS: { rule: RuleId; pattern: RegExp; detail: string; sourceOnly?: boolean }[] = [
   { rule: 'isolatedWorld', pattern: /world\s*:\s*['"`]MAIN['"`]/, detail: 'MAIN world injection' },
@@ -242,6 +244,16 @@ function scanTree(source: ts.SourceFile, where: string, isBundle: boolean, add: 
     if (ts.isPropertyAccessExpression(node) && node.name.text === 'sendCommand' && !(ts.isCallExpression(node.parent) && node.parent.expression === node)) {
       add('debuggerInput', 'sendCommand used without a direct call');
     }
+    // fetch / XMLHttpRequest are only ever called directly (`fetch(url)`, `x.fetch(url)`,
+    // `new XMLHttpRequest()`), where the URL is checked. An alias (`const f = fetch`,
+    // `globalThis.fetch` as a value, `self['fetch']`, `fetch.call`) would hide the URL.
+    if (!isBundle && ts.isIdentifier(node) && DIRECT_ONLY.has(node.text) && !isNameOnly(node) && !isDirectUse(node)) {
+      add('flowRpc', `${node.text} aliased or used without a direct call`);
+    }
+    if (!isBundle && (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node))) {
+      const name = ts.isPropertyAccessExpression(node) ? node.name.text : staticText(node.argumentExpression, scope);
+      if (DIRECT_ONLY.has(name) && !isDirectUse(node)) add('flowRpc', `${name} aliased or used without a direct call`);
+    }
     // Page code reaches the network only through the background, so no request can carry Flow's cookies.
     if (pageCode && !isBundle && ts.isIdentifier(node) && NETWORK_GLOBALS.has(node.text)) {
       add('flowRpc', `${node.text} used in code running in the Flow page (ask the background instead)`);
@@ -249,6 +261,36 @@ function scanTree(source: ts.SourceFile, where: string, isBundle: boolean, add: 
     ts.forEachChild(node, visit);
   };
   visit(source);
+}
+
+/** Is this expression called or constructed right where it is written? */
+function isDirectUse(node: ts.Expression): boolean {
+  let child: ts.Node = node;
+  let parent = node.parent;
+  while (ts.isParenthesizedExpression(parent) || ts.isNonNullExpression(parent) || ts.isAsExpression(parent) || ts.isSatisfiesExpression(parent)) {
+    child = parent;
+    parent = parent.parent;
+  }
+  return (ts.isCallExpression(parent) || ts.isNewExpression(parent)) && parent.expression === child;
+}
+
+/** An identifier that only names a member or a type query, never reads the global. */
+function isNameOnly(node: ts.Identifier): boolean {
+  const parent = node.parent;
+  if (ts.isTypeQueryNode(parent) || ts.isQualifiedName(parent)) return true;
+  if (ts.isPropertyAccessExpression(parent)) return parent.name === node; // checked as a member access
+  if (
+    ts.isPropertyAssignment(parent) ||
+    ts.isPropertySignature(parent) ||
+    ts.isPropertyDeclaration(parent) ||
+    ts.isMethodSignature(parent) ||
+    ts.isMethodDeclaration(parent) ||
+    ts.isGetAccessorDeclaration(parent) ||
+    ts.isSetAccessorDeclaration(parent)
+  ) {
+    return parent.name === node;
+  }
+  return false;
 }
 
 function isAssignedTo(node: ts.Expression): boolean {
