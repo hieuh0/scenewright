@@ -203,7 +203,7 @@ made more than one).
 | `VALIDATION_FAILED`: "Image is WxH, expected vertical" | The aspect Flow produced | The settings did not stick; run `scenewright selfcheck` with the settings panel open, then retry |
 | `VALIDATION_FAILED` on a video (ffprobe or decode) | The file in Chrome's downloads | The download is corrupt or still growing. Retry the job |
 | `TIMEOUT` on a click job | `job_timeout_s` in `GET /queue/config` | Check the Flow tab for the card. Raise `job_timeout_s` if Flow is slow today |
-| Film or review cannot find a clip | `GET /videos/<VID>/scenes` (`*_video_url` should be a local path) | Keep the queue and post-production on one output folder: start the server with `SCENEWRIGHT_OUTPUT_DIR` set |
+| Film or review cannot find a clip | `GET /videos/<VID>/scenes` (`*_video_url` should be a local path that exists) | Every module writes under one output folder, `$SCENEWRIGHT_OUTPUT_DIR` (default `~/.scenewright/output`), in `<project-slug>_<id8>/`. If the server was restarted with a different `SCENEWRIGHT_OUTPUT_DIR`, restart it with the old value or move the folder; then re-attach a missing clip with `PATCH /scenes/<SID>` |
 
 ## K. Post-production
 

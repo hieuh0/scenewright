@@ -2,19 +2,11 @@ import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { constants, copyFile, mkdir, realpath, stat } from 'node:fs/promises';
 import { extname, isAbsolute, join, sep } from 'node:path';
-import type { Project } from '@scenewright/shared';
-import { slugify } from '../prompts/slugify.js';
 
 const ALLOWED_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.mp4']);
 
 export class OutputStoreError extends Error {
   override name = 'OutputStoreError';
-}
-
-/** `output/<project>/`: the project's slug plus its id prefix, so equal names never collide. */
-export function projectOutputDir(outputRoot: string, project: Pick<Project, 'id' | 'name'>): string {
-  const slug = slugify(project.name) || 'project';
-  return join(outputRoot, `${slug}_${project.id.slice(0, 8)}`);
 }
 
 async function sha256(path: string): Promise<string> {

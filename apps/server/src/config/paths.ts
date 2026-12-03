@@ -1,5 +1,7 @@
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
+import type { Project } from '@scenewright/shared';
+import { slugify } from '../prompts/slugify.js';
 
 /**
  * Per-user Scenewright state lives outside the repository: database, media
@@ -11,15 +13,28 @@ export function scenewrightHome(): string {
   return override ? resolve(override) : join(homedir(), '.scenewright');
 }
 
-/** Rendered media per project: `<home>/output/<project-slug>/`. */
+/** The SQLite database: `$SCENEWRIGHT_DB`, else `<home>/scenewright.db`. */
+export function databasePath(): string {
+  const override = process.env.SCENEWRIGHT_DB;
+  return override ? resolve(override) : join(scenewrightHome(), 'scenewright.db');
+}
+
+/**
+ * Root of all project media: `$SCENEWRIGHT_OUTPUT_DIR`, else `<home>/output`.
+ * The single source of truth for the queue's downloads, post-production,
+ * publishing and the dashboard's local media.
+ */
 export function outputRoot(): string {
   const override = process.env.SCENEWRIGHT_OUTPUT_DIR;
   return override ? resolve(override) : join(scenewrightHome(), 'output');
 }
 
-export function projectOutputDir(projectSlug: string): string {
-  if (!/^[a-z0-9_]+$/.test(projectSlug)) throw new Error(`Invalid project slug: ${projectSlug}`);
-  return join(outputRoot(), projectSlug);
+/** `<root>/<project-slug>_<id8>/`: the slug plus an id prefix, so equal names never collide. */
+export function projectOutputDir(project: Pick<Project, 'id' | 'name'>, root: string = outputRoot()): string {
+  const slug = slugify(project.name) || 'project';
+  const id8 = project.id.slice(0, 8);
+  if (!/^[A-Za-z0-9-]{1,8}$/.test(id8)) throw new Error(`Invalid project id: ${project.id}`);
+  return join(root, `${slug}_${id8}`);
 }
 
 export function voiceTemplatesDir(): string {

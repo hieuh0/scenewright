@@ -18,6 +18,7 @@ import {
   type RestrictionKind,
   type ServerMessage,
 } from '@scenewright/shared';
+import { projectOutputDir } from '../config/paths.js';
 import { readImageInfo } from '../media/image-size.js';
 import { expectedVideoSize, validateVideo, type VideoExpectation, type VideoInfo } from '../media/video-check.js';
 import { classifyFlowFailure, promptFixGuidance } from '../pipelines/flow-failures.js';
@@ -58,7 +59,7 @@ import { clearQueuePause, getQueueConfig, getQueuePause, setQueuePause } from '.
 import { adoptExternalJob } from './external-jobs.js';
 import { parseJobExtra, type JobExtra } from './job-extra.js';
 import { applyJobFailure, applyJobSuccess, recordFlaggedAsset } from './job-outcome.js';
-import { projectOutputDir, storeDownloadedFile } from './output-store.js';
+import { storeDownloadedFile } from './output-store.js';
 
 /** One live link to the browser extension (a WebSocket in production). */
 export interface ExtensionConnection {
@@ -79,6 +80,7 @@ export interface QueueLogger {
 }
 
 export interface QueueCoordinatorOptions {
+  /** Media root, normally `outputRoot()` from config; fixed when the coordinator starts. */
   outputRoot: string;
   /** Base URL the extension uses to fetch upload files, e.g. http://127.0.0.1:8787. */
   serverBaseUrl: string;
@@ -724,7 +726,7 @@ export class QueueCoordinator {
     const stored = await storeDownloadedFile({
       sourcePath: filePath,
       downloadRoots: config.download_roots,
-      destinationDir: projectOutputDir(this.options.outputRoot, project),
+      destinationDir: projectOutputDir(project, this.options.outputRoot),
       baseName: `${role}-${targetId.slice(0, 8)}-${media.media_id.slice(0, 8)}`,
     });
     let width: number;

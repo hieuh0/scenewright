@@ -5,7 +5,6 @@ import type { Database } from 'better-sqlite3';
 import type { Orientation, Project, Scene, Video } from '@scenewright/shared';
 import { projectOutputDir, sceneFileName } from '../config/paths.js';
 import { HttpError, notFound } from '../http/errors.js';
-import { slugify } from '../prompts/slugify.js';
 import { getProject } from '../repositories/project-repository.js';
 import { listScenes } from '../repositories/scene-repository.js';
 import { getVideo } from '../repositories/video-repository.js';
@@ -23,8 +22,8 @@ export interface VideoWorkspace {
   ttsDir: string;
 }
 
-export function projectDirFor(project: Project): string {
-  return projectOutputDir(slugify(project.name) || 'project');
+export function projectDirFor(project: Pick<Project, 'id' | 'name'>): string {
+  return projectOutputDir(project);
 }
 
 /** Orientation from the request, the video, then whichever slot scenes filled first. */

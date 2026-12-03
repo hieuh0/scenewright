@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { join } from 'node:path';
 import fastifyWebsocket from '@fastify/websocket';
 import { z } from 'zod';
 import {
@@ -10,6 +9,7 @@ import {
   QueuePauseRequestSchema,
   QueueResumeRequestSchema,
 } from '@scenewright/shared';
+import { outputRoot } from '../config/paths.js';
 import { HttpError, notFound, parseInput } from '../http/errors.js';
 import { idParam } from '../http/params.js';
 import { getAgentBatch, listAgentBatches } from '../repositories/agent-batch-repository.js';
@@ -44,7 +44,7 @@ const RetryBodySchema = z.strictObject({ driver: DriverSchema.default('click') }
 export const queueRoutes: RouteModule = (app) => {
   const port = process.env.SCENEWRIGHT_PORT || '8787';
   const queue = new QueueCoordinator(app.db, {
-    outputRoot: process.env.SCENEWRIGHT_OUTPUT_DIR ?? join(process.cwd(), 'output'),
+    outputRoot: outputRoot(),
     serverBaseUrl: `http://127.0.0.1:${port}`,
     log: app.log,
   });

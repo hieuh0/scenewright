@@ -1,6 +1,5 @@
-import { homedir } from 'node:os';
-import { join } from 'node:path';
 import { buildApp } from './app.js';
+import { databasePath } from './config/paths.js';
 
 const DEFAULT_PORT = 8787;
 const HOST = '127.0.0.1'; // local only: the extension and dashboard run on this machine
@@ -16,7 +15,7 @@ function readPort(raw: string | undefined): number {
 
 async function main(): Promise<void> {
   const port = readPort(process.env.SCENEWRIGHT_PORT);
-  const dbPath = process.env.SCENEWRIGHT_DB ?? join(homedir(), '.scenewright', 'scenewright.db');
+  const dbPath = databasePath();
   const app = buildApp({ dbPath, logger: { level: process.env.LOG_LEVEL ?? 'info' } });
 
   const shutdown = (signal: string): void => {

@@ -88,7 +88,7 @@ describe('final film assembly', () => {
     }
 
     // Narration WAVs where the narrate step writes them (24 kHz mono, like OmniVoice).
-    const tts = join(home, 'output', 'film_test', 'tts');
+    const tts = join(home, 'output', `film_test_${project.id.slice(0, 8)}`, 'tts');
     await mkdir(tts, { recursive: true });
     await makeTone(join(tts, `scene_000_${first.id}.wav`), 1.5, 880);
     await makeTone(join(tts, `scene_001_${second.id}.wav`), 2.2, 990);

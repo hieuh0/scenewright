@@ -1,7 +1,6 @@
 #!/usr/bin/env node
-import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { scenewrightHome } from './config/paths.js';
+import { databasePath } from './config/paths.js';
 import { openDatabase } from './db/database.js';
 import { importFlowkit, type ImportReport } from './import/flowkit-import.js';
 import { authorizeChannel } from './publishing/youtube.js';
@@ -22,10 +21,6 @@ Commands:
   youtube-auth <channel>           Authorise a YouTube channel (needs client_secrets.json in its channel directory)
   help                             Show this message
 `;
-
-function defaultDbPath(): string {
-  return process.env.SCENEWRIGHT_DB ?? join(scenewrightHome(), 'scenewright.db');
-}
 
 function printImport(report: ImportReport): void {
   console.log(`Backup: ${report.backup_path}`);
@@ -60,7 +55,7 @@ async function importCommand(args: string[]): Promise<number> {
     console.error(USAGE);
     return 2;
   }
-  const target = openDatabase(values.target ?? defaultDbPath());
+  const target = openDatabase(values.target ?? databasePath());
   try {
     const report = await importFlowkit({
       source,
