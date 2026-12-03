@@ -169,17 +169,26 @@ curl -s -X POST http://127.0.0.1:8787/projects/<PID>/thumbnail-jobs \
   }'
 ```
 
-Repeat with `"variant": 2`, `3`, `4`. Each answer is the queued job (`id`,
-`status: "QUEUED"`, `driver`); keep the 4 job ids.
+Repeat with `"variant": 2`, `3`, `4`. Each answer (201) is the queued job (`id`,
+`status: "QUEUED"`, `driver`, `project_id`); keep the 4 job ids.
+
+A 409 means a name in `character_names` is unknown, has no reference image in
+Flow yet, or shares its Flow title with another entity; the message says which.
+Generate the missing references first (`/sw-gen-refs`), or with the user's OK
+queue the variant without that name.
 
 ### Watch progress
 
 Check every 30-60 s (never write a polling script or loop over the API):
 
 ```bash
+curl -s "http://127.0.0.1:8787/jobs?project_id=<PID>"
 curl -s http://127.0.0.1:8787/jobs/<JOB_ID>
 curl -s http://127.0.0.1:8787/queue
 ```
+
+Thumbnail jobs are listed with the project's other jobs; their `extra.purpose`
+is `"thumbnail"`.
 
 - `SUCCEEDED`: the image is saved locally; `output_path` is the file.
 - `FAILED`: read `error_code` (`CREDIT_CEILING`, `CREDIT_COST_UNKNOWN`,

@@ -86,7 +86,7 @@ and makes one real click on Generate per job). Answers are
 | `POST /projects/:id/uploads` | `path` (absolute local image), `entity_id` or `scene_id`, `orientation`. Always `click` (Flow's upload control) |
 | `POST /videos/:id/scene-videos` | `orientation` (required), `duration_s` (required; Veo 4/6/8, Omni 1.2 3-15), `mode` (`first_frame` default, `first_last`, `reference`, `text`), `resolution` (`720p` default or `360p`), `model_label`, `scene_ids[]`, `force`, `chain` (each scene runs into the next scene's image with `transition_prompt`). Always `click` |
 | `POST /videos/:id/upscale` | Always 422 `UNSUPPORTED`: Flow's UI has no video upscale |
-| `POST /projects/:id/thumbnail-jobs` | `prompt`, `character_names[]`, `orientation` (default `HORIZONTAL`), `driver`, `variant`. Answers 201 with the single queued job; follow it with `GET /jobs/:id` |
+| `POST /projects/:id/thumbnail-jobs` | `prompt`, `character_names[]`, `orientation` (default `HORIZONTAL`), `driver`, `variant`. Answers 201 with the single queued job (listed by `GET /jobs?project_id=`); 409 when a named character has no usable Flow reference |
 
 ## Post-production
 

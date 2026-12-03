@@ -57,6 +57,24 @@ const submitIntent = (jobId: string, cost: number | null = 5) => ({
   known_media_ids: [uuid(90)],
 });
 
+/** Pip and Captain Mira get reference images in Flow. */
+async function withReferences(): Promise<void> {
+  const refs = await queueReferences('click', [entity('Pip').id, entity('Captain Mira').id]);
+  const ext = await connect('ext-setup');
+  for (const [index, job] of refs.entries()) {
+    await vi.waitFor(() => expect(ext.of('job.assign')).toHaveLength(index + 1));
+    await env.app.queue.receive(ext, submitIntent(job.id));
+    const file = writePng(join(env.downloads, `ref${index}.png`), 768, 1376);
+    await env.app.queue.receive(ext, {
+      type: 'job.downloaded',
+      job_id: job.id,
+      media: observed(10 + index, { title: index === 0 ? 'Fox wearing yellow raincoat standing' : 'Otter wearing jacket and cap' }),
+      file_path: file,
+    });
+  }
+  env.app.queue.disconnect(ext);
+}
+
 describe('click jobs', () => {
   it('reconciles a job after the extension disconnects mid-job, without a second submit', async () => {
     const [job] = await queueReferences('click', [entity('Pip').id]);
@@ -227,24 +245,6 @@ describe('pause on a Flow warning', () => {
 });
 
 describe('agent batches', () => {
-  async function withReferences(): Promise<void> {
-    // Pip and Mira already have reference images in Flow.
-    const refs = await queueReferences('click', [entity('Pip').id, entity('Captain Mira').id]);
-    const ext = await connect('ext-setup');
-    for (const [index, job] of refs.entries()) {
-      await vi.waitFor(() => expect(ext.of('job.assign')).toHaveLength(index + 1));
-      await env.app.queue.receive(ext, submitIntent(job.id));
-      const file = writePng(join(env.downloads, `ref${index}.png`), 768, 1376);
-      await env.app.queue.receive(ext, {
-        type: 'job.downloaded',
-        job_id: job.id,
-        media: observed(10 + index, { title: index === 0 ? 'Fox wearing yellow raincoat standing' : 'Otter wearing jacket and cap' }),
-        file_path: file,
-      });
-    }
-    env.app.queue.disconnect(ext);
-  }
-
   it('sends one composed message, verifies results, re-queues a missing prompt as click and flags extras', async () => {
     await withReferences();
     const { scenes } = await seedVideo(env.app, project.id, [
@@ -342,8 +342,8 @@ describe('agent batches', () => {
   });
 });
 
-describe('jobs queued by other modules', () => {
-  it('adopts a thumbnail job: project from extra, default model, no-reference prompt', async () => {
+describe('thumbnail jobs', () => {
+  it('dispatches a thumbnail job with its project and the default model', async () => {
     const job = json<{ id: string }>(
       await env.app.inject({
         method: 'POST',
@@ -358,7 +358,8 @@ describe('jobs queued by other modules', () => {
     expect(await getJob(env.app, job.id)).toMatchObject({ project_id: project.id, status: 'CLAIMED' });
   });
 
-  it('fails a thumbnail job whose characters have no reference image yet', async () => {
+  it('sends the Flow references of the named characters', async () => {
+    await withReferences();
     const job = json<{ id: string }>(
       await env.app.inject({
         method: 'POST',
@@ -367,8 +368,38 @@ describe('jobs queued by other modules', () => {
       }),
       201,
     );
-    await connect('ext-1');
-    await vi.waitFor(async () => expect((await getJob(env.app, job.id)).status).toBe('FAILED'));
-    expect((await getJob(env.app, job.id)).error_message).toContain('no reference image');
+    const ext = await connect('ext-1');
+    await vi.waitFor(() => expect(ext.of('job.assign')).toHaveLength(1));
+    expect(ext.of('job.assign')[0]!.job).toMatchObject({
+      job_id: job.id,
+      ingredients: [{ name: 'Pip', title: 'Fox wearing yellow raincoat standing' }],
+    });
+  });
+
+  it('refuses a thumbnail job whose characters have no reference image yet', async () => {
+    const response = await env.app.inject({
+      method: 'POST',
+      url: `/projects/${project.id}/thumbnail-jobs`,
+      payload: { prompt: 'Pip on a poster', character_names: ['Pip'], driver: 'click' },
+    });
+    expect(response.statusCode).toBe(409);
+    expect(response.body).toContain('no reference image');
+    expect(await listJobs(env.app)).toEqual([]);
+  });
+});
+
+describe('jobs written without the job repository', () => {
+  it('adopts a raw row: project from extra, default model, no references', async () => {
+    const now = new Date().toISOString();
+    env.app.db
+      .prepare(
+        `INSERT INTO provider_job (id, provider, kind, driver, status, prompt, orientation, extra, created_at, updated_at)
+         VALUES (?, 'flow', 'image', 'click', 'QUEUED', 'A raw poster', 'HORIZONTAL', ?, ?, ?)`,
+      )
+      .run(uuid(77), JSON.stringify({ project_id: project.id }), now, now);
+    const ext = await connect('ext-1');
+    await vi.waitFor(() => expect(ext.of('job.assign')).toHaveLength(1));
+    expect(ext.of('job.assign')[0]!.job).toMatchObject({ job_id: uuid(77), aspect: '16:9', model_label: 'Nano Banana Pro', ingredients: [] });
+    expect(await getJob(env.app, uuid(77))).toMatchObject({ project_id: project.id, status: 'CLAIMED' });
   });
 });

@@ -1,12 +1,13 @@
-import { randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { dirname, join, parse } from 'node:path';
 import type { Database } from 'better-sqlite3';
 import sharp, { type OverlayOptions } from 'sharp';
-import { ProviderJobCreateSchema, ThumbnailComposeSchema, ThumbnailJobRequestSchema } from '@scenewright/shared';
-import type { Project, ThumbnailCompose, ThumbnailJobRequest } from '@scenewright/shared';
-import { nowIso } from '../db/database.js';
+import { ThumbnailComposeSchema, ThumbnailJobRequestSchema } from '@scenewright/shared';
+import type { Project, QueueJob, ThumbnailCompose, ThumbnailJobRequest } from '@scenewright/shared';
+import { HttpError } from '../http/errors.js';
 import { textLayerSvg, type TextLine } from '../media/text-layer.js';
+import { resolveModelLabel, resolveReferences } from '../pipelines/job-factory.js';
+import { insertQueueJob } from '../repositories/queue-job-repository.js';
 
 /**
  * Thumbnails, ported from /fk-thumbnail and the thumbnail step of
@@ -15,34 +16,31 @@ import { textLayerSvg, type TextLine } from '../media/text-layer.js';
  */
 export const THUMBNAIL_SIZE = { width: 1280, height: 720 };
 
-export interface QueuedJob {
-  id: string;
-  provider: string;
-  kind: string;
-  driver: string;
-  status: string;
-  prompt: string;
-  orientation: string | null;
-  extra: Record<string, unknown>;
-}
-
-/** Create a QUEUED image job for the job queue; the extension renders it in Flow. */
-export function queueThumbnailJob(db: Database, project: Pick<Project, 'id'>, raw: ThumbnailJobRequest): QueuedJob {
+/**
+ * Queue the thumbnail image like any other Flow image job: the job carries the
+ * project in its `project_id` column (so `GET /jobs?project_id=` lists it), the
+ * default image model, and the Flow references of the named characters.
+ * Fails with 409 when a named character has no usable reference in Flow yet.
+ */
+export function queueThumbnailJob(db: Database, project: Pick<Project, 'id'>, raw: ThumbnailJobRequest): QueueJob {
   const input = ThumbnailJobRequestSchema.parse(raw);
-  const extra = {
-    purpose: 'thumbnail',
+  const refs = resolveReferences(db, project.id, input.character_names);
+  if (!refs.ok) throw new HttpError(409, `Cannot queue the thumbnail: ${refs.reason}`);
+  return insertQueueJob(db, {
+    kind: 'image',
+    driver: input.driver,
+    prompt: input.prompt,
+    orientation: input.orientation,
     project_id: project.id,
-    character_names: input.character_names,
-    ...(input.variant !== undefined ? { variant: input.variant } : {}),
-  };
-  const job = ProviderJobCreateSchema.parse({ kind: 'image', driver: input.driver, prompt: input.prompt, orientation: input.orientation, extra });
-  const id = randomUUID();
-  const now = nowIso();
-  db.prepare(
-    `INSERT INTO provider_job (id, provider, kind, driver, status, prompt, orientation, extra, created_at, updated_at)
-     VALUES (?, ?, ?, ?, 'QUEUED', ?, ?, ?, ?, ?)`,
-  ).run(id, job.provider, job.kind, job.driver, job.prompt, job.orientation ?? null, JSON.stringify(job.extra ?? {}), now, now);
-  return { id, provider: job.provider, kind: job.kind, driver: job.driver, status: 'QUEUED', prompt: job.prompt, orientation: job.orientation ?? null, extra };
+    extra: {
+      purpose: 'thumbnail',
+      target: null,
+      model_label: resolveModelLabel(db, 'image'),
+      ingredients: refs.refs,
+      character_names: input.character_names,
+      ...(input.variant !== undefined ? { variant: input.variant } : {}),
+    },
+  });
 }
 
 /** Shrink a font until a line of `text` roughly fits `maxWidth` (bold sans is about 0.6 em per glyph). */

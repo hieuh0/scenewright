@@ -6,10 +6,11 @@ import { getProject } from '../repositories/project-repository.js';
 import { getQueueJob } from '../repositories/queue-job-repository.js';
 
 /**
- * Jobs queued by other modules write only the original provider_job columns
- * (for example thumbnails: `extra.project_id`, `extra.character_names`).
- * Fill in what the queue needs before the first dispatch: the project, the
- * image model label, and reference images for the named characters.
+ * Jobs written straight into provider_job without the queue's job repository
+ * (for example rows from an older database) may carry only the original columns,
+ * such as `extra.project_id` and `extra.character_names`. Fill in what the
+ * queue needs before the first dispatch: the project, the image model label,
+ * and reference images for the named characters.
  * Returns the updated job, or an error message when it cannot run.
  */
 export function adoptExternalJob(db: Database, job: QueueJob): { job: QueueJob } | { error: string } {

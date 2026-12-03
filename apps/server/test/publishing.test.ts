@@ -3,7 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { SeoDraftSchema } from '@scenewright/shared';
+import { SeoDraftSchema, type QueueJob } from '@scenewright/shared';
 import { probeMedia } from '../src/media/ffmpeg.js';
 import { brandVideo, logoGeometry } from '../src/publishing/brand.js';
 import { autoSchedule, ChannelRulesSchema, validateSchedule, zonedTimeToUtc, type UploadHistoryEntry } from '../src/publishing/channel-rules.js';
@@ -149,17 +149,37 @@ describe('thumbnail', () => {
     expect(gold).toBeGreaterThan(200);
   });
 
-  it('queues the thumbnail image as a provider job for the Flow queue', async () => {
+  it('queues the thumbnail image as a project job that GET /jobs?project_id= lists', async () => {
     const app = createTestApp();
     const project = json<{ id: string }>(await app.inject({ method: 'POST', url: '/projects', payload: { name: 'Thumbs' } }), 201);
-    const job = json<{ id: string; kind: string; driver: string; status: string; orientation: string; extra: Record<string, unknown> }>(
-      await app.inject({ method: 'POST', url: `/projects/${project.id}/thumbnail-jobs`, payload: { prompt: 'YouTube thumbnail, bold text', character_names: ['Pip'], variant: 2 } }),
+    const other = json<{ id: string }>(await app.inject({ method: 'POST', url: '/projects', payload: { name: 'Other' } }), 201);
+    const job = json<QueueJob>(
+      await app.inject({ method: 'POST', url: `/projects/${project.id}/thumbnail-jobs`, payload: { prompt: 'YouTube thumbnail, bold text', variant: 2 } }),
       201,
     );
-    expect(job).toMatchObject({ kind: 'image', driver: 'agent', status: 'QUEUED', orientation: 'HORIZONTAL', extra: { purpose: 'thumbnail', project_id: project.id, character_names: ['Pip'], variant: 2 } });
-    const row = app.db.prepare('SELECT provider, kind, status, extra FROM provider_job WHERE id = ?').get(job.id) as { provider: string; extra: string };
-    expect(row).toMatchObject({ provider: 'flow', kind: 'image', status: 'QUEUED' });
-    expect(JSON.parse(row.extra)).toMatchObject({ purpose: 'thumbnail' });
+    expect(job).toMatchObject({
+      provider: 'flow',
+      kind: 'image',
+      driver: 'agent',
+      status: 'QUEUED',
+      orientation: 'HORIZONTAL',
+      project_id: project.id,
+      extra: { purpose: 'thumbnail', character_names: [], variant: 2, ingredients: [], target: null },
+    });
+    expect(typeof job.extra?.model_label).toBe('string');
+
+    const listed = json<QueueJob[]>(await app.inject({ method: 'GET', url: `/jobs?project_id=${project.id}` }), 200);
+    expect(listed.map((j) => j.id)).toEqual([job.id]);
+    expect(json<QueueJob[]>(await app.inject({ method: 'GET', url: `/jobs?project_id=${other.id}` }), 200)).toEqual([]);
+    await app.close();
+  });
+
+  it('refuses a thumbnail job that names a character without a Flow reference', async () => {
+    const app = createTestApp();
+    const project = json<{ id: string }>(await app.inject({ method: 'POST', url: '/projects', payload: { name: 'Thumbs' } }), 201);
+    const response = await app.inject({ method: 'POST', url: `/projects/${project.id}/thumbnail-jobs`, payload: { prompt: 'Thumbnail', character_names: ['Pip'] } });
+    expect(json<{ error: string }>(response, 409).error).toContain('unknown entity "Pip"');
+    expect(json<QueueJob[]>(await app.inject({ method: 'GET', url: `/jobs?project_id=${project.id}` }), 200)).toEqual([]);
     await app.close();
   });
 });

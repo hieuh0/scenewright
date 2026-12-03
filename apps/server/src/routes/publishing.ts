@@ -46,7 +46,9 @@ export const publishingRoutes: RouteModule = (app) => {
     const project = getProject(app.db, idParam(request.params));
     if (!project) throw notFound('Project');
     const input = parseInput(ThumbnailJobRequestSchema, request.body);
-    return reply.code(201).send(queueThumbnailJob(app.db, project, input));
+    const job = queueThumbnailJob(app.db, project, input);
+    app.queue.kick();
+    return reply.code(201).send(job);
   });
 
   app.post('/thumbnails/compose', async (request) => {
