@@ -1,9 +1,14 @@
 // Scans the extension's manifest and code for anything the project rules
 // forbid. Run by the extension tests and by its build. Self-contained so Node
 // can run it directly: `node tools/constraint-scanner.ts [extension dir]`.
+//
+// Text patterns run on the code with comments removed; the rest walks the
+// TypeScript syntax tree, so that string concatenation, template strings,
+// bracket access and aliases cannot hide a forbidden call.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
+import { extname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
 
 export interface Violation {
   rule: string;
@@ -26,22 +31,32 @@ type RuleId = keyof typeof RULES;
 const ALLOWED_PERMISSIONS = new Set(['debugger', 'downloads', 'notifications', 'storage']);
 const ALLOWED_HOSTS = new Set(['https://flow.google.com/*', 'http://127.0.0.1/*']);
 const ALLOWED_CDP = new Set(['Input.dispatchMouseEvent', 'Input.dispatchKeyEvent']);
-const CDP_DOMAINS =
+const CDP_METHOD =
   /^(Accessibility|Animation|Audits|Browser|CSS|CacheStorage|Console|DOM|DOMDebugger|DOMSnapshot|DOMStorage|Debugger|DeviceOrientation|Emulation|Fetch|HeadlessExperimental|HeapProfiler|IO|IndexedDB|Input|Inspector|LayerTree|Log|Media|Memory|Network|Overlay|Page|Performance|Profiler|Runtime|Schema|Security|ServiceWorker|Storage|SystemInfo|Target|Tethering|Tracing|WebAudio|WebAuthn)\.[a-z]\w*$/;
-/** The one file allowed to call chrome.debugger.sendCommand. */
-const DEBUGGER_FILE = /(^|\/)background\/cdp-input\.ts$/;
+/** The one file allowed to touch chrome.debugger. */
+const DEBUGGER_FILE = /(^|\/)src\/background\/cdp-input\.ts$/;
+/** Code that runs inside the Flow page: it never talks to the network itself (it asks the background). */
+const PAGE_CODE = /(^|\/)src\/(content|flow)\//;
+const SOURCE_FILE = /\.(m?[jt]sx?|c[jt]s|html)$/;
+/** Google hosts the extension must never call from code (Flow is driven through its UI only). */
+const GOOGLE_HOST = /google(apis|usercontent)?\.com|labs\.google|aisandbox-pa/i;
+const NETWORK_GLOBALS = new Set(['fetch', 'XMLHttpRequest', 'sendBeacon', 'WebSocket', 'EventSource']);
+const HEADER_NAME = /^(referer|referrer|cookie|set-cookie)$/i;
 
-const SOURCE_PATTERNS: { rule: RuleId; pattern: RegExp; detail: string; sourceOnly?: boolean }[] = [
+const TEXT_PATTERNS: { rule: RuleId; pattern: RegExp; detail: string; sourceOnly?: boolean }[] = [
   { rule: 'isolatedWorld', pattern: /world\s*:\s*['"`]MAIN['"`]/, detail: 'MAIN world injection' },
   { rule: 'isolatedWorld', pattern: /chrome\.scripting|\bexecuteScript\b|registerContentScripts/, detail: 'script injection API' },
   { rule: 'isolatedWorld', pattern: /createElement\(\s*['"`]script['"`]/i, detail: 'script tag injection' },
+  { rule: 'isolatedWorld', pattern: /<script/i, detail: 'script tag in markup' },
+  { rule: 'isolatedWorld', pattern: /\binsertAdjacentHTML\b|\bdocument\s*\.\s*write(ln)?\b|\b(inner|outer)HTML\s*\+?=|\bcreateContextualFragment\b/, detail: 'HTML injection sink' },
   { rule: 'isolatedWorld', pattern: /\bwrappedJSObject\b|\bexportFunction\(/, detail: 'page-script access' },
   // Our own code never builds code at run time. (zod's bundled eval probe is harmless: MV3's CSP blocks it.)
   { rule: 'isolatedWorld', pattern: /\beval\(|new Function\(/, detail: 'dynamic code', sourceOnly: true },
-  { rule: 'recaptcha', pattern: /grecaptcha|recaptcha\/(api|enterprise)|recaptcha__|(gstatic|google)\.com\/recaptcha/i, detail: 'reCAPTCHA script or object' },
+  { rule: 'recaptcha', pattern: /recaptcha/i, detail: 'reCAPTCHA reference' },
+  { rule: 'recaptcha', pattern: /\bcontent(Window|Document)\b/, detail: 'reading into a frame (reCAPTCHA lives in one)' },
   { rule: 'requestTampering', pattern: /declarativeNetRequest|\bwebRequest\b|chrome\.cookies|\bsetRequestHeader\(/, detail: 'request modification API' },
   { rule: 'requestTampering', pattern: /['"`]?(Referer|Origin|Cookie)['"`]?\s*:\s*['"`]/, detail: 'hand-written request header' },
-  { rule: 'flowRpc', pattern: /batchexecute|LabsAiSandbox|\/_\/[A-Z]\w+Ui\/data|\bf\.req\b/, detail: 'Flow RPC endpoint' },
+  { rule: 'flowRpc', pattern: /batchexecute|LabsAiSandbox|\/_\/[A-Z]\w+Ui\/data|\bf\.req\b/i, detail: 'Flow RPC endpoint' },
   { rule: 'flowRpc', pattern: /fetch\(\s*['"`]https:\/\/(flow|labs|aisandbox-pa)\.google/, detail: 'direct request to Flow' },
   { rule: 'debuggerBar', pattern: /silent-debugger-extension-api/, detail: 'flag that hides the debugging bar' },
   { rule: 'debuggerInput', pattern: /debugger\.attach\(\s*\{\s*(targetId|extensionId)/, detail: 'debugger attached to a non-tab target' },
@@ -53,7 +68,7 @@ function walk(dir: string, out: string[] = []): string[] {
     if (name === 'node_modules') continue;
     const path = join(dir, name);
     if (statSync(path).isDirectory()) walk(path, out);
-    else if (/\.(m?[jt]s|html)$/.test(name)) out.push(path);
+    else if (SOURCE_FILE.test(name)) out.push(path);
   }
   return out;
 }
@@ -85,20 +100,188 @@ function scanManifest(root: string, violations: Violation[]): void {
   if ('optional_permissions' in manifest) add('permissions', 'optional_permissions');
 }
 
+function scriptKind(file: string): ts.ScriptKind {
+  const ext = extname(file).toLowerCase();
+  if (ext === '.tsx') return ts.ScriptKind.TSX;
+  if (ext === '.jsx') return ts.ScriptKind.JSX;
+  if (ext === '.js' || ext === '.mjs' || ext === '.cjs') return ts.ScriptKind.JS;
+  return ts.ScriptKind.TS;
+}
+
+const isStringy = (node: ts.Node): node is ts.StringLiteral | ts.NoSubstitutionTemplateLiteral =>
+  ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node);
+
+const unwrap = (node: ts.Expression): ts.Expression =>
+  ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isNonNullExpression(node) || ts.isSatisfiesExpression(node)
+    ? unwrap(node.expression)
+    : node;
+
+/** A property's name when it is written statically (identifier, string or `['literal']`). */
+function staticName(name: ts.PropertyName | ts.BindingName | undefined): string | null {
+  if (!name) return null;
+  if (ts.isIdentifier(name) || ts.isPrivateIdentifier(name) || isStringy(name) || ts.isNumericLiteral(name)) return name.text;
+  if (ts.isComputedPropertyName(name) && isStringy(unwrap(name.expression))) return (unwrap(name.expression) as ts.StringLiteral).text;
+  return null;
+}
+
+/**
+ * The text an expression is known to contain: literals, template strings and
+ * `+` concatenations, following local variables. Unknown parts count as empty.
+ */
+function staticText(node: ts.Expression, scope: Map<string, ts.Expression[]>, depth = 0): string {
+  if (depth > 8) return '';
+  const expr = unwrap(node);
+  if (isStringy(expr)) return expr.text;
+  if (ts.isTemplateExpression(expr)) {
+    return expr.head.text + expr.templateSpans.map((span) => staticText(span.expression, scope, depth + 1) + span.literal.text).join('');
+  }
+  if (ts.isBinaryExpression(expr) && expr.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+    return staticText(expr.left, scope, depth + 1) + staticText(expr.right, scope, depth + 1);
+  }
+  if (ts.isIdentifier(expr)) return (scope.get(expr.text) ?? []).map((init) => staticText(init, scope, depth + 1)).join(' ');
+  if (ts.isNewExpression(expr) || ts.isCallExpression(expr)) {
+    return (expr.arguments ?? []).map((arg) => staticText(arg, scope, depth + 1)).join(' ');
+  }
+  return '';
+}
+
+function isConcatenation(node: ts.Node): node is ts.TemplateExpression | ts.BinaryExpression {
+  return ts.isTemplateExpression(node) || (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken);
+}
+
+/** Checks that need the syntax tree. */
+function scanTree(source: ts.SourceFile, where: string, isBundle: boolean, add: (rule: RuleId, detail: string) => void): void {
+  const debuggerFile = DEBUGGER_FILE.test(where);
+  const pageCode = PAGE_CODE.test(where);
+  const scope = new Map<string, ts.Expression[]>();
+  const collect = (node: ts.Node): void => {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
+      scope.set(node.name.text, [...(scope.get(node.name.text) ?? []), node.initializer]);
+    }
+    ts.forEachChild(node, collect);
+  };
+  collect(source);
+
+  /** Checks on a string the code builds (a literal, or a whole concatenation or template). */
+  const checkString = (text: string): void => {
+    if (/recaptcha/i.test(text)) add('recaptcha', 'reCAPTCHA reference');
+    if (/batchexecute/i.test(text)) add('flowRpc', 'Flow RPC endpoint');
+    if (/<script/i.test(text)) add('isolatedWorld', 'script tag in markup');
+    if (CDP_METHOD.test(text) && !ALLOWED_CDP.has(text)) add('debuggerInput', `CDP method ${text}`);
+    if (HEADER_NAME.test(text) || text === 'Origin') add('requestTampering', `request header name ${text}`);
+    if (!debuggerFile && !isBundle && (text === 'debugger' || text === 'sendCommand')) add('debuggerInput', `"${text}" referenced outside background/cdp-input.ts`);
+  };
+
+  /** A network call whose URL contains a Google host, however the URL is built. */
+  const checkRequest = (api: string, url: ts.Expression | undefined): void => {
+    if (url && GOOGLE_HOST.test(staticText(url, scope))) add('flowRpc', `direct ${api} request to a Google host`);
+  };
+
+  const visit = (node: ts.Node): void => {
+    if (isStringy(node) && !isConcatenation(node.parent)) checkString(node.text);
+    if (isConcatenation(node) && !isConcatenation(node.parent)) checkString(staticText(node, scope));
+
+    if (ts.isIdentifier(node)) {
+      const name = node.text;
+      // chrome.debugger in any spelling (property, bracket, destructuring) lives in cdp-input.ts only.
+      if (!debuggerFile && !isBundle && (name === 'debugger' || name === 'sendCommand')) {
+        add('debuggerInput', `${name} referenced outside background/cdp-input.ts`);
+      }
+      // `chrome` is only ever read as chrome.<api>: no aliasing and no computed access that could hide an API.
+      if (name === 'chrome' && !isBundle) {
+        const parent = node.parent;
+        const direct = (ts.isPropertyAccessExpression(parent) && parent.expression === node) || (ts.isQualifiedName(parent) && parent.left === node);
+        if (!direct) add('debuggerInput', 'chrome used as a value or with computed access');
+      }
+      if (HEADER_NAME.test(name) && !ts.isPropertySignature(node.parent) && !(ts.isPropertyAccessExpression(node.parent) && node.parent.name === node && !isAssignedTo(node.parent))) {
+        add('requestTampering', `request header ${name}`);
+      }
+    }
+
+    // Header objects: `headers: { Origin: x }`, `new Headers({ ... })`, `headers.set('Origin', x)`.
+    if (ts.isObjectLiteralExpression(node) && isHeaderContext(node)) {
+      for (const property of node.properties) {
+        const name = staticName(property.name);
+        if (name && /^(origin|referer|referrer|cookie)$/i.test(name)) add('requestTampering', `request header ${name}`);
+      }
+    }
+    if (ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node)) {
+      const name = staticName(node.name);
+      if (name === 'world' && !(ts.isPropertyAssignment(node) && isStringy(unwrap(node.initializer)) && (unwrap(node.initializer) as ts.StringLiteral).text === 'ISOLATED')) {
+        add('isolatedWorld', 'script injection world other than ISOLATED');
+      }
+    }
+
+    if (ts.isCallExpression(node)) {
+      const callee = unwrap(node.expression);
+      const method = ts.isPropertyAccessExpression(callee)
+        ? callee.name.text
+        : ts.isElementAccessExpression(callee) && isStringy(unwrap(callee.argumentExpression))
+          ? (unwrap(callee.argumentExpression) as ts.StringLiteral).text
+          : ts.isIdentifier(callee)
+            ? callee.text
+            : null;
+      if (method === 'sendCommand') {
+        const arg = node.arguments[1];
+        const literal = arg && isStringy(unwrap(arg)) ? (unwrap(arg) as ts.StringLiteral).text : null;
+        if (!literal || !ALLOWED_CDP.has(literal)) add('debuggerInput', 'sendCommand method is not a literal Input.dispatchMouseEvent / Input.dispatchKeyEvent');
+      }
+      if (method === 'fetch') checkRequest('fetch', node.arguments[0]);
+      if (method === 'sendBeacon') checkRequest('sendBeacon', node.arguments[0]);
+      if (method === 'open' && node.arguments.length >= 2 && ts.isPropertyAccessExpression(callee)) {
+        if (GOOGLE_HOST.test(staticText(node.arguments[1]!, scope))) add('flowRpc', 'direct XMLHttpRequest to a Google host');
+      }
+      if ((method === 'set' || method === 'append') && node.arguments[0] && /^(origin|referer|referrer|cookie)$/i.test(staticText(node.arguments[0], scope))) {
+        add('requestTampering', `request header ${staticText(node.arguments[0], scope)}`);
+      }
+    }
+    if (ts.isNewExpression(node) && ts.isIdentifier(node.expression) && NETWORK_GLOBALS.has(node.expression.text)) {
+      checkRequest(node.expression.text, node.arguments?.[0]);
+    }
+    // A sendCommand that is not called directly (`const s = api.sendCommand`, `.call`, `.bind`) hides its method.
+    if (ts.isPropertyAccessExpression(node) && node.name.text === 'sendCommand' && !(ts.isCallExpression(node.parent) && node.parent.expression === node)) {
+      add('debuggerInput', 'sendCommand used without a direct call');
+    }
+    // Page code reaches the network only through the background, so no request can carry Flow's cookies.
+    if (pageCode && !isBundle && ts.isIdentifier(node) && NETWORK_GLOBALS.has(node.text)) {
+      add('flowRpc', `${node.text} used in code running in the Flow page (ask the background instead)`);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+}
+
+function isAssignedTo(node: ts.Expression): boolean {
+  const parent = node.parent;
+  return ts.isBinaryExpression(parent) && parent.left === node && parent.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && parent.operatorToken.kind <= ts.SyntaxKind.LastAssignment;
+}
+
+/** Is this object literal a set of request headers (`headers: {…}` or `new Headers({…})`)? */
+function isHeaderContext(node: ts.ObjectLiteralExpression): boolean {
+  const parent = node.parent;
+  if (ts.isPropertyAssignment(parent) && staticName(parent.name)?.toLowerCase() === 'headers') return true;
+  return ts.isNewExpression(parent) && ts.isIdentifier(parent.expression) && parent.expression.text === 'Headers';
+}
+
 function scanSource(file: string, root: string, violations: Violation[]): void {
-  const where = relative(root, file);
-  const source = readFileSync(file, 'utf8');
-  const add = (rule: RuleId, detail: string) => violations.push({ rule: RULES[rule], where, detail });
-  const isBundle = where.startsWith('dist');
-  for (const { rule, pattern, detail, sourceOnly } of SOURCE_PATTERNS) {
-    if (pattern.test(source) && !(sourceOnly && isBundle)) add(rule, detail);
+  const where = relative(root, file).replace(/\\/g, '/');
+  const raw = readFileSync(file, 'utf8');
+  const seen = new Set<string>();
+  const add = (rule: RuleId, detail: string) => {
+    const key = `${rule}\n${detail}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    violations.push({ rule: RULES[rule], where, detail });
+  };
+  const isBundle = where.startsWith('dist/');
+  let code = raw;
+  if (!file.endsWith('.html')) {
+    const source = ts.createSourceFile(file, raw, ts.ScriptTarget.Latest, true, scriptKind(file));
+    code = ts.createPrinter({ removeComments: true }).printFile(source);
+    scanTree(source, where, isBundle, add);
   }
-  for (const match of source.matchAll(/['"`]([A-Z][A-Za-z]+\.[a-z]\w*)['"`]/g)) {
-    const method = match[1] ?? '';
-    if (CDP_DOMAINS.test(method) && !ALLOWED_CDP.has(method)) add('debuggerInput', `CDP method ${method}`);
-  }
-  if (/\.sendCommand\(/.test(source) && !isBundle && !DEBUGGER_FILE.test(where.replace(/\\/g, '/'))) {
-    add('debuggerInput', 'chrome.debugger.sendCommand outside background/cdp-input.ts');
+  for (const { rule, pattern, detail, sourceOnly } of TEXT_PATTERNS) {
+    if (pattern.test(code) && !(sourceOnly && isBundle)) add(rule, detail);
   }
 }
 

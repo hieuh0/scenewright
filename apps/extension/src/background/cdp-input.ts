@@ -27,6 +27,11 @@ export interface DebuggerApi {
   };
 }
 
+/** Chrome's debugger API. Only this file may reference it (the constraint scanner checks). */
+export function chromeDebugger(): DebuggerApi {
+  return chrome.debugger;
+}
+
 export type InputOutcome<T> =
   | { ok: true; value: T }
   | { ok: false; code: 'DEBUGGER_CANCELED' | 'DEBUGGER_FAILED'; message: string };
@@ -58,10 +63,13 @@ export async function withInputDebugger<T>(
     return { ok: false, code: 'DEBUGGER_FAILED', message: `Could not attach the debugger: ${(error as Error).message}` };
   }
   api.onDetach.addListener(onDetach);
+  // Each command is spelled out as a literal, so the constraint scanner can
+  // prove that nothing but these two Input methods ever reaches the debugger.
   const send: SendInput = async (method, params) => {
     if (!ALLOWED_CDP_METHODS.includes(method)) throw new Error(`CDP method not allowed: ${String(method)}`);
     if (canceled) throw new CanceledByUser();
-    await api.sendCommand(target, method, params);
+    if (method === 'Input.dispatchMouseEvent') await api.sendCommand(target, 'Input.dispatchMouseEvent', params);
+    else await api.sendCommand(target, 'Input.dispatchKeyEvent', params);
   };
   try {
     const value = await work(send);

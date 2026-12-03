@@ -1,7 +1,7 @@
 import type { ExtensionMessage, QueuePause, ServerMessage } from '@scenewright/shared';
 import type { BackgroundRequest, ContentRequest, FetchUploadResponse, LocateResponse, RunnableMessage } from '../runtime-messages.js';
 import { isRunnable } from '../runtime-messages.js';
-import { pressEnter, withInputDebugger, type DebuggerApi } from './cdp-input.js';
+import { chromeDebugger, pressEnter, withInputDebugger } from './cdp-input.js';
 import { DownloadWatcher } from './downloads.js';
 import { planHumanClick, runClickPlan, type Point } from './human-mouse.js';
 import { SelfCheckPoller, runSelfCheckInTab, type TabsApi } from './self-check-poller.js';
@@ -147,7 +147,7 @@ function awaitDecision(key: string, message: ExtensionMessage): Promise<Decision
 async function realInput(tab: chrome.tabs.Tab | undefined, kind: 'click' | 'key') {
   if (!tab?.id || !tab.url) return { ok: false as const, code: 'DEBUGGER_FAILED' as const, message: 'no Flow tab' };
   const tabId = tab.id;
-  const outcome = await withInputDebugger(chrome.debugger as unknown as DebuggerApi, { id: tabId, url: tab.url }, async (sendInput) => {
+  const outcome = await withInputDebugger(chromeDebugger(), { id: tabId, url: tab.url }, async (sendInput) => {
     if (kind === 'key') {
       await pressEnter(sendInput, sleep, Math.random);
       return;

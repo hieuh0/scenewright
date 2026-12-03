@@ -289,6 +289,9 @@ importers:
       happy-dom:
         specifier: ^21.0.4
         version: 21.0.4
+      typescript:
+        specifier: ~6.0.3
+        version: 6.0.3
       vite:
         specifier: ^8.4.1
         version: 8.4.1(@types/node@24.19.4)(jiti@2.7.0)

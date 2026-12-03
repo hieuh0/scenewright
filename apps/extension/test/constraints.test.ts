@@ -30,7 +30,7 @@ const rulesOf = (root: string) => [...new Set(scanExtension(root).map((v) => v.r
 describe('constraint scanner', () => {
   it('passes on the Scenewright extension (manifest, sources and any built bundle)', () => {
     expect(scanExtension(EXTENSION_ROOT)).toEqual([]);
-  });
+  }, 30_000); // parses about 500 kB of bundle; well under a second alone, slower while the other packages' tests load the machine
 
   it('passes on a clean fixture', () => {
     expect(scanExtension(fixture({ 'src/content/a.ts': "document.querySelector('[aria-label=\"Start generation\"]');" }))).toEqual([]);
@@ -51,16 +51,54 @@ describe('constraint scanner', () => {
     ['silent debugger flag', { 'src/a.ts': "const flags = ['--silent-debugger-extension-api'];" }, undefined, RULES.debuggerBar],
     ['extra host permission', {}, { ...GOOD_MANIFEST, host_permissions: ['<all_urls>'] }, RULES.permissions],
     ['cookies permission', {}, { ...GOOD_MANIFEST, permissions: ['cookies'] }, RULES.requestTampering],
+    // Bypasses: each one used to pass the scanner.
+    ['concatenated CDP method through bracket access', { 'src/content/evil.ts': "chrome['debugger']['sendCommand']({ tabId: 1 }, 'Runtime' + '.evaluate', {});" }, undefined, RULES.debuggerInput],
+    ['chrome.debugger.attach outside the input wrapper', { 'src/background/main.ts': "chrome.debugger.attach({ tabId }, '1.3');" }, undefined, RULES.debuggerInput],
+    ['destructured chrome.debugger', { 'src/background/x.ts': 'const { debugger: d } = chrome; d.attach({ tabId: 1 }, "1.3");' }, undefined, RULES.debuggerInput],
+    ['aliased chrome with a computed API name', { 'src/background/x.ts': "const c = chrome; c['debug' + 'ger'].attach({ tabId: 1 }, '1.3');" }, undefined, RULES.debuggerInput],
+    ['computed CDP method in the input wrapper', { 'src/background/cdp-input.ts': "api.sendCommand(t, 'Input.' + name, p);" }, undefined, RULES.debuggerInput],
+    ['variable CDP method in the input wrapper', { 'src/background/cdp-input.ts': 'api.sendCommand(t, method, p);' }, undefined, RULES.debuggerInput],
+    ['Input method outside the allowlist', { 'src/background/cdp-input.ts': "api.sendCommand(t, 'Input.insertText', { text: 'x' });" }, undefined, RULES.debuggerInput],
+    ['sendCommand taken without a direct call', { 'src/background/cdp-input.ts': "const run = api.sendCommand; run(t, 'Runtime.evaluate');" }, undefined, RULES.debuggerInput],
+    ['template-string fetch to Flow', { 'src/background/x.ts': "fetch(`${'https://flow.google.com'}/x`);" }, undefined, RULES.flowRpc],
+    ['fetch to Flow through a variable', { 'src/background/x.ts': "const base = 'https://labs.google/fx'; fetch(base + '/api/trpc');" }, undefined, RULES.flowRpc],
+    ['XMLHttpRequest to Flow', { 'src/background/x.ts': "const x = new XMLHttpRequest(); x.open('POST', `https://flow.google.com/${path}`);" }, undefined, RULES.flowRpc],
+    ['concatenated batchexecute', { 'src/background/x.ts': "const rpc = '/_/x/data/batch' + 'execute';" }, undefined, RULES.flowRpc],
+    ['network request from the Flow page', { 'src/content/x.ts': "void fetch('/api/projects');" }, undefined, RULES.flowRpc],
+    ['Headers.set Origin', { 'src/background/x.ts': "new Headers().set('Origin', origin);" }, undefined, RULES.requestTampering],
+    ['Headers.append Cookie', { 'src/background/x.ts': "headers.append('Cookie', cookie);" }, undefined, RULES.requestTampering],
+    ['header object with a variable Referer', { 'src/background/x.ts': 'fetch(u, { headers: { Referer: ref } });' }, undefined, RULES.requestTampering],
+    ['lower-case origin header object', { 'src/background/x.ts': 'fetch(u, { headers: { origin } });' }, undefined, RULES.requestTampering],
+    ['fetch referrer option', { 'src/background/x.ts': "fetch(u, { referrer: 'https://flow.google.com/' + p });" }, undefined, RULES.requestTampering],
+    ['reCAPTCHA iframe query', { 'src/content/x.ts': 'document.querySelector(\'iframe[src*="recaptcha"]\');' }, undefined, RULES.recaptcha],
+    ['concatenated reCAPTCHA name', { 'src/content/x.ts': "document.querySelector('iframe[title*=\"' + 're' + 'captcha' + '\"]');" }, undefined, RULES.recaptcha],
+    ['reading into a frame', { 'src/content/x.ts': "frame.contentWindow.postMessage('x', '*');" }, undefined, RULES.recaptcha],
+    ['insertAdjacentHTML with a script tag', { 'src/content/x.ts': "el.insertAdjacentHTML('beforeend', '<script src=\"x.js\"></script>');" }, undefined, RULES.isolatedWorld],
+    ['innerHTML assignment', { 'src/content/x.ts': 'el.innerHTML = html;' }, undefined, RULES.isolatedWorld],
+    ['document.write', { 'src/content/x.ts': 'document.write(markup);' }, undefined, RULES.isolatedWorld],
+    ['MAIN world executeScript in a .tsx file', { 'src/ui/view.tsx': "chrome.scripting.executeScript({ target: { tabId: 1 }, world: 'MAIN', func: () => 1 });\nexport const View = () => <div />;" }, undefined, RULES.isolatedWorld],
+    ['injection world from a variable in a .mjs file', { 'src/a.mjs': "const w = 'MA' + 'IN'; api.run({ world: w });" }, undefined, RULES.isolatedWorld],
+    ['bracket access to chrome in a .cjs file', { 'src/b.cjs': "chrome['scripting'].executeScript({ target: { tabId: 1 } });" }, undefined, RULES.isolatedWorld],
+    ['reCAPTCHA in a .jsx file', { 'src/c.jsx': "export const C = () => <div>{window.grecaptcha}</div>;" }, undefined, RULES.recaptcha],
   ];
 
   it.each(cases)('fails on %s', (_name, files, manifest, rule) => {
     expect(rulesOf(fixture(files, manifest))).toContain(rule);
   });
 
-  it('allows the two Input commands in the debugger wrapper', () => {
+  it('allows the two Input commands, spelled as literals, in the debugger wrapper', () => {
     const root = fixture({
-      'src/background/cdp-input.ts': "const ok = ['Input.dispatchMouseEvent', 'Input.dispatchKeyEvent']; api.sendCommand(t, method, p);",
+      'src/background/cdp-input.ts': [
+        'export function chromeDebugger() { return chrome.debugger; }',
+        "if (method === 'Input.dispatchMouseEvent') await api.sendCommand(target, 'Input.dispatchMouseEvent', params);",
+        "else await api.sendCommand(target, 'Input.dispatchKeyEvent', params);",
+      ].join('\n'),
     });
+    expect(scanExtension(root)).toEqual([]);
+  });
+
+  it('ignores forbidden words in comments', () => {
+    const root = fixture({ 'src/content/a.ts': "// never touches reCAPTCHA or chrome.debugger\n/* no batchexecute */\nexport const a = 1;" });
     expect(scanExtension(root)).toEqual([]);
   });
 });
