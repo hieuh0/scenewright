@@ -1,13 +1,20 @@
 import type { ExtensionMessage, SelfCheckReport, ServerMessage } from '@scenewright/shared';
 import type { PageRect } from './flow/flow-page.js';
 
-/** Content script -> background. */
+/** The unit of work a message is about: a click job or a Flow Agent batch. */
+export type UnitIds = { job_id: string | null; batch_id: string | null };
+
+/**
+ * Content script -> background. `doc` names the sending document: the
+ * background acts on a run's intents, real input and end only when that
+ * document is the one running the unit (see WorkTracker.runs).
+ */
 export type ContentRequest =
-  | { kind: 'to-server'; message: ExtensionMessage }
-  | { kind: 'submit-intent'; message: Extract<ExtensionMessage, { type: 'job.submit_intent' }> }
-  | { kind: 'send-intent'; message: Extract<ExtensionMessage, { type: 'batch.send_intent' }> }
-  | { kind: 'real-click'; target: 'submit' }
-  | { kind: 'real-key'; key: 'Enter' }
+  | { kind: 'to-server'; doc: string; message: ExtensionMessage }
+  | { kind: 'submit-intent'; doc: string; message: Extract<ExtensionMessage, { type: 'job.submit_intent' }> }
+  | { kind: 'send-intent'; doc: string; message: Extract<ExtensionMessage, { type: 'batch.send_intent' }> }
+  | { kind: 'real-click'; target: 'submit'; doc: string; ids: UnitIds }
+  | { kind: 'real-key'; key: 'Enter'; doc: string; ids: UnitIds }
   | { kind: 'download-begin'; media: 'image' | 'video' }
   | { kind: 'download-wait'; timeout_ms: number }
   | { kind: 'fetch-upload'; url: string }
@@ -23,9 +30,11 @@ export type RunnableMessage = Extract<
 /** Background -> content script. */
 export type BackgroundRequest =
   | { kind: 'run'; message: RunnableMessage }
-  | { kind: 'locate'; target: 'submit' }
+  /** Where to click for the named unit's run; refused unless that run is current and not aborted. */
+  | { kind: 'locate'; target: 'submit'; ids: UnitIds }
   | { kind: 'selfcheck'; expected_project_url: string | null }
-  | { kind: 'abort' };
+  /** Stop the named unit's run; any later result from it is dropped. */
+  | { kind: 'abort'; ids: UnitIds };
 
 /** The content script's answer to `run`: it took the work, in document `doc`. */
 export type RunResponse = { ok: true; doc: string };
@@ -40,4 +49,23 @@ export type FetchUploadResponse = { ok: true; base64: string } | { ok: false; er
 
 export function isRunnable(message: ServerMessage): message is RunnableMessage {
   return ['job.assign', 'job.reconcile', 'batch.assign', 'batch.reconcile', 'batch.download'].includes(message.type);
+}
+
+export function unitIds(message: RunnableMessage): UnitIds {
+  if (message.type === 'job.assign' || message.type === 'job.reconcile') return { job_id: message.job.job_id, batch_id: null };
+  if (message.type === 'batch.download') return { job_id: null, batch_id: message.batch_id };
+  return { job_id: null, batch_id: message.batch.batch_id };
+}
+
+/** The unit an extension message names (null fields when it names none). */
+export function messageIds(message: ExtensionMessage): UnitIds {
+  return {
+    job_id: 'job_id' in message ? message.job_id : null,
+    batch_id: 'batch_id' in message ? message.batch_id : null,
+  };
+}
+
+/** Does `ids` name the unit `held`? A job by its job id, a batch by its batch id. */
+export function sameUnit(held: UnitIds, ids: UnitIds): boolean {
+  return (ids.job_id !== null && held.job_id === ids.job_id) || (ids.batch_id !== null && held.batch_id === ids.batch_id);
 }

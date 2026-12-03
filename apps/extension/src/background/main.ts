@@ -1,7 +1,7 @@
 import type { ExtensionMessage, QueuePause, ServerMessage } from '@scenewright/shared';
-import type { BackgroundRequest, ContentRequest, FetchUploadResponse, LocateResponse } from '../runtime-messages.js';
+import type { BackgroundRequest, ContentRequest, FetchUploadResponse, LocateResponse, UnitIds } from '../runtime-messages.js';
 import { isRunnable } from '../runtime-messages.js';
-import { chromeDebugger, pressEnter, withInputDebugger } from './cdp-input.js';
+import { chromeDebugger, guardInput, pressEnter, withInputDebugger } from './cdp-input.js';
 import { DownloadWatcher } from './downloads.js';
 import { planHumanClick, runClickPlan, type Point } from './human-mouse.js';
 import { UNREACHABLE, disconnectBadge } from './pairing-hint.js';
@@ -23,8 +23,6 @@ let lastPointer: Point | null = null;
 let selfCheck: SelfCheckPoller | null = null;
 let serverBaseUrl: string | null = null;
 let closeProbe = 0;
-
-const TERMINAL = new Set(['job.downloaded', 'job.uploaded', 'job.failed', 'batch.done', 'batch.failed', 'warning']);
 
 function send(message: ExtensionMessage): void {
   link?.send(message);
@@ -88,7 +86,7 @@ function onServerMessage(message: ServerMessage): void {
       if (refusalEndsWork(message)) endRefused({ job_id: null, batch_id: message.batch_id });
       return;
     case 'abort':
-      void abortCurrent();
+      void abortUnit({ job_id: message.job_id, batch_id: message.batch_id });
       return;
     default:
       if (isRunnable(message)) void work.assign(message);
@@ -103,16 +101,23 @@ function endRefused(ids: { job_id: string | null; batch_id: string | null }): vo
   if (work.clearIf(ids)) void setBadge('', '#000000', 'Scenewright: connected');
 }
 
-async function abortCurrent(): Promise<void> {
-  const tabId = work.clear();
-  if (tabId !== null) await chrome.tabs.sendMessage(tabId, { kind: 'abort' } satisfies BackgroundRequest).catch(() => undefined);
+/**
+ * Stop the named unit: forget it (so no intent or real input for it is
+ * accepted from here on) and tell its tab to abandon the run. An abort for
+ * any other unit changes nothing.
+ */
+async function abortUnit(ids: UnitIds): Promise<void> {
+  const tabId = work.tabId;
+  if (!work.clearIf(ids) || tabId === null) return;
+  await chrome.tabs.sendMessage(tabId, { kind: 'abort', ids } satisfies BackgroundRequest).catch(() => undefined);
 }
 
 function onServerClose(): void {
   // No decision can arrive any more: refuse every pending submit so nothing is clicked.
   for (const resolve of decisions.values()) resolve({ allowed: false, reason: 'server disconnected' });
   decisions.clear();
-  void abortCurrent();
+  const held = work.ids();
+  if (held) void abortUnit(held);
   selfCheck?.stop();
   void setBadge(UNREACHABLE.text, UNREACHABLE.color, UNREACHABLE.title);
   void explainDisconnect();
@@ -139,20 +144,32 @@ function awaitDecision(key: string, message: ExtensionMessage): Promise<Decision
   });
 }
 
-async function realInput(tab: chrome.tabs.Tab | undefined, kind: 'click' | 'key') {
+const NOT_RUNNING = 'not the tab and page running this work (it was aborted, lost or ended)';
+
+/**
+ * Real input for the run of `ids` in document `doc`. Checked when asked and
+ * again before every input event: once the unit is aborted, lost or ended,
+ * nothing more is pressed.
+ */
+async function realInput(tab: chrome.tabs.Tab | undefined, kind: 'click' | 'key', doc: string, ids: UnitIds) {
   if (!tab?.id || !tab.url) return { ok: false as const, code: 'DEBUGGER_FAILED' as const, message: 'no Flow tab' };
   const tabId = tab.id;
+  if (!work.runs(tabId, doc, ids)) return { ok: false as const, code: 'DEBUGGER_FAILED' as const, message: NOT_RUNNING };
+  const stillRuns = () => {
+    if (!work.runs(tabId, doc, ids)) throw new Error(NOT_RUNNING);
+  };
   const outcome = await withInputDebugger(chromeDebugger(), { id: tabId, url: tab.url }, async (sendInput) => {
+    const send = guardInput(sendInput, stillRuns);
     if (kind === 'key') {
-      await pressEnter(sendInput, sleep, Math.random);
+      await pressEnter(send, sleep, Math.random);
       return;
     }
     // Positions are computed only now, with the debugger attached: Chrome's bar moves the page.
     await sleep(400);
-    const located = await chrome.tabs.sendMessage<BackgroundRequest, LocateResponse>(tabId, { kind: 'locate', target: 'submit' });
+    const located = await chrome.tabs.sendMessage<BackgroundRequest, LocateResponse>(tabId, { kind: 'locate', target: 'submit', ids });
     if (!located.ok) throw new Error(located.error);
     const plan = planHumanClick(located.rect, located.viewport, lastPointer);
-    await runClickPlan(sendInput, plan, sleep);
+    await runClickPlan(send, plan, sleep);
     lastPointer = plan.target;
   });
   return outcome.ok ? { ok: true as const } : outcome;
@@ -178,26 +195,24 @@ async function handleContent(request: ContentRequest, sender: chrome.runtime.Mes
   switch (request.kind) {
     case 'to-server': {
       send(request.message);
-      const ended =
-        TERMINAL.has(request.message.type) ||
-        (request.message.type === 'job.submitted' && !request.message.accepted) ||
-        (request.message.type === 'batch.sent' && !request.message.accepted);
-      // A batch keeps running after one job's download; it ends with batch.done or batch.failed.
-      const batchItem = work.message?.type === 'batch.download' && request.message.type.startsWith('job.');
-      if (ended && !batchItem) {
-        work.clear();
-        await setBadge('', '#000000', 'Scenewright: connected');
-      }
+      // Only a message from the run holding the unit it names ends that unit here.
+      if (tab.id !== undefined && work.endIf(tab.id, request.doc, request.message)) await setBadge('', '#000000', 'Scenewright: connected');
       return { ok: true };
     }
-    case 'submit-intent':
+    case 'submit-intent': {
+      const ids = { job_id: request.message.job_id, batch_id: null };
+      if (tab.id === undefined || !work.runs(tab.id, request.doc, ids)) return { allowed: false, reason: NOT_RUNNING } satisfies Decision;
       return awaitDecision(`job:${request.message.job_id}`, request.message);
-    case 'send-intent':
+    }
+    case 'send-intent': {
+      const ids = { job_id: null, batch_id: request.message.batch_id };
+      if (tab.id === undefined || !work.runs(tab.id, request.doc, ids)) return { allowed: false, reason: NOT_RUNNING } satisfies Decision;
       return awaitDecision(`batch:${request.message.batch_id}`, request.message);
+    }
     case 'real-click':
-      return realInput(tab, 'click');
+      return realInput(tab, 'click', request.doc, request.ids);
     case 'real-key':
-      return realInput(tab, 'key');
+      return realInput(tab, 'key', request.doc, request.ids);
     case 'download-begin':
       downloads.begin(request.media);
       return { ok: true };

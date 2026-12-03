@@ -2,14 +2,23 @@
 // operates visible controls only; it never touches page scripts, network
 // requests or reCAPTCHA. Generate is pressed by the background through
 // chrome.debugger; everything else here is ordinary DOM interaction.
-import type { ExtensionMessage } from '@scenewright/shared';
 import { labelsFor } from '../flow/labels.js';
 import { FlowPage, type Clock } from '../flow/flow-page.js';
 import { runSelfCheck } from '../flow/self-check.js';
-import type { BackgroundRequest, ContentRequest, FetchUploadResponse, LocateResponse, RunResponse, RunnableMessage, SelfCheckResponse } from '../runtime-messages.js';
+import {
+  sameUnit,
+  unitIds,
+  type BackgroundRequest,
+  type ContentRequest,
+  type LocateResponse,
+  type RunResponse,
+  type RunnableMessage,
+  type SelfCheckResponse,
+} from '../runtime-messages.js';
 import { downloadBatchItems, reconcileAgentBatch, runAgentBatch } from './agent-driver.js';
 import { reconcileClickJob, runClickJob } from './click-driver.js';
-import type { Decision, DownloadResult, DriverHost, RealInputResult } from './driver-host.js';
+import type { DriverHost } from './driver-host.js';
+import { RunQueue, hostForRun, type Run } from './run-queue.js';
 
 const clock: Clock = {
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
@@ -18,37 +27,14 @@ const clock: Clock = {
 
 /** Names this document, so the background can tell a reload of the tab running its work from the same page. */
 const DOC = crypto.randomUUID();
-let work: Promise<void> = Promise.resolve();
-let aborted = false;
+const runs = new RunQueue();
 let lastProjectUrl: string | null = null;
-/** The unit being run, for warnings raised outside a driver (the pre-click check in `locate`). */
-let currentIds: { job_id: string | null; batch_id: string | null } = { job_id: null, batch_id: null };
 
 function ask<T>(request: ContentRequest): Promise<T> {
   return chrome.runtime.sendMessage<ContentRequest, T>(request);
 }
 
-const host: DriverHost = {
-  clock,
-  send: (message: ExtensionMessage) => void ask({ kind: 'to-server', message }).catch(() => undefined),
-  submitIntent: (message) => ask<Decision>({ kind: 'submit-intent', message }).catch(() => ({ allowed: false, reason: 'background unreachable' })),
-  sendIntent: (message) => ask<Decision>({ kind: 'send-intent', message }).catch(() => ({ allowed: false, reason: 'background unreachable' })),
-  realClick: (target) =>
-    ask<RealInputResult>({ kind: 'real-click', target }).catch((error: unknown) => ({ ok: false, code: 'DEBUGGER_FAILED', message: String(error) })),
-  realKey: (key) =>
-    ask<RealInputResult>({ kind: 'real-key', key }).catch((error: unknown) => ({ ok: false, code: 'DEBUGGER_FAILED', message: String(error) })),
-  async download(media, start, timeoutMs): Promise<DownloadResult> {
-    await ask({ kind: 'download-begin', media });
-    await start();
-    return ask<DownloadResult>({ kind: 'download-wait', timeout_ms: timeoutMs });
-  },
-  async fetchUpload(url) {
-    const response = await ask<FetchUploadResponse>({ kind: 'fetch-upload', url });
-    if (!response.ok) throw new Error(`Upload file unavailable: ${response.error}`);
-    return Uint8Array.from(atob(response.base64), (c) => c.charCodeAt(0)).buffer;
-  },
-  isAborted: () => aborted,
-};
+const hostFor = (run: Run): DriverHost => hostForRun(run, { clock, doc: DOC, ask });
 
 function pageFor(language: 'en'): FlowPage {
   return new FlowPage(document, labelsFor(language), clock);
@@ -58,14 +44,7 @@ function projectUrlFromLocation(): string | null {
   return /^https:\/\/flow\.google\.com\/project\/[0-9a-f-]{36}/.exec(location.href)?.[0] ?? null;
 }
 
-function idsOf(message: RunnableMessage): { job_id: string | null; batch_id: string | null } {
-  if (message.type === 'job.assign' || message.type === 'job.reconcile') return { job_id: message.job.job_id, batch_id: null };
-  if (message.type === 'batch.download') return { job_id: null, batch_id: message.batch_id };
-  return { job_id: null, batch_id: message.batch.batch_id };
-}
-
-async function run(message: RunnableMessage): Promise<void> {
-  currentIds = idsOf(message);
+async function execute(message: RunnableMessage, host: DriverHost): Promise<void> {
   switch (message.type) {
     case 'job.assign':
       lastProjectUrl = message.job.flow_project_url;
@@ -92,18 +71,22 @@ async function run(message: RunnableMessage): Promise<void> {
 
 chrome.runtime.onMessage.addListener((request: BackgroundRequest, _sender, sendResponse) => {
   if (request.kind === 'abort') {
-    aborted = true;
+    // Only the named unit's run stops; it is abandoned, so a hung run no longer blocks the next one.
+    runs.abort(request.ids);
     sendResponse({ ok: true });
     return false;
   }
   if (request.kind === 'locate') {
     let response: LocateResponse;
     try {
-      // Last check before the real click lands: never click while Flow shows a warning.
+      // Last checks before the real click lands: only for the unit running here, never after an abort.
+      const run = runs.current;
+      if (!run || run.aborted || !sameUnit(run.ids, request.ids)) throw new Error('No run for this unit here (aborted or ended); not clicking');
+      // Never click while Flow shows a warning.
       const page = pageFor('en');
       const restriction = page.restriction();
       if (restriction) {
-        host.send({ type: 'warning', kind: restriction.kind, text: restriction.text, ...currentIds });
+        hostFor(run).send({ type: 'warning', kind: restriction.kind, text: restriction.text, ...run.ids });
         throw new Error(`Flow warning visible (${restriction.kind}); not clicking`);
       }
       const rect = page.submitRect();
@@ -124,14 +107,8 @@ chrome.runtime.onMessage.addListener((request: BackgroundRequest, _sender, sendR
   }
   // Work arrives one unit at a time; queue it in case the next message beats the previous run's cleanup.
   sendResponse({ ok: true, doc: DOC } satisfies RunResponse);
-  work = work.then(async () => {
-    aborted = false;
-    try {
-      await run(request.message);
-    } catch (error) {
-      console.error('Scenewright driver error', error);
-    }
-  });
+  const message = request.message;
+  runs.enqueue(unitIds(message), (run) => execute(message, hostFor(run)));
   return false;
 });
 

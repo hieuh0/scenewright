@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { ExtensionMessage } from '@scenewright/shared';
+import type { ExtensionMessage, ObservedMedia } from '@scenewright/shared';
 import type { BackgroundRequest, RunnableMessage } from '../src/runtime-messages.js';
 import { WorkTracker, type TrackedTab } from '../src/background/work-tracker.js';
 
@@ -119,8 +119,7 @@ describe('the work held by the background', () => {
     h.answer();
     await assigned;
     expect(h.server).toEqual([]);
-    expect(h.tracker.heartbeat()).not.toBeNull();
-    expect(h.badges.at(-1)).toMatch(/^RUN/);
+    expect(h.tracker.runs(TAB, 'doc-1', { job_id: 'job-1', batch_id: null })).toBe(true);
   });
 
   it('reports the work lost when Chrome replaces or discards its tab', async () => {
@@ -140,6 +139,20 @@ describe('the work held by the background', () => {
     discarded.tracker.onTabUpdated(TAB, { discarded: true }, { id: TAB, url: PROJECT });
     expect(discarded.server).toEqual([{ type: 'work.lost', job_id: 'job-1', batch_id: null, reason: 'tab_discarded' }]);
     expect(discarded.tracker.heartbeat()).toBeNull();
+  });
+
+  it('accepts intents and real input only for the held unit, from the tab and document that took it', async () => {
+    const h = harness();
+    const job = { job_id: 'job-1', batch_id: null };
+    expect(h.tracker.runs(TAB, 'doc-1', job)).toBe(false); // nothing held yet
+    await h.tracker.assign(assign);
+    expect(h.tracker.runs(TAB, 'doc-1', job)).toBe(true);
+    expect(h.tracker.runs(TAB, 'doc-2', job)).toBe(false); // another document in the same tab
+    expect(h.tracker.runs(8, 'doc-1', job)).toBe(false); // another tab
+    expect(h.tracker.runs(TAB, 'doc-1', { job_id: 'job-2', batch_id: null })).toBe(false); // another unit
+    expect(h.tracker.runs(TAB, 'doc-1', { job_id: null, batch_id: null })).toBe(false);
+    h.tracker.clear();
+    expect(h.tracker.runs(TAB, 'doc-1', job)).toBe(false);
   });
 
   it('reports the work lost when its tab leaves Flow, but not on a page change inside Flow', async () => {
@@ -189,6 +202,38 @@ describe('the work held by the background', () => {
     await settle();
     expect(h.delivered).toHaveLength(1);
     expect(h.server).toEqual([]);
+  });
+
+  it('ends the work only on an ending message for it, from the document running it', async () => {
+    const h = harness();
+    await h.tracker.assign(assign);
+    const failed = (jobId: string): ExtensionMessage => ({ type: 'job.failed', job_id: jobId, code: 'TIMEOUT', message: 'x', failure_text: null });
+    expect(h.tracker.endIf(TAB, 'doc-1', { type: 'job.status', job_id: 'job-1', percent: 10 })).toBe(false); // not an ending message
+    expect(h.tracker.endIf(TAB, 'doc-1', failed('job-0'))).toBe(false); // a late result of another unit
+    expect(h.tracker.endIf(TAB, 'doc-0', failed('job-1'))).toBe(false); // the same unit, from an older page
+    expect(h.tracker.endIf(8, 'doc-1', failed('job-1'))).toBe(false); // from another tab
+    expect(h.tracker.heartbeat()).not.toBeNull();
+    expect(h.tracker.endIf(TAB, 'doc-1', { type: 'job.submitted', job_id: 'job-1', accepted: true })).toBe(false);
+    expect(h.tracker.endIf(TAB, 'doc-1', failed('job-1'))).toBe(true);
+    expect(h.tracker.heartbeat()).toBeNull();
+  });
+
+  it('keeps a batch running through its per-job downloads until batch.done', async () => {
+    const h = harness();
+    await h.tracker.assign({ type: 'batch.download', batch_id: 'batch-1', items: [] });
+    const media: ObservedMedia = {
+      media_id: '00000000-0000-4000-8000-000000000001',
+      title: null,
+      prompt: null,
+      ingredient_count: null,
+      width: 768,
+      height: 1376,
+      status: 'ready',
+      failure_text: null,
+    };
+    expect(h.tracker.endIf(TAB, 'doc-1', { type: 'job.downloaded', job_id: 'job-1', media, file_path: '/tmp/x.png' })).toBe(false);
+    expect(h.tracker.endIf(TAB, 'doc-1', { type: 'batch.done', batch_id: 'other' })).toBe(false);
+    expect(h.tracker.endIf(TAB, 'doc-1', { type: 'batch.done', batch_id: 'batch-1' })).toBe(true);
   });
 
   it('forgets only the named unit', async () => {

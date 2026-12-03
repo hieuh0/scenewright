@@ -39,6 +39,18 @@ export type InputOutcome<T> =
 class CanceledByUser extends Error {}
 
 /**
+ * `send`, checking `allowed` (which throws to stop) before every input event,
+ * so the input stops at the next event once the work is aborted or lost,
+ * even halfway through a click: a press is never followed by its release.
+ */
+export function guardInput(send: SendInput, allowed: () => void): SendInput {
+  return (method, params) => {
+    allowed();
+    return send(method, params);
+  };
+}
+
+/**
  * Attach to the Flow tab, run `work` with an Input-only sender, and always
  * detach. If the user presses Cancel on Chrome's debugging bar, the work
  * stops and the outcome is DEBUGGER_CANCELED; the caller fails the job and

@@ -1,7 +1,7 @@
 import type { ExtensionMessage } from '@scenewright/shared';
-import type { BackgroundRequest, RunResponse, RunnableMessage } from '../runtime-messages.js';
+import { messageIds, sameUnit, unitIds, type BackgroundRequest, type RunResponse, type RunnableMessage, type UnitIds } from '../runtime-messages.js';
 
-export type WorkIds = { job_id: string | null; batch_id: string | null };
+export type WorkIds = UnitIds;
 type LostReason = Extract<ExtensionMessage, { type: 'work.lost' }>['reason'];
 
 const FLOW_ORIGIN = 'https://flow.google.com/';
@@ -37,10 +37,12 @@ interface Work {
   announced: string | null;
 }
 
-export function workIds(message: RunnableMessage): WorkIds {
-  if (message.type === 'job.assign' || message.type === 'job.reconcile') return { job_id: message.job.job_id, batch_id: null };
-  if (message.type === 'batch.download') return { job_id: null, batch_id: message.batch_id };
-  return { job_id: null, batch_id: message.batch.batch_id };
+/** Driver messages that end the unit they name. */
+const TERMINAL = new Set(['job.downloaded', 'job.uploaded', 'job.failed', 'batch.done', 'batch.failed', 'warning']);
+
+function endsUnit(message: ExtensionMessage): boolean {
+  if (TERMINAL.has(message.type)) return true;
+  return (message.type === 'job.submitted' || message.type === 'batch.sent') && !message.accepted;
 }
 
 function projectUrl(message: RunnableMessage): string | null {
@@ -76,12 +78,12 @@ export class WorkTracker {
   }
 
   ids(): WorkIds | null {
-    return this.work ? workIds(this.work.message) : null;
+    return this.work ? unitIds(this.work.message) : null;
   }
 
   /** The heartbeat for the work held, or null when there is none. */
   heartbeat(): ExtensionMessage | null {
-    return this.work ? { type: 'heartbeat', ...workIds(this.work.message) } : null;
+    return this.work ? { type: 'heartbeat', ...unitIds(this.work.message) } : null;
   }
 
   /** New work from the server replaces whatever was held, and goes to the Flow tab. */
@@ -100,10 +102,34 @@ export class WorkTracker {
   /** Forget the work only if it is the named unit. */
   clearIf(ids: WorkIds): boolean {
     const held = this.ids();
-    if (!held) return false;
-    const same = (ids.job_id !== null && held.job_id === ids.job_id) || (ids.batch_id !== null && held.batch_id === ids.batch_id);
-    if (same) this.work = null;
-    return same;
+    if (!held || !sameUnit(held, ids)) return false;
+    this.work = null;
+    return true;
+  }
+
+  /**
+   * True only when the named unit is the work held and it runs in that tab
+   * and document. Submit intents and real input are accepted on this alone,
+   * so a stale run (lost tab, reloaded page, aborted unit) can never submit.
+   */
+  runs(tabId: number, doc: string, ids: WorkIds): boolean {
+    const work = this.work;
+    return work !== null && work.tabId === tabId && work.doc !== null && work.doc === doc && sameUnit(unitIds(work.message), ids);
+  }
+
+  /**
+   * A driver message reached the background: when it ends the unit it names
+   * and comes from the document running that unit, forget the work. A late
+   * message from an older run, or one naming another unit, changes nothing.
+   */
+  endIf(tabId: number, doc: string, message: ExtensionMessage): boolean {
+    const work = this.work;
+    if (!work || !endsUnit(message)) return false;
+    // A batch keeps running after one job's download; it ends with batch.done or batch.failed.
+    if (work.message.type === 'batch.download' && message.type.startsWith('job.')) return false;
+    if (!this.runs(tabId, doc, messageIds(message))) return false;
+    this.work = null;
+    return true;
   }
 
   /** Hand the work to the content script of its Flow project tab (waits for the tab if needed). */
@@ -198,7 +224,7 @@ export class WorkTracker {
     const work = this.work;
     if (!work) return;
     this.work = null;
-    this.deps.sendToServer({ type: 'work.lost', ...workIds(work.message), reason });
+    this.deps.sendToServer({ type: 'work.lost', ...unitIds(work.message), reason });
     void this.deps.setBadge('OPEN', '#e37400', 'The Flow tab was closed, reloaded or discarded; Scenewright continues in the next Flow project tab');
   }
 }

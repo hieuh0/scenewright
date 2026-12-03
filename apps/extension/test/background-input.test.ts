@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ALLOWED_CDP_METHODS, pressEnter, withInputDebugger, type DebuggerApi, type InputMethod } from '../src/background/cdp-input.js';
+import { ALLOWED_CDP_METHODS, guardInput, pressEnter, withInputDebugger, type DebuggerApi, type InputMethod } from '../src/background/cdp-input.js';
 import { DownloadWatcher, type DownloadDelta, type DownloadItemInfo, type DownloadsApi } from '../src/background/downloads.js';
 import { planHumanClick, runClickPlan } from '../src/background/human-mouse.js';
 
@@ -173,5 +173,40 @@ describe('DownloadWatcher', () => {
     watcher.begin('video');
     broken.create({ id: 6, ...FLOW_BLOB, mime: 'video/mp4' });
     expect(await watcher.wait(2000)).toMatchObject({ ok: false });
+  });
+});
+
+describe('real input for work that may be aborted', () => {
+  it('checks before every input event, so an abort mid-click stops before the press', async () => {
+    const api = new FakeDebugger();
+    let aborted = false;
+    const outcome = await withInputDebugger(api, FLOW_TAB, async (sendInput) => {
+      const send = guardInput(sendInput, () => {
+        if (aborted) throw new Error('aborted');
+      });
+      const plan = planHumanClick({ x: 700, y: 700, width: 40, height: 32 }, { width: 1280, height: 800 }, null, seeded(3));
+      await runClickPlan(send, plan, () => {
+        aborted = true; // the abort lands while the pointer is still moving
+        return Promise.resolve();
+      });
+    });
+    expect(outcome).toEqual({ ok: false, code: 'DEBUGGER_FAILED', message: 'aborted' });
+    expect(api.calls.filter((c) => c.startsWith('Input.'))).toEqual(['Input.dispatchMouseEvent']); // one move, no press
+    expect(api.calls.at(-1)).toBe('detach:7');
+  });
+
+  it('presses no Enter once the work is aborted', async () => {
+    const api = new FakeDebugger();
+    const outcome = await withInputDebugger(api, FLOW_TAB, (sendInput) =>
+      pressEnter(
+        guardInput(sendInput, () => {
+          throw new Error('aborted');
+        }),
+        noSleep,
+        seeded(1),
+      ),
+    );
+    expect(outcome).toMatchObject({ ok: false, message: 'aborted' });
+    expect(api.calls.filter((c) => c.startsWith('Input.'))).toEqual([]);
   });
 });
