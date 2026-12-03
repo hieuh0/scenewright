@@ -19,7 +19,7 @@ Commands:
       --json                       Print the full report as JSON
   queue status|pause [reason]|resume  Control the Flow job queue of the running server
   pair-extension [<id>]            Trust the Scenewright Chrome extension with this id (from chrome://extensions);
-                                   without an id, show the paired id and the last refused one
+                                   without an id, show the paired id (or, before pairing, the unverified ids seen)
   selfcheck [--project <id>] [--json]  Check that the extension finds every Flow control it needs (no clicks)
   youtube-auth <channel>           Authorise a YouTube channel (needs client_secrets.json in its channel directory)
   help                             Show this message

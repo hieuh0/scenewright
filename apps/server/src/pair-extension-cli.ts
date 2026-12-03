@@ -5,7 +5,7 @@
  * socket, so another installed extension can never take over the queue.
  */
 import type { Database } from 'better-sqlite3';
-import { isExtensionId, pinExtension, pinnedExtensionId, refusedExtensionId } from './repositories/extension-pin-repository.js';
+import { isExtensionId, pinExtension, pinnedExtensionId, unpairedExtensionIds } from './repositories/extension-pin-repository.js';
 
 export interface PairExtensionDeps {
   db: Database;
@@ -28,11 +28,19 @@ export function runPairExtension(args: readonly string[], deps: PairExtensionDep
   }
   if (id === undefined) {
     const pinned = pinnedExtensionId(deps.db, deps.env);
-    const refused = refusedExtensionId(deps.db);
-    deps.out(`Paired extension: ${pinned ?? 'none'}${deps.env.SCENEWRIGHT_EXTENSION_ID ? ' (from SCENEWRIGHT_EXTENSION_ID)' : ''}`);
-    if (refused && refused !== pinned) {
-      deps.out(`Last refused extension: ${refused}. If chrome://extensions shows this id for Scenewright, run: scenewright pair-extension ${refused}`);
+    if (pinned) {
+      deps.out(`Paired extension: ${pinned}${deps.env.SCENEWRIGHT_EXTENSION_ID ? ' (from SCENEWRIGHT_EXTENSION_ID)' : ''}`);
+      return 0;
     }
+    deps.out('Paired extension: none');
+    const seen = unpairedExtensionIds(deps.db);
+    if (seen.length > 0) {
+      // Any installed extension can try the socket, so these ids prove nothing.
+      deps.out('Extensions that tried to connect (UNVERIFIED: any installed extension can appear here):');
+      for (const id of seen) deps.out(`  ${id}`);
+      deps.out('Compare with the id chrome://extensions shows under "Scenewright" (Developer mode) and pair only that one.');
+    }
+    deps.out(USAGE);
     return 0;
   }
   if (!isExtensionId(id)) {

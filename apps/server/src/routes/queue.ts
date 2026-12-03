@@ -14,7 +14,7 @@ import { HttpError, notFound, parseInput } from '../http/errors.js';
 import { idParam } from '../http/params.js';
 import { getAgentBatch, listAgentBatches } from '../repositories/agent-batch-repository.js';
 import { getQueueJob, insertQueueJob, listQueueJobs } from '../repositories/queue-job-repository.js';
-import { checkExtensionOrigin, recordRefusedExtension } from '../repositories/extension-pin-repository.js';
+import { checkExtensionOrigin, isExtensionId, pairingStatus, recordUnpairedExtension } from '../repositories/extension-pin-repository.js';
 import { updateQueueConfig } from '../repositories/queue-state-repository.js';
 import { QueueCoordinator, type ExtensionConnection } from '../queue/coordinator.js';
 import { parseJobExtra } from '../queue/job-extra.js';
@@ -29,6 +29,7 @@ declare module 'fastify' {
 const MAX_MESSAGE_BYTES = 1024 * 1024;
 
 const RetryBodySchema = z.strictObject({ driver: DriverSchema.default('click') });
+const PairingQuerySchema = z.strictObject({ id: z.string().refine(isExtensionId, 'Not a Chrome extension id (32 letters a-p)') });
 
 export const queueRoutes: RouteModule = (app) => {
   const port = process.env.SCENEWRIGHT_PORT || '8787';
@@ -125,6 +126,17 @@ export const queueRoutes: RouteModule = (app) => {
     return { ...batch, jobs: listQueueJobs(app.db, { batch_id: batch.id }) };
   });
 
+  /**
+   * Whether the server trusts the extension with this id. A browser cannot read
+   * why a WebSocket upgrade was refused, so the extension asks here after a
+   * failed connect, to tell "not paired" apart from "server down". The answer
+   * carries no secret and nothing is recorded: the id in the query is not proof.
+   */
+  app.get('/extension/pairing', (request) => {
+    const { id } = parseInput(PairingQuerySchema, request.query);
+    return pairingStatus(app.db, id);
+  });
+
   void app.register(fastifyWebsocket, {
     options: {
       maxPayload: MAX_MESSAGE_BYTES,
@@ -137,7 +149,7 @@ export const queueRoutes: RouteModule = (app) => {
           done(true);
           return;
         }
-        if (check.id) recordRefusedExtension(app.db, check.id);
+        if (check.id) recordUnpairedExtension(app.db, check.id);
         app.log.warn({ origin: info.origin }, `refused an extension socket: ${check.reason}`);
         done(false, 403, check.reason);
       },

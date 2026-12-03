@@ -2,7 +2,8 @@ import type { Database } from 'better-sqlite3';
 import { getState, setState } from './app-state-repository.js';
 
 const PINNED_KEY = 'extension.pinned_id';
-const REFUSED_KEY = 'extension.refused_id';
+const SEEN_KEY = 'extension.unpaired_seen_ids';
+const MAX_SEEN = 5;
 const EXTENSION_ID = /^[a-p]{32}$/;
 const EXTENSION_ORIGIN = /^chrome-extension:\/\/([a-p]{32})$/;
 
@@ -26,19 +27,36 @@ export function pinnedExtensionId(db: Database, env: Record<string, string | und
   return getState(db, PINNED_KEY) ?? null;
 }
 
-/** Persist the pairing the user confirmed. */
+/** Persist the pairing the user confirmed. The unverified ids seen before it are forgotten. */
 export function pinExtension(db: Database, id: string): void {
   if (!isExtensionId(id)) throw new RangeError(`Not a Chrome extension id (32 letters a-p): ${id}`);
   setState(db, PINNED_KEY, id);
+  setState(db, SEEN_KEY, '[]');
 }
 
-/** Remember the last refused extension id, so `scenewright pair-extension` can show it as a hint. */
-export function recordRefusedExtension(db: Database, id: string): void {
-  setState(db, REFUSED_KEY, id);
+/**
+ * Remember an extension that tried to connect while none is paired, so
+ * `scenewright pair-extension` can list it. Any installed extension can
+ * appear here, so the list is unverified; once an extension is paired,
+ * nothing is recorded (a hostile extension probing the socket must never
+ * become a suggestion).
+ */
+export function recordUnpairedExtension(db: Database, id: string): void {
+  if (!isExtensionId(id) || pinnedExtensionId(db)) return;
+  const seen = [id, ...unpairedExtensionIds(db).filter((other) => other !== id)].slice(0, MAX_SEEN);
+  setState(db, SEEN_KEY, JSON.stringify(seen));
 }
 
-export function refusedExtensionId(db: Database): string | null {
-  return getState(db, REFUSED_KEY) ?? null;
+/** Extension ids seen while none was paired, most recent first. Unverified. */
+export function unpairedExtensionIds(db: Database): string[] {
+  const raw = getState(db, SEEN_KEY);
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string' && isExtensionId(id)) : [];
+  } catch {
+    return [];
+  }
 }
 
 export type ExtensionCheck = { ok: true; id: string } | { ok: false; id: string | null; reason: string };
@@ -49,8 +67,19 @@ export function checkExtensionOrigin(db: Database, origin: string | undefined): 
   if (!id) return { ok: false, id: null, reason: 'Only the Scenewright extension may connect' };
   const pinned = pinnedExtensionId(db);
   if (!pinned) {
-    return { ok: false, id, reason: `No extension is paired yet; if ${id} is Scenewright's id in chrome://extensions, run: scenewright pair-extension ${id}` };
+    return { ok: false, id, reason: 'No extension is paired yet: run scenewright pair-extension <id> with the id chrome://extensions shows for Scenewright' };
   }
   if (pinned !== id) return { ok: false, id, reason: 'This extension is not the paired Scenewright extension' };
   return { ok: true, id };
+}
+
+/** What the server thinks of an extension id: lets the extension tell "not paired" from "server down". */
+export interface PairingStatus {
+  paired: boolean;
+  trusted: boolean;
+}
+
+export function pairingStatus(db: Database, id: string): PairingStatus {
+  const pinned = pinnedExtensionId(db);
+  return { paired: pinned !== null, trusted: pinned === id };
 }

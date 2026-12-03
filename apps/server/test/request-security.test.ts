@@ -4,7 +4,7 @@ import type { ServerMessage } from '@scenewright/shared';
 import { buildApp } from '../src/app.js';
 import { isLoopbackHost } from '../src/http/host-guard.js';
 import { runPairExtension } from '../src/pair-extension-cli.js';
-import { pinExtension, pinnedExtensionId, refusedExtensionId } from '../src/repositories/extension-pin-repository.js';
+import { pinExtension, pinnedExtensionId, unpairedExtensionIds } from '../src/repositories/extension-pin-repository.js';
 import { createQueueTestEnv, type QueueTestEnv } from './queue-helpers.js';
 
 const PAIRED = 'a'.repeat(32);
@@ -124,21 +124,48 @@ describe('extension pairing', () => {
     return { socket, closed };
   }
 
-  it('trusts no extension until the user pairs one, and remembers the refused id as a hint', async () => {
+  it('trusts no extension until the user pairs one, and lists seen ids only as unverified', async () => {
     const url = await listen();
     expect(await refusedStatus(url, { origin: origin(PAIRED) })).toBe(403);
-    expect(refusedExtensionId(env!.app.db)).toBe(PAIRED);
+    expect(await refusedStatus(url, { origin: origin(OTHER) })).toBe(403);
+    expect(unpairedExtensionIds(env!.app.db)).toEqual([OTHER, PAIRED]);
 
     const out: string[] = [];
     const deps = { db: env!.app.db, env: {}, out: (l: string) => out.push(l), err: (l: string) => out.push(l) };
     expect(runPairExtension([], deps)).toBe(0);
-    expect(out.join('\n')).toContain(`scenewright pair-extension ${PAIRED}`);
+    const listing = out.join('\n');
+    expect(listing).toContain('UNVERIFIED');
+    expect(listing).toContain(PAIRED);
+    expect(listing).toContain('chrome://extensions');
+    // No ready-to-run command naming a seen id: the user picks the id from chrome://extensions.
+    expect(listing).not.toMatch(/pair-extension [a-p]{32}/);
     expect(runPairExtension(['not-an-id'], deps)).toBe(2);
     expect(runPairExtension([PAIRED], deps)).toBe(0);
     expect(pinnedExtensionId(env!.app.db, {})).toBe(PAIRED);
 
     await open(url, PAIRED);
     await vi.waitFor(async () => expect(okJson<{ extension_connected: boolean }>(await env!.app.inject({ method: 'GET', url: '/queue' })).extension_connected).toBe(true));
+  });
+
+  it('records and suggests no refused id once an extension is paired', async () => {
+    const url = await listen();
+    pinExtension(env!.app.db, PAIRED);
+    expect(await refusedStatus(url, { origin: origin(OTHER) })).toBe(403);
+    expect(unpairedExtensionIds(env!.app.db)).toEqual([]);
+    const out: string[] = [];
+    expect(runPairExtension([], { db: env!.app.db, env: {}, out: (l) => out.push(l), err: (l) => out.push(l) })).toBe(0);
+    expect(out).toEqual([`Paired extension: ${PAIRED}`]);
+  });
+
+  it('tells an extension whether it is paired, without recording the id', async () => {
+    env = await createQueueTestEnv();
+    const status = (id: string) => env!.app.inject({ method: 'GET', url: `/extension/pairing?id=${id}` });
+    expect(okJson(await status(PAIRED))).toEqual({ paired: false, trusted: false });
+    expect(unpairedExtensionIds(env.app.db)).toEqual([]);
+    pinExtension(env.app.db, PAIRED);
+    expect(okJson(await status(PAIRED))).toEqual({ paired: true, trusted: true });
+    expect(okJson(await status(OTHER))).toEqual({ paired: true, trusted: false });
+    expect((await status('nope')).statusCode).toBe(400);
   });
 
   it('refuses web pages, other extensions and foreign Host headers', async () => {

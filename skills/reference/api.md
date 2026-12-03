@@ -41,6 +41,7 @@ Conventions:
 | `GET /batches` / `GET /batches/:id` | Flow Agent batches with their message, verification and jobs |
 | `POST /selfcheck` | `{"project_id": "<PID>"}` optional; asks the extension to check the Flow tab's controls (no clicks). 409 when the extension is not connected |
 | `GET /selfcheck` | Latest self-check: `status` (`pending`, `done`, `expired`) and its `result` |
+| `GET /extension/pairing?id=<extension id>` | `{paired, trusted}`: whether any extension is paired and whether it is this id (the extension uses it to show "not paired" instead of "server not reachable") |
 
 CLI equivalents (run in `apps/server`, or anywhere `scenewright` is linked):
 `scenewright queue status`, `scenewright queue pause [reason]`,
