@@ -1,5 +1,5 @@
 import type { ExtensionMessage, QueuePause, ServerMessage } from '@scenewright/shared';
-import type { BackgroundRequest, ContentRequest, FetchUploadResponse, LocateResponse, RunnableMessage } from '../runtime-messages.js';
+import type { BackgroundRequest, ContentRequest, FetchUploadResponse, LocateResponse } from '../runtime-messages.js';
 import { isRunnable } from '../runtime-messages.js';
 import { chromeDebugger, pressEnter, withInputDebugger } from './cdp-input.js';
 import { DownloadWatcher } from './downloads.js';
@@ -8,6 +8,7 @@ import { UNREACHABLE, disconnectBadge } from './pairing-hint.js';
 import { refusalEndsWork } from './refusal.js';
 import { SelfCheckPoller, runSelfCheckInTab, type TabsApi } from './self-check-poller.js';
 import { ServerLink } from './server-link.js';
+import { WorkTracker } from './work-tracker.js';
 
 const VERSION = chrome.runtime.getManifest().version;
 const DEFAULT_PORT = 8787;
@@ -18,26 +19,12 @@ type Decision = { allowed: boolean; reason: string | null };
 const decisions = new Map<string, (decision: Decision) => void>();
 const downloads = new DownloadWatcher(chrome.downloads);
 let link: ServerLink | null = null;
-let current: { message: RunnableMessage; tabId: number | null } | null = null;
 let lastPointer: Point | null = null;
-let lastProjectUrl: string | null = null;
 let selfCheck: SelfCheckPoller | null = null;
 let serverBaseUrl: string | null = null;
 let closeProbe = 0;
 
 const TERMINAL = new Set(['job.downloaded', 'job.uploaded', 'job.failed', 'batch.done', 'batch.failed', 'warning']);
-
-function workIds(message: RunnableMessage): { job_id: string | null; batch_id: string | null } {
-  if (message.type === 'job.assign' || message.type === 'job.reconcile') return { job_id: message.job.job_id, batch_id: null };
-  if (message.type === 'batch.download') return { job_id: null, batch_id: message.batch_id };
-  return { job_id: null, batch_id: message.batch.batch_id };
-}
-
-function projectUrl(message: RunnableMessage): string | null {
-  if (message.type === 'job.assign' || message.type === 'job.reconcile') return message.job.flow_project_url;
-  if (message.type === 'batch.assign' || message.type === 'batch.reconcile') return message.batch.flow_project_url;
-  return null;
-}
 
 function send(message: ExtensionMessage): void {
   link?.send(message);
@@ -71,26 +58,13 @@ async function findFlowTab(url: string | null): Promise<chrome.tabs.Tab | undefi
   return tabs.find((tab) => tab.url?.startsWith(url));
 }
 
-/** Hand the current work to the content script of the Flow project tab (waits for the tab if needed). */
-async function deliver(): Promise<void> {
-  if (!current) return;
-  const work = current;
-  const url = projectUrl(work.message) ?? lastProjectUrl;
-  lastProjectUrl = url;
-  const tab = await findFlowTab(url);
-  if (!tab?.id || tab.status !== 'complete') {
-    await setBadge('OPEN', '#e37400', 'Open the Flow project tab to continue');
-    return;
-  }
-  work.tabId = tab.id;
-  const request: BackgroundRequest = { kind: 'run', message: work.message };
-  try {
-    await chrome.tabs.sendMessage(tab.id, request);
-    await setBadge('RUN', '#1a73e8', 'Scenewright is working in the Flow tab');
-  } catch {
-    await setBadge('OPEN', '#e37400', 'Reload the Flow tab so Scenewright can reach it');
-  }
-}
+/** The unit of work in hand and the Flow tab running it. */
+const work = new WorkTracker({
+  findTab: findFlowTab,
+  sendToTab: (tabId, request) => chrome.tabs.sendMessage<BackgroundRequest, unknown>(tabId, request),
+  sendToServer: (message) => link?.send(message) ?? false,
+  setBadge,
+});
 
 function onServerMessage(message: ServerMessage): void {
   switch (message.type) {
@@ -117,10 +91,7 @@ function onServerMessage(message: ServerMessage): void {
       void abortCurrent();
       return;
     default:
-      if (isRunnable(message)) {
-        current = { message, tabId: null };
-        void deliver();
-      }
+      if (isRunnable(message)) void work.assign(message);
   }
 }
 
@@ -129,18 +100,12 @@ function onServerMessage(message: ServerMessage): void {
  * without a terminal message: forget the work so heartbeats for it stop.
  */
 function endRefused(ids: { job_id: string | null; batch_id: string | null }): void {
-  if (!current) return;
-  const work = workIds(current.message);
-  if ((ids.job_id !== null && work.job_id === ids.job_id) || (ids.batch_id !== null && work.batch_id === ids.batch_id)) {
-    current = null;
-    void setBadge('', '#000000', 'Scenewright: connected');
-  }
+  if (work.clearIf(ids)) void setBadge('', '#000000', 'Scenewright: connected');
 }
 
 async function abortCurrent(): Promise<void> {
-  const tabId = current?.tabId;
-  current = null;
-  if (tabId) await chrome.tabs.sendMessage(tabId, { kind: 'abort' } satisfies BackgroundRequest).catch(() => undefined);
+  const tabId = work.clear();
+  if (tabId !== null) await chrome.tabs.sendMessage(tabId, { kind: 'abort' } satisfies BackgroundRequest).catch(() => undefined);
 }
 
 function onServerClose(): void {
@@ -218,9 +183,9 @@ async function handleContent(request: ContentRequest, sender: chrome.runtime.Mes
         (request.message.type === 'job.submitted' && !request.message.accepted) ||
         (request.message.type === 'batch.sent' && !request.message.accepted);
       // A batch keeps running after one job's download; it ends with batch.done or batch.failed.
-      const batchItem = current?.message.type === 'batch.download' && request.message.type.startsWith('job.');
+      const batchItem = work.message?.type === 'batch.download' && request.message.type.startsWith('job.');
       if (ended && !batchItem) {
-        current = null;
+        work.clear();
         await setBadge('', '#000000', 'Scenewright: connected');
       }
       return { ok: true };
@@ -240,6 +205,9 @@ async function handleContent(request: ContentRequest, sender: chrome.runtime.Mes
       return downloads.wait(request.timeout_ms);
     case 'fetch-upload':
       return fetchUpload(request.url);
+    case 'content-ready':
+      if (tab.id !== undefined) work.onContentReady(tab.id, request.doc);
+      return { ok: true };
   }
 }
 
@@ -248,10 +216,10 @@ chrome.runtime.onMessage.addListener((request: ContentRequest, sender, sendRespo
   return true;
 });
 
-// A Flow tab finished loading: retry handing over work that was waiting for it.
-chrome.tabs.onUpdated.addListener((_tabId, info, tab) => {
-  if (info.status === 'complete' && tab.url?.startsWith('https://flow.google.com/') && current && current.tabId === null) void deliver();
-});
+// A Flow tab finished loading (hand over waiting work) or the work's tab left Flow.
+chrome.tabs.onUpdated.addListener((tabId, info, tab) => work.onTabUpdated(tabId, info, tab));
+// The work's tab was closed: its run is gone, so the server gives the unit back.
+chrome.tabs.onRemoved.addListener((tabId) => work.onTabRemoved(tabId));
 
 const selfCheckTabs: TabsApi = {
   query: (info) => chrome.tabs.query(info),
@@ -287,7 +255,7 @@ async function start(): Promise<void> {
       onMessage: onServerMessage,
       onClose: onServerClose,
     },
-    () => (current ? { type: 'heartbeat', ...workIds(current.message) } : null),
+    () => work.heartbeat(),
   );
   link.connect();
 }

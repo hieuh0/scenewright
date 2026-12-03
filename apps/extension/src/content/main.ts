@@ -6,7 +6,7 @@ import type { ExtensionMessage } from '@scenewright/shared';
 import { labelsFor } from '../flow/labels.js';
 import { FlowPage, type Clock } from '../flow/flow-page.js';
 import { runSelfCheck } from '../flow/self-check.js';
-import type { BackgroundRequest, ContentRequest, FetchUploadResponse, LocateResponse, RunnableMessage, SelfCheckResponse } from '../runtime-messages.js';
+import type { BackgroundRequest, ContentRequest, FetchUploadResponse, LocateResponse, RunResponse, RunnableMessage, SelfCheckResponse } from '../runtime-messages.js';
 import { downloadBatchItems, reconcileAgentBatch, runAgentBatch } from './agent-driver.js';
 import { reconcileClickJob, runClickJob } from './click-driver.js';
 import type { Decision, DownloadResult, DriverHost, RealInputResult } from './driver-host.js';
@@ -16,6 +16,8 @@ const clock: Clock = {
   now: () => Date.now(),
 };
 
+/** Names this document, so the background can tell a reload of the tab running its work from the same page. */
+const DOC = crypto.randomUUID();
 let work: Promise<void> = Promise.resolve();
 let aborted = false;
 let lastProjectUrl: string | null = null;
@@ -121,7 +123,7 @@ chrome.runtime.onMessage.addListener((request: BackgroundRequest, _sender, sendR
     return true;
   }
   // Work arrives one unit at a time; queue it in case the next message beats the previous run's cleanup.
-  sendResponse({ ok: true });
+  sendResponse({ ok: true, doc: DOC } satisfies RunResponse);
   work = work.then(async () => {
     aborted = false;
     try {
@@ -132,3 +134,6 @@ chrome.runtime.onMessage.addListener((request: BackgroundRequest, _sender, sendR
   });
   return false;
 });
+
+// A new document: if the background held work for this tab, the run in the previous document is gone.
+void ask({ kind: 'content-ready', doc: DOC }).catch(() => undefined);

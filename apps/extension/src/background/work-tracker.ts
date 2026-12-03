@@ -1,0 +1,178 @@
+import type { ExtensionMessage } from '@scenewright/shared';
+import type { BackgroundRequest, RunResponse, RunnableMessage } from '../runtime-messages.js';
+
+export type WorkIds = { job_id: string | null; batch_id: string | null };
+type LostReason = Extract<ExtensionMessage, { type: 'work.lost' }>['reason'];
+
+const FLOW_ORIGIN = 'https://flow.google.com/';
+
+export interface TrackedTab {
+  id?: number;
+  status?: string;
+  url?: string;
+}
+
+/** What the tracker needs from Chrome and the server link; tests pass fakes. */
+export interface WorkTrackerDeps {
+  /** The Flow tab for this project URL (any Flow tab when null). */
+  findTab(url: string | null): Promise<TrackedTab | undefined>;
+  sendToTab(tabId: number, request: BackgroundRequest): Promise<unknown>;
+  /** Fire-and-forget message to the server; false when the link is down. */
+  sendToServer(message: ExtensionMessage): boolean;
+  setBadge(text: string, color: string, title: string): Promise<void>;
+}
+
+interface Work {
+  message: RunnableMessage;
+  /** The tab the work was handed to (set while handing it over and after). */
+  tabId: number | null;
+  /** The content script document that accepted the work, once known. */
+  doc: string | null;
+  delivering: boolean;
+}
+
+export function workIds(message: RunnableMessage): WorkIds {
+  if (message.type === 'job.assign' || message.type === 'job.reconcile') return { job_id: message.job.job_id, batch_id: null };
+  if (message.type === 'batch.download') return { job_id: null, batch_id: message.batch_id };
+  return { job_id: null, batch_id: message.batch.batch_id };
+}
+
+function projectUrl(message: RunnableMessage): string | null {
+  if (message.type === 'job.assign' || message.type === 'job.reconcile') return message.job.flow_project_url;
+  if (message.type === 'batch.assign' || message.type === 'batch.reconcile') return message.batch.flow_project_url;
+  return null;
+}
+
+const isRunResponse = (value: unknown): value is RunResponse =>
+  typeof value === 'object' && value !== null && (value as { ok?: unknown }).ok === true && typeof (value as { doc?: unknown }).doc === 'string';
+
+/**
+ * The one unit of work the background holds, and the Flow tab running it.
+ *
+ * The run lives in the tab's content script, so when that tab is closed,
+ * reloaded or navigated away the run is gone. The tracker then tells the
+ * server (`work.lost`) and forgets the work, which also stops its heartbeats.
+ * The server decides what happens next: work without a recorded intent goes
+ * back to the queue, work with one is reconciled, never submitted again.
+ */
+export class WorkTracker {
+  private work: Work | null = null;
+  private lastProjectUrl: string | null = null;
+
+  constructor(private readonly deps: WorkTrackerDeps) {}
+
+  get message(): RunnableMessage | null {
+    return this.work?.message ?? null;
+  }
+
+  get tabId(): number | null {
+    return this.work?.tabId ?? null;
+  }
+
+  ids(): WorkIds | null {
+    return this.work ? workIds(this.work.message) : null;
+  }
+
+  /** The heartbeat for the work held, or null when there is none. */
+  heartbeat(): ExtensionMessage | null {
+    return this.work ? { type: 'heartbeat', ...workIds(this.work.message) } : null;
+  }
+
+  /** New work from the server replaces whatever was held, and goes to the Flow tab. */
+  assign(message: RunnableMessage): Promise<void> {
+    this.work = { message, tabId: null, doc: null, delivering: false };
+    return this.deliver();
+  }
+
+  /** Forget the work (it ended, was refused or aborted). Returns the tab it ran in. */
+  clear(): number | null {
+    const tabId = this.work?.tabId ?? null;
+    this.work = null;
+    return tabId;
+  }
+
+  /** Forget the work only if it is the named unit. */
+  clearIf(ids: WorkIds): boolean {
+    const held = this.ids();
+    if (!held) return false;
+    const same = (ids.job_id !== null && held.job_id === ids.job_id) || (ids.batch_id !== null && held.batch_id === ids.batch_id);
+    if (same) this.work = null;
+    return same;
+  }
+
+  /** Hand the work to the content script of its Flow project tab (waits for the tab if needed). */
+  async deliver(): Promise<void> {
+    const work = this.work;
+    if (!work || work.delivering || work.tabId !== null) return;
+    work.delivering = true;
+    try {
+      const url = projectUrl(work.message) ?? this.lastProjectUrl;
+      this.lastProjectUrl = url;
+      const tab = await this.deps.findTab(url);
+      if (this.work !== work) return;
+      if (tab?.id === undefined || tab.status !== 'complete') {
+        await this.deps.setBadge('OPEN', '#e37400', 'Open the Flow project tab to continue');
+        return;
+      }
+      work.tabId = tab.id;
+      let response: unknown;
+      try {
+        response = await this.deps.sendToTab(tab.id, { kind: 'run', message: work.message });
+      } catch {
+        // No content script in that tab yet (it was open before the extension loaded).
+        // Unbind it, so that its reload (load complete or content script start) hands the work over.
+        if (this.work === work && work.tabId === tab.id) work.tabId = null;
+        if (this.work === work) await this.deps.setBadge('OPEN', '#e37400', 'Reload the Flow tab so Scenewright can reach it');
+        return;
+      }
+      if (this.work !== work || work.tabId !== tab.id) return;
+      work.doc = isRunResponse(response) ? response.doc : null;
+      await this.deps.setBadge('RUN', '#1a73e8', 'Scenewright is working in the Flow tab');
+    } finally {
+      work.delivering = false;
+    }
+  }
+
+  /** chrome.tabs.onRemoved */
+  onTabRemoved(tabId: number): void {
+    if (this.work?.tabId === tabId) this.lost('tab_closed');
+  }
+
+  /** chrome.tabs.onUpdated */
+  onTabUpdated(tabId: number, info: { status?: string; url?: string }, tab: TrackedTab): void {
+    const work = this.work;
+    if (!work) return;
+    if (work.tabId === tabId) {
+      // The tab left Flow: its content script, and the run, are gone.
+      if (info.url !== undefined && !info.url.startsWith(FLOW_ORIGIN)) this.lost('tab_navigated_away');
+      return;
+    }
+    // A Flow tab finished loading: retry handing over work that was waiting for one.
+    if (work.tabId === null && info.status === 'complete' && tab.url?.startsWith(FLOW_ORIGIN)) void this.deliver();
+  }
+
+  /**
+   * A content script started in a Flow tab (a new document). In the tab that
+   * holds the work this means the tab reloaded and the run died with the old
+   * document; anywhere else it is a chance to deliver waiting work.
+   */
+  onContentReady(tabId: number, doc: string): void {
+    const work = this.work;
+    if (!work) return;
+    if (work.tabId === tabId) {
+      // Still handing the work over: the answer tells which document took it.
+      if (work.delivering || work.doc === doc) return;
+      this.lost('tab_reloaded');
+      return;
+    }
+    if (work.tabId === null) void this.deliver();
+  }
+
+  private lost(reason: LostReason): void {
+    const work = this.work;
+    if (!work) return;
+    this.work = null;
+    this.deps.sendToServer({ type: 'work.lost', ...workIds(work.message), reason });
+    void this.deps.setBadge('OPEN', '#e37400', 'The Flow tab was closed or reloaded; Scenewright continues in the next Flow project tab');
+  }
+}

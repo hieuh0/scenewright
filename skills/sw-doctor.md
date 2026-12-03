@@ -102,8 +102,9 @@ Match the string, even partially (`"credit"`, `"not found"`, `"captcha"`), again
 | `extension_connected: false`, the extension badge shows `PAIR` ("not paired — run scenewright pair-extension <id>", with its own id), and the server log says `refused an extension socket: No extension is paired yet` (or "not the paired Scenewright extension") | `scenewright pair-extension` prints the paired id; before any pairing it lists the extension ids that tried to connect as UNVERIFIED (any installed extension can appear there) | The server trusts one extension id only. Check the id of Scenewright in `chrome://extensions` (Developer mode), then `scenewright pair-extension <id>` (or set `SCENEWRIGHT_EXTENSION_ID=<id>`, which takes precedence). Reloading the unpacked extension from another folder changes its id: pair again. Never pair an id you did not check |
 | HTTP 421 "Misdirected request" | The `Host` of the request is not `127.0.0.1:<port>`, `localhost:<port>` or `[::1]:<port>` | Call the server by one of those names. Any other name is refused on purpose (it protects against DNS rebinding) |
 | HTTP 403 "Cross-origin request from ... refused" | A browser page on another origin tried to change state | Use the dashboard the server serves at `http://127.0.0.1:8787/dashboard/`. For the Vite dev server start the API with `SCENEWRIGHT_DASHBOARD_DEV=1` (allows `http://127.0.0.1:5173` and `http://localhost:5173` only); other origins need `SCENEWRIGHT_DASHBOARD_ORIGINS` |
-| **No Flow tab.** Jobs stay `CLAIMED`, badge shows **OPEN** ("Open the Flow project tab to continue") | `GET /queue` shows `active` but no progress; `GET /projects/<PID>/flow-project` gives the URL | Open the project URL from `GET /projects/<PID>/flow-project` in Chrome and sign in. The extension hands the waiting work over when the tab finishes loading. Work stuck past its lease is released by the watchdog and queued again |
-| Badge **OPEN** with "Reload the Flow tab so Scenewright can reach it" | The tab was open before the extension loaded | Reload the Flow tab |
+| **No Flow tab.** Jobs stay `CLAIMED`, badge shows **OPEN** ("Open the Flow project tab to continue") | `GET /queue` shows `active` but no progress; `GET /projects/<PID>/flow-project` gives the URL | Open the project URL from `GET /projects/<PID>/flow-project` in Chrome and sign in. The extension hands the waiting work over when the tab finishes loading. The extension keeps heartbeating while it waits, so the lease does not expire; instead the server gives the unit back after `job_timeout_s` (`agent_timeout_s` for a batch) plus 5 minutes without progress: it is queued again (and handed out again) if no submit intent was recorded, otherwise it is reconciled |
+| Badge **OPEN** with "Reload the Flow tab so Scenewright can reach it" | The tab was open before the extension loaded, so it has no Scenewright content script yet | Reload the Flow tab. The work is handed over as soon as the reloaded page loads |
+| The Flow tab running a job or batch was closed, reloaded or navigated away from Flow; badge **OPEN** ("The Flow tab was closed or reloaded; ...") | `GET /queue`: the same unit comes back as `active`, with `active.reconcile: true` when `GET /jobs/<JOB_ID>` (or `GET /batches/<BATCH_ID>`) has `submit_intent_at` (`send_intent_at`) | Nothing to fix: the extension reports the lost tab and the server gives the unit back at once. Without a recorded intent nothing reached Flow, so it is queued and handed out again. With one, it is only reconciled in the next Flow project tab (section D), never submitted again. Open the project URL if no Flow tab is left. If the extension cannot tell (for example the tab reloaded into an error page), the no-progress deadline above does the same |
 | `WRONG_PROJECT`: "Link the project to a Flow project first" | `curl -s http://127.0.0.1:8787/projects/<PID>/flow-project` returns `flow_project_id: null` | Create the project in the Flow UI, copy the uuid from `flow.google.com/project/<uuid>`, then `PUT /projects/<PID>/flow-project` with `{"flow_project_id": "<uuid>"}` |
 | `WRONG_PROJECT`: "Open <url> in the Flow tab (now on ...)" | The Flow tab shows another project | Navigate the Flow tab to the project URL, then `POST /jobs/<JOB_ID>/retry` |
 
@@ -135,15 +136,16 @@ preparation with messages such as `Prompt box: expected 1 match, found 0`,
 
 ## D. Reconciliation (outcome unknown after a disconnect)
 
-When the extension or server drops after a submit intent, Scenewright never
-clicks again for that job. It looks for the result among the Flow cards that
+When the extension or server drops after a submit intent, or the Flow tab
+running the job is closed, reloaded or stalls past its no-progress deadline,
+Scenewright never clicks again for that job. It looks for the result among the Flow cards that
 were not there before the click and accepts the one whose detail page shows the
 job's prompt.
 
 | Symptom | Check | Fix |
 |---|---|---|
 | `active.reconcile: true` in `GET /queue` | `curl -s http://127.0.0.1:8787/jobs/<JOB_ID>` has `submit_intent_at` | Normal: keep the Flow project tab open until it finishes |
-| `RECONCILE_NOT_FOUND` | Look in the Flow project for a card made around `submit_intent_at` with the job's prompt | If the result exists in Flow: download it by hand and attach it with `POST /projects/<PID>/uploads` (`path`, `scene_id` or `entity_id`, `orientation`). If Flow never got the job: `POST /jobs/<JOB_ID>/retry`. Never retry before checking Flow, or you pay twice |
+| `RECONCILE_NOT_FOUND` ("No result for this job in Flow; it was not resubmitted. Check Flow and retry manually if needed.") after the reconcile run waited `job_timeout_s` | Look in the Flow project for a card made around `submit_intent_at` with the job's prompt | If the result exists in Flow: download it by hand and attach it with `POST /projects/<PID>/uploads` (`path`, `scene_id` or `entity_id`, `orientation`). If Flow never got the job: `POST /jobs/<JOB_ID>/retry`. Never retry before checking Flow, or you pay twice |
 | A result appears twice in Flow | `GET /projects/<PID>/flow-assets` shows one flagged `extra` | Extras are kept and never deleted by Scenewright. Delete the spare in Flow if you want |
 
 ## E. Flow Agent did not follow the message (driver `agent`)

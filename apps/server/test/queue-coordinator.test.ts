@@ -552,6 +552,135 @@ describe('releasing work the extension stopped', () => {
     }
   });
 
+  it('a Flow tab closed before the submit intent puts the job back in the queue and assigns it again', async () => {
+    const [job] = await queueReferences('click', [entity('Pip').id]);
+    const ext = await connect('ext-1');
+    await vi.waitFor(() => expect(ext.of('job.assign')).toHaveLength(1));
+    await env.app.queue.receive(ext, { type: 'work.lost', job_id: job!.id, batch_id: null, reason: 'tab_closed' });
+    // Nothing reached Flow, so the same job is simply handed out again (to the next Flow tab).
+    await vi.waitFor(() => expect(ext.of('job.assign')).toHaveLength(2));
+    expect(ext.of('job.assign')[1]!.job.job_id).toBe(job!.id);
+    expect(ext.of('job.reconcile')).toHaveLength(0);
+    expect(await getJob(env.app, job!.id)).toMatchObject({ status: 'CLAIMED', submit_intent_at: null });
+  });
+
+  it('a Flow tab closed after the submit intent only reconciles the job, never submits it again', async () => {
+    const [job] = await queueReferences('click', [entity('Pip').id]);
+    const ext = await connect('ext-1');
+    await vi.waitFor(() => expect(ext.of('job.assign')).toHaveLength(1));
+    await env.app.queue.receive(ext, submitIntent(job!.id));
+    expect(ext.of('job.submit_decision')).toEqual([expect.objectContaining({ allowed: true })]);
+
+    await env.app.queue.receive(ext, { type: 'work.lost', job_id: job!.id, batch_id: null, reason: 'tab_reloaded' });
+    await vi.waitFor(() => expect(ext.of('job.reconcile')).toHaveLength(1));
+    expect(ext.of('job.reconcile')[0]).toMatchObject({ job: { job_id: job!.id }, known_media_ids: [uuid(90)] });
+    expect(ext.of('job.assign')).toHaveLength(1);
+    expect((await status()).active).toMatchObject({ kind: 'job', id: job!.id, reconcile: true });
+
+    // A second submit for it is refused: the reconcile run only looks for the result.
+    await env.app.queue.receive(ext, submitIntent(job!.id));
+    expect(ext.of('job.submit_decision').filter((d) => d.allowed)).toHaveLength(1);
+
+    // Not found within the reconcile window: the job fails and tells the user to check Flow.
+    await env.app.queue.receive(ext, {
+      type: 'job.failed',
+      job_id: job!.id,
+      code: 'RECONCILE_NOT_FOUND',
+      message: 'No result for this job in Flow; it was not resubmitted. Check Flow and retry manually if needed.',
+      failure_text: null,
+    });
+    expect(await getJob(env.app, job!.id)).toMatchObject({ status: 'FAILED', error_code: 'RECONCILE_NOT_FOUND' });
+    expect((await getJob(env.app, job!.id)).error_message).toContain('Check Flow');
+    expect((await status()).active).toBeNull();
+    expect(ext.of('job.assign')).toHaveLength(1);
+  });
+
+  it('ignores a lost-tab report about a unit that is no longer active', async () => {
+    const [first] = await queueReferences('click', [entity('Pip').id, entity('Captain Mira').id]);
+    const ext = await connect('ext-1');
+    await vi.waitFor(() => expect(ext.of('job.assign')).toHaveLength(1));
+    await env.app.queue.receive(ext, submitIntent(first!.id, 80)); // refused above the ceiling; the next job starts
+    await vi.waitFor(() => expect(ext.of('job.assign')).toHaveLength(2));
+    const second = ext.of('job.assign')[1]!.job.job_id;
+    await env.app.queue.receive(ext, { type: 'work.lost', job_id: first!.id, batch_id: null, reason: 'tab_closed' });
+    expect((await status()).active).toMatchObject({ id: second });
+    expect(await getJob(env.app, second)).toMatchObject({ status: 'CLAIMED', claimed_by: 'ext-1' });
+  });
+
+  it('a Flow tab lost while a sent batch runs reconciles the batch instead of sending it again', async () => {
+    await withReferences();
+    const { video } = await seedVideo(env.app, project.id, [
+      { prompt: 'Pip waits', character_names: ['Pip'] },
+      { prompt: 'Mira steers', character_names: ['Captain Mira'] },
+    ]);
+    json(await env.app.inject({ method: 'POST', url: `/videos/${video.id}/scene-images`, payload: { orientation: 'VERTICAL' } }), 202);
+    const ext = await connect('ext-1');
+    await vi.waitFor(() => expect(ext.of('batch.assign')).toHaveLength(1));
+    const batch = ext.of('batch.assign')[0]!.batch;
+    await env.app.queue.receive(ext, { type: 'batch.send_intent', batch_id: batch.batch_id, visible_cost: null, known_media_ids: [] });
+    await env.app.queue.receive(ext, { type: 'work.lost', job_id: null, batch_id: batch.batch_id, reason: 'tab_closed' });
+    await vi.waitFor(() => expect(ext.of('batch.reconcile')).toHaveLength(1));
+    expect(ext.of('batch.reconcile')[0]!.batch.batch_id).toBe(batch.batch_id);
+    expect(ext.of('batch.assign')).toHaveLength(1);
+  });
+
+  it('moves a unit that only heartbeats, with no progress past its deadline, to reconciliation', async () => {
+    // The watchdog interval starts with the app, so rebuild the app under a fake clock.
+    await env.cleanup();
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+    try {
+      env = await createQueueTestEnv({ job_timeout_s: 60 });
+      ({ project, entities } = await seedProject(env.app));
+      const [job] = await queueReferences('click', [entity('Pip').id]);
+      const ext = await connect('ext-1');
+      await vi.waitFor(() => expect(ext.of('job.assign')).toHaveLength(1));
+      await env.app.queue.receive(ext, submitIntent(job!.id));
+      const beat = () => env.app.queue.receive(ext, { type: 'heartbeat', job_id: job!.id, batch_id: null });
+      // Deadline: job_timeout_s (60 s) plus a 5 minute margin since the last progress message.
+      vi.advanceTimersByTime(240_000);
+      await beat();
+      await env.app.queue.receive(ext, { type: 'job.status', job_id: job!.id, percent: 40 }); // progress at 240 s
+      vi.advanceTimersByTime(240_000);
+      await beat(); // 480 s: 240 s since the last progress, within the deadline
+      await vi.waitFor(async () => expect((await status()).active).toMatchObject({ id: job!.id, reconcile: false }));
+      expect(ext.of('abort')).toHaveLength(0);
+
+      // Heartbeats alone from here on: the lease stays valid, but the deadline passes.
+      vi.advanceTimersByTime(90_000);
+      await beat();
+      vi.advanceTimersByTime(90_000); // 660 s: 420 s since the last progress
+      await vi.waitFor(() => expect(ext.of('job.reconcile')).toHaveLength(1));
+      expect(ext.of('abort')).toEqual([expect.objectContaining({ job_id: job!.id, reason: 'no progress for 360s' })]);
+      expect(ext.of('job.reconcile')[0]!.job.job_id).toBe(job!.id);
+      expect(ext.of('job.assign')).toHaveLength(1);
+      expect(ext.of('job.submit_decision').filter((d) => d.allowed)).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('releases a unit stalled before its submit intent back to the queue', async () => {
+    await env.cleanup();
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+    try {
+      env = await createQueueTestEnv({ job_timeout_s: 60 });
+      ({ project, entities } = await seedProject(env.app));
+      const [job] = await queueReferences('click', [entity('Pip').id]);
+      const ext = await connect('ext-1');
+      await vi.waitFor(() => expect(ext.of('job.assign')).toHaveLength(1));
+      for (let t = 0; t < 4; t += 1) {
+        vi.advanceTimersByTime(120_000);
+        await env.app.queue.receive(ext, { type: 'heartbeat', job_id: job!.id, batch_id: null });
+      }
+      await vi.waitFor(() => expect(ext.of('job.assign')).toHaveLength(2));
+      expect(ext.of('abort')).toEqual([expect.objectContaining({ job_id: job!.id })]);
+      expect(ext.of('job.reconcile')).toHaveLength(0);
+      expect(await getJob(env.app, job!.id)).toMatchObject({ submit_intent_at: null });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('a warning seen outside the running driver aborts the running unit', async () => {
     const [job] = await queueReferences('click', [entity('Pip').id]);
     const ext = await connect('ext-1');

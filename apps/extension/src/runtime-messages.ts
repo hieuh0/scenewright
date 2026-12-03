@@ -10,7 +10,9 @@ export type ContentRequest =
   | { kind: 'real-key'; key: 'Enter' }
   | { kind: 'download-begin'; media: 'image' | 'video' }
   | { kind: 'download-wait'; timeout_ms: number }
-  | { kind: 'fetch-upload'; url: string };
+  | { kind: 'fetch-upload'; url: string }
+  /** Sent once when the content script starts, i.e. for every new Flow document. `doc` names that document. */
+  | { kind: 'content-ready'; doc: string };
 
 /** Work the background hands to the content script. */
 export type RunnableMessage = Extract<
@@ -24,6 +26,9 @@ export type BackgroundRequest =
   | { kind: 'locate'; target: 'submit' }
   | { kind: 'selfcheck'; expected_project_url: string | null }
   | { kind: 'abort' };
+
+/** The content script's answer to `run`: it took the work, in document `doc`. */
+export type RunResponse = { ok: true; doc: string };
 
 export type SelfCheckResponse = { ok: true; report: SelfCheckReport } | { ok: false; error: string };
 

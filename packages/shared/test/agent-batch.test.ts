@@ -140,6 +140,11 @@ describe('verifyAgentBatch', () => {
 });
 
 describe('extension messages', () => {
+  it('accept a lost-tab report only with a known reason', () => {
+    expect(ExtensionMessageSchema.safeParse({ type: 'work.lost', job_id: 'j1', batch_id: null, reason: 'tab_closed' }).success).toBe(true);
+    expect(ExtensionMessageSchema.safeParse({ type: 'work.lost', job_id: 'j1', batch_id: null, reason: 'bored' }).success).toBe(false);
+  });
+
   it('reject unknown types and malformed media ids', () => {
     expect(ExtensionMessageSchema.safeParse({ type: 'job.resume', job_id: 'x' }).success).toBe(false);
     expect(

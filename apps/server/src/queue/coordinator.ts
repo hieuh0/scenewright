@@ -93,11 +93,12 @@ export interface QueueCoordinatorOptions {
 }
 
 type ActiveWork =
-  | { kind: 'job'; id: string; reconcile: boolean }
+  | { kind: 'job'; id: string; reconcile: boolean; progressAt: number }
   | {
       kind: 'batch';
       id: string;
       reconcile: boolean;
+      progressAt: number;
       downloads: Set<string>;
       /** Jobs with no result when the batch timed out: Flow Agent may still make them, so they wait for a reconcile pass. */
       deferred: Set<string>;
@@ -106,6 +107,14 @@ type ActiveWork =
 const SILENT: QueueLogger = { info: () => undefined, warn: () => undefined, error: () => undefined };
 const VIDEO_KINDS = new Set(['i2v', 'r2v', 't2v']);
 const WATCHDOG_MS = 30_000;
+/**
+ * Slack on top of the driver's own timeout before a unit that only
+ * heartbeats is treated as stalled. A live driver reports progress well
+ * within its timeout (status every 15 s while waiting, one message per
+ * download), so only a run that died in a tab the extension still holds
+ * (for example a reload that left no content script) reaches it.
+ */
+const PROGRESS_MARGIN_MS = 5 * 60 * 1000;
 
 class JobFailure extends Error {
   constructor(
@@ -334,7 +343,43 @@ export class QueueCoordinator {
     if (lease && Date.parse(lease) < Date.now()) {
       this.releaseActive('lease expired without a heartbeat');
       this.schedule(0);
+      return;
     }
+    const limit = this.progressLimitMs(active);
+    if (this.now() - active.progressAt > limit) {
+      // Heartbeats alone do not keep a unit: its run is gone. Stop whatever is
+      // left of it, then give it back. A recorded intent means reconcile only.
+      const why = `no progress for ${Math.round(limit / 1000)}s`;
+      this.abortActive(why);
+      this.releaseActive(why);
+      this.schedule(0);
+    }
+  }
+
+  /** How long the active unit may go without a progress message: its driver timeout plus a margin. */
+  private progressLimitMs(active: ActiveWork): number {
+    const config = this.config();
+    return (active.kind === 'job' ? config.job_timeout_s : config.agent_timeout_s) * 1000 + PROGRESS_MARGIN_MS;
+  }
+
+  /** The active unit moved forward (a driver message for it arrived). */
+  private markProgress(): void {
+    if (this.active) this.active.progressAt = this.now();
+  }
+
+  /**
+   * The extension lost the Flow tab running the named unit (closed, reloaded
+   * or navigated away), so nothing is running it. Give it back now instead
+   * of waiting for a deadline: unstarted work is queued again, work with a
+   * recorded intent is reconciled on the next Flow tab and never resubmitted.
+   */
+  private onWorkLost(message: Extract<ExtensionMessage, { type: 'work.lost' }>): void {
+    const active = this.active;
+    if (!active) return;
+    const named = active.kind === 'job' ? message.job_id : message.batch_id;
+    if (named !== active.id) return;
+    this.releaseActive(`Flow tab lost (${message.reason.replace(/_/g, ' ')})`);
+    this.schedule(0);
   }
 
   /**
@@ -458,7 +503,7 @@ export class QueueCoordinator {
     const flowUrl = this.flowProjectUrl(job.project_id);
     if (!flowUrl) return this.failUnstarted(job, 'WRONG_PROJECT', 'Link the project to a Flow project first');
     if (!claimQueueJob(this.db, job.id, conn.id, this.config().lease_ttl_s)) return this.schedule(0);
-    this.active = { kind: 'job', id: job.id, reconcile: false };
+    this.active = { kind: 'job', id: job.id, reconcile: false, progressAt: this.now() };
     this.send({ type: 'job.assign', job: this.buildClickSpec(job, extra, flowUrl) });
   }
 
@@ -471,7 +516,7 @@ export class QueueCoordinator {
       return this.failUnstarted(job, 'RECONCILE_NOT_FOUND', 'Cannot reconcile: job settings or Flow project missing');
     }
     adoptQueueJob(this.db, job.id, conn.id, this.config().lease_ttl_s);
-    this.active = { kind: 'job', id: job.id, reconcile: true };
+    this.active = { kind: 'job', id: job.id, reconcile: true, progressAt: this.now() };
     this.send({
       type: 'job.reconcile',
       job: this.buildClickSpec(job, extra, flowUrl),
@@ -535,7 +580,7 @@ export class QueueCoordinator {
       ttlSeconds: config.lease_ttl_s,
     });
     for (const { job } of members) claimQueueJob(this.db, job.id, conn.id, config.lease_ttl_s, batch.id);
-    this.active = { kind: 'batch', id: batch.id, reconcile: false, downloads: new Set(), deferred: new Set() };
+    this.active = { kind: 'batch', id: batch.id, reconcile: false, progressAt: this.now(), downloads: new Set(), deferred: new Set() };
     this.send({ type: 'batch.assign', batch: this.batchSpec(batch, flowUrl) });
   }
 
@@ -554,7 +599,7 @@ export class QueueCoordinator {
     for (const job of listQueueJobs(this.db, { batch_id: batch.id })) {
       if (job.status === 'CLAIMED' || job.status === 'RUNNING') adoptQueueJob(this.db, job.id, conn.id, this.config().lease_ttl_s);
     }
-    this.active = { kind: 'batch', id: batch.id, reconcile: true, downloads: new Set(), deferred: new Set() };
+    this.active = { kind: 'batch', id: batch.id, reconcile: true, progressAt: this.now(), downloads: new Set(), deferred: new Set() };
     this.send({ type: 'batch.reconcile', batch: this.batchSpec(batch, flowUrl), known_media_ids: batch.known_media_ids ?? [] });
   }
 
@@ -605,7 +650,29 @@ export class QueueCoordinator {
     return { ok: true };
   }
 
+  /** Does this message come from a live run of the active unit (anything but link upkeep and warnings)? */
+  private isProgressFor(message: ExtensionMessage): boolean {
+    const active = this.active;
+    if (!active) return false;
+    switch (message.type) {
+      case 'hello':
+      case 'heartbeat':
+      case 'warning':
+      case 'work.lost':
+        return false;
+      case 'batch.send_intent':
+      case 'batch.sent':
+      case 'batch.observed':
+      case 'batch.done':
+      case 'batch.failed':
+        return active.kind === 'batch' && message.batch_id === active.id;
+      default:
+        return active.kind === 'job' ? message.job_id === active.id : active.downloads.has(message.job_id);
+    }
+  }
+
   private async handle(message: ExtensionMessage): Promise<void> {
+    if (this.isProgressFor(message)) this.markProgress();
     switch (message.type) {
       case 'hello':
         this.ready = true;
@@ -615,6 +682,9 @@ export class QueueCoordinator {
         return;
       case 'heartbeat':
         this.extendLeaseFor(message);
+        return;
+      case 'work.lost':
+        this.onWorkLost(message);
         return;
       case 'warning':
         this.pauseForWarning(message.kind, message.text, message.job_id, message.batch_id);
