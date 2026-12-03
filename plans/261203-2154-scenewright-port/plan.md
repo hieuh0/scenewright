@@ -99,7 +99,7 @@ thật, chờ agent báo xong, đọc trang chi tiết từng ảnh (mã media U
 | 06 | [Hậu kỳ: ghép, thuyết minh, nhạc, review](phase-06-post-production.md) | 01 | Code xong (04/12), chờ nghiệm thu live |
 | 07 | [Xuất bản: SEO, thumbnail, YouTube](phase-07-publishing.md) | 06 | Code xong (04/12), chờ nghiệm thu live |
 | 08 | [Skill, dashboard, chẩn đoán](phase-08-skills-dashboard.md) | 03 | Code xong (04/12), chờ nghiệm thu live |
-| 09 | [Chuyển dữ liệu từ Flow Kit](phase-09-data-migration.md) | 01 | Code xong (04/12), chờ nghiệm thu live |
+| 09 | [Chuyển dữ liệu từ Flow Kit](phase-09-data-migration.md) | 01 | Xong (04/12): import project 72da1ed2 đủ 5 entity, 1 video, 2 scene |
 
 Phase 06, 07 và 09 không phụ thuộc vào Flow nên làm song song với 02–05 được.
 

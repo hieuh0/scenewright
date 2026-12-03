@@ -88,6 +88,15 @@ Kiểm bằng `scenewright selfcheck` hoặc trong lần chạy thật, rồi s�
 - [ ] Bấm bằng script có hoạt động với menu Download, hộp chọn tài sản và ô upload
       không. Nếu không, chuyển các cú bấm đó sang cú bấm qua debugger.
 
+## Hành vi Flow cần xác nhận cho ràng buộc 7
+
+- [ ] Nút "Clear prompt" có gỡ luôn ingredient và khung đầu, khung cuối đã gắn không.
+      Nếu không, một job bị huỷ giữa chừng có thể để lại ảnh tham chiếu trong ô soạn
+      và job sau sẽ gửi kèm. Khi đó cần thêm bước gỡ ingredient trước mỗi job trong
+      `apps/extension/src/flow/flow-page.ts`.
+- [ ] URL tải file của Flow có chứa mã media không. Nếu có, nên khớp file tải về theo
+      mã media để job sau không nhận nhầm file của job vừa bị huỷ.
+
 ## Phase 06: hậu kỳ
 
 - [ ] OmniVoice TTS: cài Python 3.10 cùng `omnivoice`, `torch`, `torchaudio`
