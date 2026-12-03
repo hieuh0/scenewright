@@ -1,0 +1,10 @@
+Here is the metadata:
+{
+  "titles": ["Pip và Ngọn Hải Đăng Cuối Cùng — Bí Mật Trong Cơn Bão [Hoạt Hình 4K] Tập Đặc Biệt Dài", "Chú Cáo Pip Thắp Sáng Ngọn Hải Đăng Giữa Bão"],
+  "hook": "Chú cáo Pip một mình giữ ngọn hải đăng giữa cơn bão lớn nhất thế kỷ.",
+  "summary": "Pip leo lên ngọn hải đăng cũ để thắp đèn cho đoàn tàu của thuyền trưởng Mira. Ông Cú già kể lại bí mật của chiếc đèn đồng.",
+  "background": "Hải đăng từng là cứu tinh của tàu thuyền trước khi có GPS.",
+  "chapters": [{"scene": 0, "title": "Cơn bão kéo đến"}, {"scene": 2, "title": "Leo lên hải đăng"}, {"scene": 4, "title": "Ánh sáng trở lại"}],
+  "hashtags": ["#HoạtHình", "Hải Đăng", "#Pip", "#hoạthình"],
+  "tags": ["phim hoạt hình", "cáo pip", "hải đăng", "lighthouse fox"]
+}
