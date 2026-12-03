@@ -9,3 +9,5 @@ export * from './provider-job.js';
 export * from './material.js';
 export * from './active-project.js';
 export * from './model-catalog.js';
+export * from './flow-job.js';
+export * from './agent-batch.js';

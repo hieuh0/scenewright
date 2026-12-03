@@ -1,0 +1,305 @@
+import { z } from 'zod';
+import { IdSchema } from './common.js';
+import { ProviderJobKindSchema, type Orientation } from './enums.js';
+import { ProviderJobSchema } from './provider-job.js';
+
+/**
+ * Job protocol between the Scenewright server and the browser extension.
+ *
+ * The server owns the queue; the extension only drives the visible Flow UI.
+ * One unit of work is in flight at a time: either a single `click` job or one
+ * Flow Agent batch. Every generation click is preceded by a recorded submit
+ * intent that the server must approve, so a job whose outcome is unknown is
+ * reconciled against Flow instead of being submitted again.
+ *
+ * Steps for a click job: prepare (settings, attachments, prompt) -> submit
+ * (intent, real click, acceptance) -> status (watch the new result card) ->
+ * download (Flow menu + chrome.downloads) -> complete | fail.
+ */
+
+export const FlowAspectSchema = z.enum(['9:16', '16:9']);
+export type FlowAspect = z.infer<typeof FlowAspectSchema>;
+
+export function aspectForOrientation(orientation: Orientation): FlowAspect {
+  return orientation === 'VERTICAL' ? '9:16' : '16:9';
+}
+
+/** How strictly a Flow Agent batch is checked after it finishes. */
+export const VerificationModeSchema = z.enum(['text', 'text+vision', 'off']);
+export type VerificationMode = z.infer<typeof VerificationModeSchema>;
+
+/** Video composer modes. `first_frame` and `first_last` use Flow's Frames mode. */
+export const VideoModeSchema = z.enum(['first_frame', 'first_last', 'reference', 'text']);
+export type VideoMode = z.infer<typeof VideoModeSchema>;
+
+export const VideoResolutionSchema = z.enum(['360p', '720p']);
+export type VideoResolution = z.infer<typeof VideoResolutionSchema>;
+
+/** Flow UI languages with a label set in the extension. */
+export const UiLanguageSchema = z.enum(['en']);
+export type UiLanguage = z.infer<typeof UiLanguageSchema>;
+
+/** A Flow warning that pauses the whole queue until the user resumes it. */
+export const RestrictionKindSchema = z.enum(['unusual_activity', 'captcha', 'extension_warning', 'agent_error']);
+export type RestrictionKind = z.infer<typeof RestrictionKindSchema>;
+
+export const JobErrorCodeSchema = z.enum([
+  'PREPARE_FAILED',
+  'WRONG_PROJECT',
+  'ASSET_NOT_FOUND',
+  'NOT_ACCEPTED',
+  'DEBUGGER_CANCELED',
+  'DEBUGGER_FAILED',
+  'CREDIT_CEILING',
+  'CREDIT_COST_UNKNOWN',
+  'FLOW_REJECTED',
+  'UNSAFE_GENERATION',
+  'MINOR_INPUT_IMAGE',
+  'TIMEOUT',
+  'DOWNLOAD_FAILED',
+  'VALIDATION_FAILED',
+  'RECONCILE_NOT_FOUND',
+  'VERIFICATION_FAILED',
+  'UNSUPPORTED',
+  'CANCELLED',
+]);
+export type JobErrorCode = z.infer<typeof JobErrorCodeSchema>;
+
+/** Runtime settings of the queue, persisted on the server. */
+export const QueueConfigSchema = z.object({
+  /** Pause between two units of work, picked uniformly in [min, max]. */
+  min_delay_s: z.number().min(0).max(3600),
+  max_delay_s: z.number().min(0).max(3600),
+  /** Highest credit cost one generation may have; checked before every submit. */
+  max_credits_per_job: z.number().int().min(0),
+  /**
+   * Cost per generation by Flow model label, used when Flow does not display a
+   * cost next to the composer. An unknown cost blocks the submit.
+   */
+  credit_cost_estimates: z.record(z.string().min(1), z.number().int().min(0)),
+  /** Flow Agent batch size; the 03/12 survey verified 10. */
+  batch_size: z.number().int().min(1).max(10),
+  verification: VerificationModeSchema,
+  /** Longest wait for Flow Agent to finish a batch. */
+  agent_timeout_s: z.number().int().min(30).max(3600),
+  /** Longest wait for one click job's result card. */
+  job_timeout_s: z.number().int().min(30).max(3600),
+  lease_ttl_s: z.number().int().min(30).max(3600),
+  ui_language: UiLanguageSchema,
+  /** Absolute directories the extension may report downloaded files from. */
+  download_roots: z.array(z.string().min(1)).max(10),
+});
+export type QueueConfig = z.infer<typeof QueueConfigSchema>;
+
+export const QueueConfigUpdateSchema = QueueConfigSchema.partial()
+  .strict()
+  .refine(
+    (value) =>
+      value.min_delay_s === undefined || value.max_delay_s === undefined || value.min_delay_s <= value.max_delay_s,
+    { message: 'min_delay_s must not exceed max_delay_s', path: ['min_delay_s'] },
+  );
+export type QueueConfigUpdate = z.infer<typeof QueueConfigUpdateSchema>;
+
+/** Persisted pause. Only an explicit user resume (API or CLI) clears it. */
+export const QueuePauseSchema = z.object({
+  paused: z.boolean(),
+  reason: z.union([RestrictionKindSchema, z.literal('user')]).nullable(),
+  detail: z.string().nullable(),
+  job_id: z.string().nullable(),
+  batch_id: z.string().nullable(),
+  at: z.string().nullable(),
+});
+export type QueuePause = z.infer<typeof QueuePauseSchema>;
+
+export const QueuePauseRequestSchema = z.strictObject({
+  detail: z.string().max(2000).optional(),
+});
+
+/** Resume must be explicit; the body proves a person asked for it. */
+export const QueueResumeRequestSchema = z.strictObject({
+  confirm: z.literal(true),
+});
+
+/** A Flow project asset as the UI shows it: Flow's title plus its media UUID. */
+export const FlowAssetRefSchema = z.object({
+  /** Entity or scene name this asset stands for (used in Flow Agent messages). */
+  name: z.string(),
+  title: z.string().min(1),
+  media_id: z.string().nullable(),
+});
+export type FlowAssetRef = z.infer<typeof FlowAssetRefSchema>;
+
+export const FLOW_MEDIA_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+export const FlowMediaIdSchema = z.string().regex(FLOW_MEDIA_ID, 'expected a Flow media UUID');
+
+export const FLOW_PROJECT_URL = /^https:\/\/flow\.google\.com\/project\/[0-9a-f-]{36}$/;
+export const FlowProjectUrlSchema = z.string().regex(FLOW_PROJECT_URL, 'expected https://flow.google.com/project/<uuid>');
+
+export const VideoSettingsSchema = z.object({
+  mode: VideoModeSchema,
+  duration_s: z.number().int().min(1).max(30),
+  resolution: VideoResolutionSchema,
+  start: FlowAssetRefSchema.nullable(),
+  end: FlowAssetRefSchema.nullable(),
+});
+export type VideoSettings = z.infer<typeof VideoSettingsSchema>;
+
+/** Everything the extension needs to run one `click` job in the Flow UI. */
+export const ClickJobSpecSchema = z.object({
+  job_id: IdSchema,
+  kind: ProviderJobKindSchema,
+  flow_project_url: FlowProjectUrlSchema,
+  ui_language: UiLanguageSchema,
+  prompt: z.string(),
+  aspect: FlowAspectSchema,
+  model_label: z.string().nullable(),
+  /** Reference images attached as ingredients (ROOT scenes, Omni reference mode). */
+  ingredients: z.array(FlowAssetRefSchema).max(10),
+  /** Image to edit (CONTINUATION scenes). */
+  source: FlowAssetRefSchema.nullable(),
+  video: VideoSettingsSchema.nullable(),
+  /** Local file for an upload job, served by the server to the extension. */
+  upload: z.object({ file_url: z.string().url(), file_name: z.string().min(1), mime: z.string().min(1) }).nullable(),
+  timeout_s: z.number().int().positive(),
+});
+export type ClickJobSpec = z.infer<typeof ClickJobSpecSchema>;
+
+export const AgentBatchItemSpecSchema = z.object({
+  key: z.string().regex(/^P\d+$/),
+  job_id: IdSchema,
+  prompt: z.string().min(1),
+  reference_titles: z.array(z.string().min(1)),
+});
+export type AgentBatchItemSpec = z.infer<typeof AgentBatchItemSpecSchema>;
+
+/** One Flow Agent message covering up to `batch_size` image jobs. */
+export const AgentBatchSpecSchema = z.object({
+  batch_id: IdSchema,
+  flow_project_url: FlowProjectUrlSchema,
+  ui_language: UiLanguageSchema,
+  message: z.string().min(1),
+  aspect: FlowAspectSchema,
+  items: z.array(AgentBatchItemSpecSchema).min(1).max(10),
+  timeout_s: z.number().int().positive(),
+});
+export type AgentBatchSpec = z.infer<typeof AgentBatchSpecSchema>;
+
+/** What the extension read about one Flow result (card plus its /edit/<uuid> page). */
+export const ObservedMediaSchema = z.object({
+  media_id: FlowMediaIdSchema,
+  title: z.string().nullable(),
+  /** The prompt shown on the detail page, or null when none was recognised. */
+  prompt: z.string().nullable(),
+  ingredient_count: z.number().int().min(0).nullable(),
+  width: z.number().int().min(0).nullable(),
+  height: z.number().int().min(0).nullable(),
+  status: z.enum(['ready', 'failed']),
+  /** Flow's failure text for a failed result (for example a policy message). */
+  failure_text: z.string().nullable(),
+});
+export type ObservedMedia = z.infer<typeof ObservedMediaSchema>;
+
+const JobRef = { job_id: IdSchema };
+const BatchRef = { batch_id: IdSchema };
+const KnownMediaIds = z.array(FlowMediaIdSchema).max(500);
+
+/** Messages from the server to the extension. */
+export const ServerMessageSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('welcome'), worker_id: z.string(), pause: QueuePauseSchema }),
+  z.object({ type: z.literal('job.assign'), job: ClickJobSpecSchema }),
+  /** Outcome unknown after a disconnect: find the result in Flow, never submit again. */
+  z.object({ type: z.literal('job.reconcile'), job: ClickJobSpecSchema, known_media_ids: KnownMediaIds }),
+  z.object({ type: z.literal('job.submit_decision'), ...JobRef, allowed: z.boolean(), reason: z.string().nullable() }),
+  z.object({ type: z.literal('batch.assign'), batch: AgentBatchSpecSchema }),
+  /** A batch message was (maybe) sent before a disconnect: observe, never send again. */
+  z.object({ type: z.literal('batch.reconcile'), batch: AgentBatchSpecSchema, known_media_ids: KnownMediaIds }),
+  z.object({ type: z.literal('batch.send_decision'), ...BatchRef, allowed: z.boolean(), reason: z.string().nullable() }),
+  z.object({
+    type: z.literal('batch.download'),
+    ...BatchRef,
+    items: z.array(z.object({ job_id: IdSchema, media_id: FlowMediaIdSchema, kind: ProviderJobKindSchema })),
+  }),
+  z.object({ type: z.literal('queue.paused'), pause: QueuePauseSchema }),
+  z.object({ type: z.literal('queue.resumed') }),
+  /** Stop the named work now (for example after a user cancel). */
+  z.object({ type: z.literal('abort'), job_id: z.string().nullable(), batch_id: z.string().nullable(), reason: z.string() }),
+]);
+export type ServerMessage = z.infer<typeof ServerMessageSchema>;
+
+/** Messages from the extension to the server. */
+export const ExtensionMessageSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('hello'), extension_version: z.string().max(40), flow_tab_url: z.string().max(2000).nullable() }),
+  /** Extends the lease of the work in flight. */
+  z.object({ type: z.literal('heartbeat'), job_id: z.string().nullable(), batch_id: z.string().nullable() }),
+  /**
+   * Sent after prepare, right before the real click. The server records the
+   * intent and checks the credit ceiling; the click happens only if allowed.
+   */
+  z.object({
+    type: z.literal('job.submit_intent'),
+    ...JobRef,
+    visible_cost: z.number().int().min(0).nullable(),
+    model_label: z.string().max(200).nullable(),
+    known_media_ids: KnownMediaIds,
+  }),
+  /** `accepted`: Flow cleared the prompt box after the click. */
+  z.object({ type: z.literal('job.submitted'), ...JobRef, accepted: z.boolean() }),
+  z.object({ type: z.literal('job.status'), ...JobRef, percent: z.number().int().min(0).max(100).nullable() }),
+  /** The result was saved by Chrome; `file_path` is the absolute path Chrome reports. */
+  z.object({
+    type: z.literal('job.downloaded'),
+    ...JobRef,
+    media: ObservedMediaSchema,
+    file_path: z.string().min(1).max(4096),
+  }),
+  /** An upload finished; the new asset is in the Flow project. */
+  z.object({ type: z.literal('job.uploaded'), ...JobRef, media: ObservedMediaSchema }),
+  z.object({ type: z.literal('job.failed'), ...JobRef, code: JobErrorCodeSchema, message: z.string().max(4000), failure_text: z.string().max(4000).nullable() }),
+  z.object({
+    type: z.literal('batch.send_intent'),
+    ...BatchRef,
+    visible_cost: z.number().int().min(0).nullable(),
+    known_media_ids: KnownMediaIds,
+  }),
+  z.object({ type: z.literal('batch.sent'), ...BatchRef, accepted: z.boolean() }),
+  z.object({
+    type: z.literal('batch.observed'),
+    ...BatchRef,
+    items: z.array(ObservedMediaSchema).max(100),
+    agent_reply: z.string().max(20_000),
+    timed_out: z.boolean(),
+  }),
+  z.object({ type: z.literal('batch.done'), ...BatchRef }),
+  z.object({ type: z.literal('batch.failed'), ...BatchRef, code: JobErrorCodeSchema, message: z.string().max(4000) }),
+  /** Flow showed "unusual activity", a captcha or an extension warning. */
+  z.object({
+    type: z.literal('warning'),
+    kind: RestrictionKindSchema,
+    text: z.string().max(4000),
+    job_id: z.string().nullable(),
+    batch_id: z.string().nullable(),
+  }),
+]);
+export type ExtensionMessage = z.infer<typeof ExtensionMessageSchema>;
+
+/** Queue row as the API returns it: the provider job plus queue bookkeeping. */
+export const QueueJobSchema = ProviderJobSchema.extend({
+  project_id: z.string().nullable(),
+  request_id: z.string().nullable(),
+  batch_id: z.string().nullable(),
+  retry_of: z.string().nullable(),
+  max_credits: z.number().int().nullable(),
+  submit_intent_at: z.string().nullable(),
+  known_media_ids: z.array(z.string()).nullable(),
+  media_id: z.string().nullable(),
+  flow_title: z.string().nullable(),
+  output_path: z.string().nullable(),
+  error_code: JobErrorCodeSchema.nullable(),
+});
+export type QueueJob = z.infer<typeof QueueJobSchema>;
+
+export const JobListQuerySchema = z.strictObject({
+  status: z.string().optional(),
+  project_id: z.string().optional(),
+  limit: z.coerce.number().int().min(1).max(500).default(100),
+});
