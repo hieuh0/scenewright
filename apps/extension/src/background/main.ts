@@ -4,6 +4,7 @@ import { isRunnable } from '../runtime-messages.js';
 import { pressEnter, withInputDebugger, type DebuggerApi } from './cdp-input.js';
 import { DownloadWatcher } from './downloads.js';
 import { planHumanClick, runClickPlan, type Point } from './human-mouse.js';
+import { SelfCheckPoller, runSelfCheckInTab, type TabsApi } from './self-check-poller.js';
 import { ServerLink } from './server-link.js';
 
 const VERSION = chrome.runtime.getManifest().version;
@@ -18,6 +19,7 @@ let link: ServerLink | null = null;
 let current: { message: RunnableMessage; tabId: number | null } | null = null;
 let lastPointer: Point | null = null;
 let lastProjectUrl: string | null = null;
+let selfCheck: SelfCheckPoller | null = null;
 
 const TERMINAL = new Set(['job.downloaded', 'job.uploaded', 'job.failed', 'batch.done', 'batch.failed', 'warning']);
 
@@ -127,6 +129,7 @@ function onServerClose(): void {
   for (const resolve of decisions.values()) resolve({ allowed: false, reason: 'server disconnected' });
   decisions.clear();
   void abortCurrent();
+  selfCheck?.stop();
   void setBadge('OFF', '#5f6368', 'Scenewright server not reachable on 127.0.0.1');
 }
 
@@ -220,14 +223,35 @@ chrome.tabs.onUpdated.addListener((_tabId, info, tab) => {
   if (info.status === 'complete' && tab.url?.startsWith('https://flow.google.com/') && current && current.tabId === null) void deliver();
 });
 
+const selfCheckTabs: TabsApi = {
+  query: (info) => chrome.tabs.query(info),
+  create: (props) => chrome.tabs.create(props),
+  get: (tabId) => chrome.tabs.get(tabId),
+  sendMessage: (tabId, message) => chrome.tabs.sendMessage<BackgroundRequest, unknown>(tabId, message),
+};
+
 async function start(): Promise<void> {
   const stored = await chrome.storage.local.get('serverPort');
   const port = Number(stored.serverPort) || DEFAULT_PORT;
+  selfCheck = new SelfCheckPoller({
+    baseUrl: `http://127.0.0.1:${port}`,
+    fetch: (input, init) => fetch(input, init),
+    sleep,
+    log: (message) => console.warn(message),
+    run: async (request) => {
+      const outcome = await runSelfCheckInTab(selfCheckTabs, request, sleep);
+      // A Flow warning seen during the check stops the queue like one seen during a job.
+      const restriction = outcome.report?.restriction;
+      if (restriction) send({ type: 'warning', kind: restriction.kind, text: restriction.text, job_id: null, batch_id: null });
+      return outcome;
+    },
+  });
   link = new ServerLink(
     `ws://127.0.0.1:${port}/ws/extension`,
     {
       onOpen: () => {
         void findFlowTab(null).then((tab) => send({ type: 'hello', extension_version: VERSION, flow_tab_url: tab?.url ?? null }));
+        selfCheck?.start();
       },
       onMessage: onServerMessage,
       onClose: onServerClose,

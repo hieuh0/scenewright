@@ -1,0 +1,225 @@
+import type { RestrictionKind } from '@scenewright/shared';
+import { CONTROL_SELECTOR, TEXTBOX_SELECTOR, findAll, isVisible, nameOf, textOf } from './dom.js';
+import type { Clock, FlowPage } from './flow-page.js';
+
+/**
+ * Selector self-check: confirm that the controls the drivers rely on can be
+ * found on the current Flow page. It is a pure DOM lookup in the isolated
+ * world: it never presses, types, opens a menu or clicks Generate, and it
+ * needs no debugger. Controls that only exist inside a closed panel or menu
+ * are reported as `not_shown` rather than guessed.
+ */
+
+/** `found`: exactly the expected matches; `ambiguous`: more than one where the driver needs one. */
+export type ControlStatus = 'found' | 'missing' | 'ambiguous' | 'not_shown';
+
+/** `required`: the drivers cannot work without it; `optional`: only some job kinds need it. */
+export type ControlNeed = 'required' | 'optional';
+
+export interface ControlCheck {
+  key: string;
+  group: 'composer' | 'settings' | 'agent' | 'frames' | 'results' | 'menus';
+  need: ControlNeed;
+  status: ControlStatus;
+  /** Visible matches. */
+  count: number;
+  /** The label pattern from labels.ts, so a broken entry is easy to locate. */
+  pattern: string;
+  note: string | null;
+}
+
+export interface SelfCheckReport {
+  checked_at: string;
+  url: string;
+  on_project: boolean;
+  /** The project tab the server expected, when it knows the project. */
+  expected_project_url: string | null;
+  on_detail_page: boolean;
+  settings_open: boolean;
+  agent_panel_open: boolean;
+  /** Model shown on the settings button, when readable. */
+  model_label: string | null;
+  /** Result links (`/edit/<uuid>`) visible on the page. */
+  result_count: number;
+  restriction: { kind: RestrictionKind; text: string } | null;
+  controls: ControlCheck[];
+  /** True when every required control was found and Flow shows no warning. */
+  ok: boolean;
+  summary: string;
+}
+
+const RADIO = '[role="radio"]';
+const MENU = '[role="menuitem"], [role="menuitemradio"], [role="option"], button, [role="button"], a[href]';
+const HEADING = 'h1, h2, h3, [role="heading"]';
+
+interface Spec {
+  key: string;
+  group: ControlCheck['group'];
+  need: ControlNeed;
+  selector: string;
+  pattern: RegExp;
+  /** The driver needs exactly one match (it throws on several). */
+  single?: boolean;
+  /** Whether the panel or state that shows this control is active; when false the control is `not_shown`. */
+  shown?: boolean;
+  note?: string;
+}
+
+function hiddenNote(what: string): string {
+  return `only shown while ${what}; the self-check never opens it`;
+}
+
+function check(doc: Document, spec: Spec): ControlCheck {
+  const hits = findAll(doc, spec.selector, spec.pattern);
+  const base = { key: spec.key, group: spec.group, need: spec.need, count: hits.length, pattern: spec.pattern.source, note: spec.note ?? null };
+  if (hits.length === 0) return { ...base, status: spec.shown === false ? 'not_shown' : 'missing' };
+  if (spec.single && hits.length > 1) return { ...base, status: 'ambiguous' };
+  return { ...base, status: 'found' };
+}
+
+function headingShown(doc: Document, pattern: RegExp): boolean {
+  return [...doc.querySelectorAll(HEADING)].some((el) => isVisible(el) && pattern.test(textOf(el)));
+}
+
+/** Every control the drivers look up, grouped by the page state that shows it. */
+function specs(page: FlowPage, state: { settingsOpen: boolean; agentOpen: boolean; onDetail: boolean; results: number }): Spec[] {
+  const l = page.labels;
+  const settings = (key: string, pattern: RegExp, selector = RADIO): Spec => ({
+    key,
+    group: 'settings',
+    need: 'required',
+    selector,
+    pattern,
+    single: true,
+    shown: state.settingsOpen,
+    ...(state.settingsOpen ? {} : { note: hiddenNote('the settings panel is open') }),
+  });
+  const menu = (key: string, pattern: RegExp, what: string, selector = MENU): Spec => ({
+    key,
+    group: 'menus',
+    need: 'optional',
+    selector,
+    pattern,
+    shown: false,
+    note: hiddenNote(what),
+  });
+  return [
+    { key: 'composerTextbox', group: 'composer', need: 'required', selector: TEXTBOX_SELECTOR, pattern: l.composerTextbox, single: true },
+    { key: 'submitButton', group: 'composer', need: 'required', selector: CONTROL_SELECTOR, pattern: l.submitButton },
+    { key: 'settingsTrigger', group: 'composer', need: 'required', selector: CONTROL_SELECTOR, pattern: l.settingsTrigger, single: true },
+    { key: 'agentToggle', group: 'composer', need: 'required', selector: CONTROL_SELECTOR, pattern: l.agentToggle, note: 'needed by the agent driver' },
+    { key: 'addIngredients', group: 'composer', need: 'required', selector: CONTROL_SELECTOR, pattern: l.addIngredients },
+    { key: 'addMedia', group: 'composer', need: 'optional', selector: CONTROL_SELECTOR, pattern: l.addMedia, note: 'needed by upload jobs' },
+    { key: 'clearPrompt', group: 'composer', need: 'optional', selector: CONTROL_SELECTOR, pattern: l.clearPrompt, shown: false, note: 'only shown while the prompt box has a draft' },
+    settings('mode.image', l.mode.image),
+    settings('mode.video', l.mode.video),
+    settings('videoMode.frames', l.videoMode.frames),
+    settings('videoMode.ingredients', l.videoMode.ingredients),
+    settings('aspect.9:16', l.aspect['9:16']),
+    settings('aspect.16:9', l.aspect['16:9']),
+    settings('singleOutput', l.singleOutput),
+    settings('resolution.360p', l.resolution['360p']),
+    settings('resolution.720p', l.resolution['720p']),
+    settings('lengthInput', l.lengthInput, 'input'),
+    { ...settings('modelFamily', l.modelFamily, CONTROL_SELECTOR), single: false },
+    {
+      key: 'agentPanelMarker',
+      group: 'agent',
+      need: 'required',
+      selector: CONTROL_SELECTOR,
+      pattern: l.agentPanelMarker,
+      shown: state.agentOpen,
+      ...(state.agentOpen ? {} : { note: hiddenNote('the Flow Agent panel is open') }),
+    },
+    { key: 'frameStart', group: 'frames', need: 'optional', selector: CONTROL_SELECTOR, pattern: l.frameStart, shown: false, note: 'only shown in video Frames mode' },
+    { key: 'frameEnd', group: 'frames', need: 'optional', selector: CONTROL_SELECTOR, pattern: l.frameEnd, shown: false, note: 'only shown in video Frames mode' },
+    {
+      key: 'moreOptions',
+      group: 'results',
+      need: state.results > 0 && !state.onDetail ? 'required' : 'optional',
+      selector: CONTROL_SELECTOR,
+      pattern: l.moreOptions,
+      shown: state.results > 0 && !state.onDetail,
+      note: state.results > 0 ? 'result card menu used for downloads' : 'shown on result cards; the project has no results yet',
+    },
+    menu('download', l.download, 'a result menu is open'),
+    menu('downloadImage', l.downloadImage, 'the download menu is open'),
+    menu('downloadVideo', l.downloadVideo, 'the download menu is open'),
+    menu('uploadItem', l.uploadItem, 'the add-media menu is open'),
+    menu('addToPrompt', l.addToPrompt, 'the asset picker is open'),
+  ];
+}
+
+function readModelLabel(page: FlowPage): string | null {
+  const triggers = findAll(page.doc, CONTROL_SELECTOR, page.labels.settingsTrigger);
+  return triggers.length === 1 ? textOf(triggers[0]) || null : null;
+}
+
+function summarise(report: Omit<SelfCheckReport, 'summary' | 'ok'>): { ok: boolean; summary: string } {
+  if (report.restriction) return { ok: false, summary: `Flow shows a warning (${report.restriction.kind}); the queue must stay paused until you check the tab` };
+  const broken = report.controls.filter((c) => c.need === 'required' && (c.status === 'missing' || c.status === 'ambiguous'));
+  if (!report.on_project) {
+    const where = report.expected_project_url ? ` ${report.expected_project_url}` : ' a Flow project';
+    return { ok: false, summary: `The Flow tab is not on a project page; open${where}` };
+  }
+  if (broken.length) {
+    return { ok: false, summary: `${broken.length} required control(s) not found: ${broken.map((c) => `${c.key} (${c.status})`).join(', ')}` };
+  }
+  const optional = report.controls.filter((c) => c.need === 'optional' && c.status === 'missing');
+  const extra = optional.length ? `; optional missing: ${optional.map((c) => c.key).join(', ')}` : '';
+  return { ok: true, summary: `All required controls found${extra}` };
+}
+
+/** Check the page once, as it is now. */
+export function inspectFlowPage(page: FlowPage, expectedProjectUrl: string | null, now: Date): SelfCheckReport {
+  const href = page.href;
+  const onProject = expectedProjectUrl ? page.onProject(expectedProjectUrl) : /^https:\/\/flow\.google\.com\/project\/[0-9a-f-]{36}/.test(href);
+  const onDetail = page.onDetailPage() !== null;
+  const results = new Set(
+    [...page.doc.querySelectorAll<HTMLAnchorElement>('a[href]')].flatMap((a) => {
+      const id = page.labels.editLink.exec(a.getAttribute('href') ?? '')?.[1];
+      return id ? [id] : [];
+    }),
+  ).size;
+  const settingsOpen = page.settingsOpen();
+  const agentOpen = page.agentPanelOpen();
+  const controls = specs(page, { settingsOpen, agentOpen, onDetail, results }).map((spec) => check(page.doc, spec));
+  // A picker heading is a heading, not a control: report it the same way as the menus.
+  const pickerShown = headingShown(page.doc, page.labels.assetPickerHeading);
+  controls.push({
+    key: 'assetPickerHeading',
+    group: 'menus',
+    need: 'optional',
+    status: pickerShown ? 'found' : 'not_shown',
+    count: pickerShown ? 1 : 0,
+    pattern: page.labels.assetPickerHeading.source,
+    note: pickerShown ? null : hiddenNote('the asset picker is open'),
+  });
+  const partial = {
+    checked_at: now.toISOString(),
+    url: href,
+    on_project: onProject,
+    expected_project_url: expectedProjectUrl,
+    on_detail_page: onDetail,
+    settings_open: settingsOpen,
+    agent_panel_open: agentOpen,
+    model_label: readModelLabel(page),
+    result_count: results,
+    restriction: page.restriction(),
+    controls,
+  };
+  return { ...partial, ...summarise(partial) };
+}
+
+/**
+ * Wait (by looking, never by acting) for a freshly loaded tab to render its
+ * prompt box, then check the page. A tab that never shows one is reported as is.
+ */
+export async function runSelfCheck(page: FlowPage, clock: Clock, expectedProjectUrl: string | null, waitMs = 10_000): Promise<SelfCheckReport> {
+  await page.waitFor(
+    () => page.restriction() !== null || [...page.doc.querySelectorAll(TEXTBOX_SELECTOR)].some((el) => isVisible(el) && page.labels.composerTextbox.test(nameOf(el))),
+    waitMs,
+    500,
+  );
+  return inspectFlowPage(page, expectedProjectUrl, new Date(clock.now()));
+}

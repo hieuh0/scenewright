@@ -5,7 +5,8 @@
 import type { ExtensionMessage } from '@scenewright/shared';
 import { labelsFor } from '../flow/labels.js';
 import { FlowPage, type Clock } from '../flow/flow-page.js';
-import type { BackgroundRequest, ContentRequest, FetchUploadResponse, LocateResponse, RunnableMessage } from '../runtime-messages.js';
+import { runSelfCheck } from '../flow/self-check.js';
+import type { BackgroundRequest, ContentRequest, FetchUploadResponse, LocateResponse, RunnableMessage, SelfCheckResponse } from '../runtime-messages.js';
 import { downloadBatchItems, reconcileAgentBatch, runAgentBatch } from './agent-driver.js';
 import { reconcileClickJob, runClickJob } from './click-driver.js';
 import type { Decision, DownloadResult, DriverHost, RealInputResult } from './driver-host.js';
@@ -94,6 +95,14 @@ chrome.runtime.onMessage.addListener((request: BackgroundRequest, _sender, sendR
     }
     sendResponse(response);
     return false;
+  }
+  if (request.kind === 'selfcheck') {
+    // Read-only DOM lookup; safe to run beside a job because it never acts on the page.
+    runSelfCheck(pageFor('en'), clock, request.expected_project_url).then(
+      (report) => sendResponse({ ok: true, report } satisfies SelfCheckResponse),
+      (error: unknown) => sendResponse({ ok: false, error: String(error) } satisfies SelfCheckResponse),
+    );
+    return true;
   }
   // Work arrives one unit at a time; queue it in case the next message beats the previous run's cleanup.
   sendResponse({ ok: true });

@@ -6,6 +6,7 @@ import { openDatabase } from './db/database.js';
 import { importFlowkit, type ImportReport } from './import/flowkit-import.js';
 import { authorizeChannel } from './publishing/youtube.js';
 import { runCli as runQueueCli } from './queue-cli.js';
+import { runSelfCheckCli } from './selfcheck-cli.js';
 
 const USAGE = `Usage: scenewright <command> [options]
 
@@ -17,6 +18,7 @@ Commands:
       --flowkit-output <dir>       Flow Kit output/ directory with downloaded clips (default: next to the database)
       --json                       Print the full report as JSON
   queue status|pause [reason]|resume  Control the Flow job queue of the running server
+  selfcheck [--project <id>] [--json]  Check that the extension finds every Flow control it needs (no clicks)
   youtube-auth <channel>           Authorise a YouTube channel (needs client_secrets.json in its channel directory)
   help                             Show this message
 `;
@@ -101,6 +103,14 @@ async function main(argv: string[]): Promise<number> {
         fetch,
         out: (line) => console.log(line),
         err: (line) => console.error(line),
+      });
+    case 'selfcheck':
+      return runSelfCheckCli(rest, {
+        baseUrl: `http://127.0.0.1:${process.env.SCENEWRIGHT_PORT || '8787'}`,
+        fetch,
+        out: (line) => console.log(line),
+        err: (line) => console.error(line),
+        sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
       });
     case undefined:
     case 'help':
