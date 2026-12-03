@@ -1,4 +1,4 @@
-import type { SelfCheckReport } from '../flow/self-check.js';
+import type { SelfCheckReport } from '@scenewright/shared';
 
 /**
  * Background side of the selector self-check. While the extension is linked

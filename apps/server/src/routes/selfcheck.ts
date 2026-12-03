@@ -1,10 +1,10 @@
 import { z } from 'zod';
-import { IdSchema } from '@scenewright/shared';
+import { IdSchema, SelfCheckResultBodySchema } from '@scenewright/shared';
 import { HttpError, notFound, parseInput } from '../http/errors.js';
 import { getFlowProjectId } from '../repositories/flow-asset-repository.js';
 import { getProject } from '../repositories/project-repository.js';
 import { getActiveProject } from '../services/active-project.js';
-import { SelfCheckError, SelfCheckResultBodySchema, SelfCheckStore } from '../selfcheck/self-check-store.js';
+import { SelfCheckError, SelfCheckStore } from '../selfcheck/self-check-store.js';
 import { isAllowedExtensionOrigin } from './queue.js';
 import type { RouteModule } from './route-module.js';
 

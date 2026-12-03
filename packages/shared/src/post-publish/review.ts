@@ -92,6 +92,7 @@ export const VideoReviewSchema = z.object({
 export type VideoReview = z.infer<typeof VideoReviewSchema>;
 
 export const ReviewModeSchema = z.enum(['light', 'deep']);
+export type ReviewMode = z.infer<typeof ReviewModeSchema>;
 
 export const ReviewRequestSchema = z.strictObject({
   mode: ReviewModeSchema.default('light'),
@@ -116,3 +117,27 @@ export const ReviewSubmitSchema = z.strictObject({
   scores: z.array(SceneScoreInputSchema).min(1).max(200),
 });
 export type ReviewSubmit = z.input<typeof ReviewSubmitSchema>;
+
+/** A person's verdict on a scene on the review board. */
+export const ReviewRatingSchema = z.enum(['good', 'redo', 'skip']);
+export type ReviewRating = z.infer<typeof ReviewRatingSchema>;
+
+export const FeedbackHistoryEntrySchema = z.strictObject({
+  rating: ReviewRatingSchema,
+  text: z.string().max(5000),
+  resolved_at: z.iso.datetime(),
+});
+export type FeedbackHistoryEntry = z.infer<typeof FeedbackHistoryEntrySchema>;
+
+/** One scene on the review board: a human rating and notes, resolved rounds, and the last AI review. */
+export const SceneFeedbackSchema = z.strictObject({
+  rating: ReviewRatingSchema.optional(),
+  text: z.string().max(5000).optional(),
+  history: z.array(FeedbackHistoryEntrySchema).max(100).optional(),
+  ai_review: SceneReviewSchema.optional(),
+});
+export type SceneFeedback = z.infer<typeof SceneFeedbackSchema>;
+
+/** The review board's feedback for one video, keyed by scene id. */
+export const ReviewFeedbackSchema = z.record(z.string().min(1).max(128), SceneFeedbackSchema);
+export type ReviewFeedback = z.infer<typeof ReviewFeedbackSchema>;

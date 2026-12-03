@@ -15,6 +15,7 @@ import {
   type QueueConfig,
   type QueueJob,
   type QueuePause,
+  type QueueStatus,
   type RestrictionKind,
   type ServerMessage,
 } from '@scenewright/shared';
@@ -94,15 +95,6 @@ export interface QueueCoordinatorOptions {
 type ActiveWork =
   | { kind: 'job'; id: string; reconcile: boolean }
   | { kind: 'batch'; id: string; reconcile: boolean; downloads: Set<string> };
-
-export interface QueueStatus {
-  pause: QueuePause;
-  config: QueueConfig;
-  extension_connected: boolean;
-  active: { kind: 'job' | 'batch'; id: string; reconcile: boolean } | null;
-  next_dispatch_at: string | null;
-  counts: Record<string, number>;
-}
 
 const SILENT: QueueLogger = { info: () => undefined, warn: () => undefined, error: () => undefined };
 const VIDEO_KINDS = new Set(['i2v', 'r2v', 't2v']);

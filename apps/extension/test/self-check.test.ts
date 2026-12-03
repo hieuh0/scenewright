@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 // @vitest-environment-options {"url":"https://flow.google.com/project/72da1ed2-b6c8-4b31-aae9-fecaf509cf67"}
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SelfCheckReport } from '@scenewright/shared';
 import { FlowPage, type Clock } from '../src/flow/flow-page.js';
 import { labelsFor } from '../src/flow/labels.js';
-import { inspectFlowPage, runSelfCheck, type SelfCheckReport } from '../src/flow/self-check.js';
+import { inspectFlowPage, runSelfCheck } from '../src/flow/self-check.js';
 import { FakeFlow, PROJECT_URL, TestHost, installLayout, newId, type Media } from './fake-flow.js';
 
 const PIP: Media = { id: newId(), prompt: 'A fox in a yellow raincoat', title: 'Fox wearing yellow raincoat', width: 768, height: 1376, ingredients: 0 };

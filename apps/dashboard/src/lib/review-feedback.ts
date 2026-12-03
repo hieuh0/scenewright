@@ -1,5 +1,4 @@
-import type { Scene } from '@scenewright/shared';
-import type { ReviewFeedback, ReviewRating, SceneFeedback } from '../api/resources';
+import type { ReviewFeedback, ReviewRating, Scene, SceneFeedback } from '@scenewright/shared';
 
 export const RATINGS: readonly ReviewRating[] = ['good', 'redo', 'skip'];
 

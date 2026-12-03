@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import type { QueueJob, QueueStatus } from './queue';
+import type { QueueJob, QueueStatus } from '@scenewright/shared';
 
 export interface QueueContextValue {
   /** null until the first successful load. */

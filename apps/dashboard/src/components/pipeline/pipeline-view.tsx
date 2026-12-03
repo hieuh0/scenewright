@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
-import type { MediaStatus } from '@scenewright/shared';
-import { getProject, getReviewFeedback, getVideo, listEntities, listScenes, type ReviewFeedback } from '../../api/resources';
+import type { MediaStatus, ReviewFeedback } from '@scenewright/shared';
+import { getProject, getReviewFeedback, getVideo, listEntities, listScenes } from '../../api/resources';
 import { useResource } from '../../api/use-resource';
 import { useTranslation } from '../../i18n/use-translation';
 import type { TranslationKey } from '../../i18n/translations';

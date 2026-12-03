@@ -13,7 +13,7 @@
  */
 import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
-import { ActiveProjectSchema, QueuePauseSchema, SceneSchema, type ActiveProject, type Orientation, type QueuePause, type Scene } from '@scenewright/shared';
+import { ActiveProjectSchema, QueueStatusSchema, SceneSchema, type ActiveProject, type Orientation, type QueuePause, type Scene } from '@scenewright/shared';
 
 const G = '\x1b[32m';
 const V = '\x1b[35m';
@@ -25,11 +25,8 @@ const NAME_WIDTH = 15;
 
 export type FetchLike = (url: string, init: { signal: AbortSignal }) => Promise<{ ok: boolean; json: () => Promise<unknown> }>;
 
-const QueueSnapshotSchema = z.object({
-  pause: QueuePauseSchema,
-  extension_connected: z.boolean(),
-  counts: z.record(z.string(), z.number()),
-});
+/** The part of `GET /queue` the line shows. */
+const QueueSnapshotSchema = QueueStatusSchema.pick({ pause: true, extension_connected: true, counts: true });
 type QueueSnapshot = z.infer<typeof QueueSnapshotSchema>;
 
 const VideoOrientationSchema = z.object({ orientation: z.enum(['VERTICAL', 'HORIZONTAL']).nullable() });

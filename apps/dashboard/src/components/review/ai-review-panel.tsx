@@ -1,5 +1,4 @@
-import type { SceneReview } from '@scenewright/shared';
-import type { ReviewMode } from '../../api/resources';
+import type { ReviewMode, SceneReview } from '@scenewright/shared';
 import { dimensionLabel } from '../../i18n/labels';
 import { useTranslation } from '../../i18n/use-translation';
 import { Button } from '../ui/button';

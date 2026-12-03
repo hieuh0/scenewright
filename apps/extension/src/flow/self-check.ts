@@ -1,4 +1,4 @@
-import type { RestrictionKind } from '@scenewright/shared';
+import type { ControlCheck, ControlGroup, ControlNeed, SelfCheckReport } from '@scenewright/shared';
 import { CONTROL_SELECTOR, TEXTBOX_SELECTOR, findAll, isVisible, nameOf, textOf } from './dom.js';
 import type { Clock, FlowPage } from './flow-page.js';
 
@@ -10,51 +10,13 @@ import type { Clock, FlowPage } from './flow-page.js';
  * are reported as `not_shown` rather than guessed.
  */
 
-/** `found`: exactly the expected matches; `ambiguous`: more than one where the driver needs one. */
-export type ControlStatus = 'found' | 'missing' | 'ambiguous' | 'not_shown';
-
-/** `required`: the drivers cannot work without it; `optional`: only some job kinds need it. */
-export type ControlNeed = 'required' | 'optional';
-
-export interface ControlCheck {
-  key: string;
-  group: 'composer' | 'settings' | 'agent' | 'frames' | 'results' | 'menus';
-  need: ControlNeed;
-  status: ControlStatus;
-  /** Visible matches. */
-  count: number;
-  /** The label pattern from labels.ts, so a broken entry is easy to locate. */
-  pattern: string;
-  note: string | null;
-}
-
-export interface SelfCheckReport {
-  checked_at: string;
-  url: string;
-  on_project: boolean;
-  /** The project tab the server expected, when it knows the project. */
-  expected_project_url: string | null;
-  on_detail_page: boolean;
-  settings_open: boolean;
-  agent_panel_open: boolean;
-  /** Model shown on the settings button, when readable. */
-  model_label: string | null;
-  /** Result links (`/edit/<uuid>`) visible on the page. */
-  result_count: number;
-  restriction: { kind: RestrictionKind; text: string } | null;
-  controls: ControlCheck[];
-  /** True when every required control was found and Flow shows no warning. */
-  ok: boolean;
-  summary: string;
-}
-
 const RADIO = '[role="radio"]';
 const MENU = '[role="menuitem"], [role="menuitemradio"], [role="option"], button, [role="button"], a[href]';
 const HEADING = 'h1, h2, h3, [role="heading"]';
 
 interface Spec {
   key: string;
-  group: ControlCheck['group'];
+  group: ControlGroup;
   need: ControlNeed;
   selector: string;
   pattern: RegExp;

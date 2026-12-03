@@ -1,6 +1,5 @@
-import type { ExtensionMessage, ServerMessage } from '@scenewright/shared';
+import type { ExtensionMessage, SelfCheckReport, ServerMessage } from '@scenewright/shared';
 import type { PageRect } from './flow/flow-page.js';
-import type { SelfCheckReport } from './flow/self-check.js';
 
 /** Content script -> background. */
 export type ContentRequest =

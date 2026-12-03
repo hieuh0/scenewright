@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SelfCheckReport } from '@scenewright/shared';
 import { runSelfCheckCli } from '../src/selfcheck-cli.js';
-import { SelfCheckStore, type SelfCheckRecord, type SelfCheckReport } from '../src/selfcheck/self-check-store.js';
+import { SelfCheckStore, type SelfCheckRecord } from '../src/selfcheck/self-check-store.js';
 import { json } from './helpers.js';
 import { FLOW_PROJECT_ID, FakeExtension, createQueueTestEnv, seedProject, type QueueTestEnv } from './queue-helpers.js';
 

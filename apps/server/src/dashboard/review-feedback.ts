@@ -1,27 +1,10 @@
-import { z } from 'zod';
-import { SceneReviewSchema } from '@scenewright/shared';
+import { ReviewFeedbackSchema, type ReviewFeedback } from '@scenewright/shared';
 import { HttpError, notFound, parseInput } from '../http/errors.js';
 import { idParam } from '../http/params.js';
 import { getState, setState } from '../repositories/app-state-repository.js';
 import { listScenes } from '../repositories/scene-repository.js';
 import { getVideo } from '../repositories/video-repository.js';
 import type { RouteModule } from '../routes/route-module.js';
-
-const RatingSchema = z.enum(['good', 'redo', 'skip']);
-
-/** One scene on the review board: a human rating and notes, resolved rounds, and the last AI review. */
-export const SceneFeedbackSchema = z.strictObject({
-  rating: RatingSchema.optional(),
-  text: z.string().max(5000).optional(),
-  history: z
-    .array(z.strictObject({ rating: RatingSchema, text: z.string().max(5000), resolved_at: z.iso.datetime() }))
-    .max(100)
-    .optional(),
-  ai_review: SceneReviewSchema.optional(),
-});
-
-export const ReviewFeedbackSchema = z.record(z.string().min(1).max(128), SceneFeedbackSchema);
-export type ReviewFeedback = z.infer<typeof ReviewFeedbackSchema>;
 
 const MAX_SCENES = 500;
 

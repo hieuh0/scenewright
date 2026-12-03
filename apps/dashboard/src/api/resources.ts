@@ -7,6 +7,8 @@ import type {
   Project,
   ProjectStatus,
   ProjectUpdate,
+  ReviewFeedback,
+  ReviewMode,
   RoleEntry,
   Scene,
   SceneReview,
@@ -60,28 +62,8 @@ export const setActiveProject = (projectId: string) =>
 
 // ─── AI review and the human review board ───────────────────────
 
-export type ReviewMode = 'light' | 'deep';
-
 export const reviewScene = (sceneId: string, mode: ReviewMode, orientation?: Orientation) =>
   request<SceneReview>('POST', `/scenes/${encodeURIComponent(sceneId)}/review`, orientation ? { mode, orientation } : { mode });
-
-export type ReviewRating = 'good' | 'redo' | 'skip';
-
-export interface FeedbackHistoryEntry {
-  rating: ReviewRating;
-  text: string;
-  resolved_at: string;
-}
-
-/** The board's per-scene record: a human rating and notes, resolved rounds, and the last AI review. */
-export interface SceneFeedback {
-  rating?: ReviewRating;
-  text?: string;
-  history?: FeedbackHistoryEntry[];
-  ai_review?: SceneReview;
-}
-
-export type ReviewFeedback = Record<string, SceneFeedback>;
 
 export const getReviewFeedback = (videoId: string) =>
   request<ReviewFeedback>('GET', `/videos/${encodeURIComponent(videoId)}/review-feedback`);

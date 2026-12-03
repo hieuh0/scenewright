@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { Route, Routes } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
-import type { ReviewFeedback } from '../src/api/resources';
+import type { ReviewFeedback } from '@scenewright/shared';
 import { computeLayout, CARD_W, GAP_X, PAD } from '../src/lib/review-layout';
 import { markDone, toggleRating } from '../src/lib/review-feedback';
 import ReviewPage from '../src/pages/review-page';

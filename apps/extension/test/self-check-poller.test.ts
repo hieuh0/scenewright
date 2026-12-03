@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { SelfCheckReport } from '@scenewright/shared';
 import { SelfCheckPoller, runSelfCheckInTab, type SelfCheckOutcome, type TabsApi } from '../src/background/self-check-poller.js';
-import type { SelfCheckReport } from '../src/flow/self-check.js';
 
 const BASE = 'http://127.0.0.1:8787';
 const PROJECT_URL = 'https://flow.google.com/project/72da1ed2-b6c8-4b31-aae9-fecaf509cf67';

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { QueueConfigSchema, QueueJobSchema, QueuePauseSchema, type QueueJob, type QueuePause } from '@scenewright/shared';
+import { QueueJobSchema, QueuePauseSchema, QueueStatusSchema, type QueueJob, type QueuePause, type QueueStatus } from '@scenewright/shared';
 import { request } from './client';
 
 /*
@@ -16,17 +16,6 @@ import { request } from './client';
  */
 
 export type { QueueJob, QueuePause } from '@scenewright/shared';
-
-export const QueueStatusSchema = z.object({
-  pause: QueuePauseSchema,
-  config: QueueConfigSchema,
-  extension_connected: z.boolean(),
-  active: z.object({ kind: z.enum(['job', 'batch']), id: z.string(), reconcile: z.boolean() }).nullable(),
-  next_dispatch_at: z.string().nullable(),
-  /** Job count per provider-job status; absent statuses mean zero. */
-  counts: z.record(z.string(), z.number()),
-});
-export type QueueStatus = z.infer<typeof QueueStatusSchema>;
 
 function parse<S extends z.ZodType>(schema: S, raw: unknown, what: string): z.output<S> {
   const result = schema.safeParse(raw);

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
-import type { Orientation, Scene } from '@scenewright/shared';
+import type { Orientation, ReviewFeedback, ReviewMode, ReviewRating, Scene } from '@scenewright/shared';
 import { errorMessage } from '../../api/client';
-import { putReviewFeedback, reviewScene, type ReviewFeedback, type ReviewMode, type ReviewRating } from '../../api/resources';
+import { putReviewFeedback, reviewScene } from '../../api/resources';
 import { chainLabel } from '../../i18n/labels';
 import { useTranslation } from '../../i18n/use-translation';
 import { sceneClipUrl, sceneMediaUrl } from '../../lib/media';

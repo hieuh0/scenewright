@@ -1,6 +1,5 @@
 import { useState } from 'react';
-import type { Scene } from '@scenewright/shared';
-import type { ReviewFeedback } from '../../api/resources';
+import type { ReviewFeedback, Scene } from '@scenewright/shared';
 import { useTranslation } from '../../i18n/use-translation';
 import { clipboardText, exportRows, feedbackStats } from '../../lib/review-feedback';
 import { Button } from '../ui/button';

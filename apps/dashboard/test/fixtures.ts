@@ -1,5 +1,4 @@
-import type { Project, QueueJob, Scene, SceneReview, Video } from '@scenewright/shared';
-import type { QueueStatus } from '../src/api/queue';
+import type { Project, QueueJob, QueueStatus, Scene, SceneReview, Video } from '@scenewright/shared';
 
 const NOW = '2026-12-04T00:00:00.000Z';
 

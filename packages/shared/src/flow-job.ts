@@ -111,6 +111,18 @@ export const QueuePauseSchema = z.object({
 });
 export type QueuePause = z.infer<typeof QueuePauseSchema>;
 
+/** `GET /queue`: the pause, config, extension link, active work and job counts. */
+export const QueueStatusSchema = z.object({
+  pause: QueuePauseSchema,
+  config: QueueConfigSchema,
+  extension_connected: z.boolean(),
+  active: z.object({ kind: z.enum(['job', 'batch']), id: z.string(), reconcile: z.boolean() }).nullable(),
+  next_dispatch_at: z.string().nullable(),
+  /** Job count per provider-job status; absent statuses mean zero. */
+  counts: z.record(z.string(), z.number()),
+});
+export type QueueStatus = z.infer<typeof QueueStatusSchema>;
+
 export const QueuePauseRequestSchema = z.strictObject({
   detail: z.string().max(2000).optional(),
 });
