@@ -79,8 +79,9 @@ curl -s -X POST http://127.0.0.1:8787/brand/video \
   }'
 ```
 
-Optional: `"logo_size": 220` (`--size`), `"output_path": "<absolute path>"` (default:
-`<video name>_branded.mp4` next to the input). `--no-intro` → `"intro": false`,
+Optional: `"logo_size": 220` (`--size`), `"output_path": "<absolute .mp4 path inside the
+output folder>"` (other paths are refused with HTTP 400; default: `<video name>_branded.mp4`
+next to the input). `--no-intro` → `"intro": false`,
 `--no-outro` → `"outro": false`.
 
 The call renders synchronously (minutes for long films; renders run one at a time). Do not add a

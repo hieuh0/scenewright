@@ -222,7 +222,9 @@ curl -s -X POST http://127.0.0.1:8787/thumbnails/compose \
   (max 100). Line 1 is drawn in bold gold with a red outline at the top, line 2
   in white below it. Regenerate that variant without text in the prompt first,
   so the text is not doubled.
-- Without `output_path` the file lands next to the image as `<name>_final.png`.
+- `output_path` must be an absolute `.png` path inside the output folder
+  (`$SCENEWRIGHT_OUTPUT_DIR`, default `~/.scenewright/output`); other paths get HTTP 400.
+  Without `output_path` the file lands next to the image as `<name>_final.png`.
   The answer returns `output`, `width`, `height`.
 
 ## Step 7: Show all 4 and evaluate

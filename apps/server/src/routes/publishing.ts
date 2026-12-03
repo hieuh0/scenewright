@@ -1,5 +1,5 @@
 import { mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { extname, isAbsolute, join, resolve, sep } from 'node:path';
 import { z } from 'zod';
 import {
   BrandVideoSchema,
@@ -9,6 +9,7 @@ import {
   ThumbnailJobRequestSchema,
   YoutubeUploadSchema,
 } from '@scenewright/shared';
+import { outputRoot } from '../config/paths.js';
 import { HttpError, notFound, parseInput } from '../http/errors.js';
 import { idParam } from '../http/params.js';
 import { withServiceErrors, type ErrorMapping } from '../http/service-errors.js';
@@ -36,6 +37,25 @@ const PUBLISHING_ERRORS: readonly ErrorMapping[] = [
   { type: UploadRejectedError, status: 409 },
 ];
 
+/**
+ * An explicit output file must be an absolute path inside the media output
+ * root with the expected extension, so a request can neither write anywhere
+ * on disk nor smuggle an ffmpeg option (a value starting with "-").
+ */
+export function checkedOutputPath(path: string | undefined, extensions: readonly string[], root: string = outputRoot()): string | undefined {
+  if (path === undefined) return undefined;
+  if (!isAbsolute(path)) throw new HttpError(400, `output_path must be an absolute path: ${path}`);
+  const full = resolve(path);
+  const base = resolve(root);
+  if (!full.startsWith(base.endsWith(sep) ? base : base + sep)) {
+    throw new HttpError(400, `output_path must be inside the output folder ${base}`);
+  }
+  if (!extensions.includes(extname(full).toLowerCase())) {
+    throw new HttpError(400, `output_path must end with ${extensions.join(' or ')}`);
+  }
+  return full;
+}
+
 /** Thumbnails, channel branding, SEO metadata and YouTube upload. */
 export const publishingRoutes: RouteModule = (app) => {
   const cli = new CliRunner();
@@ -53,18 +73,23 @@ export const publishingRoutes: RouteModule = (app) => {
 
   app.post('/thumbnails/compose', async (request) => {
     const input = parseInput(ThumbnailComposeSchema, request.body);
+    const outputPath = checkedOutputPath(input.output_path, ['.png']);
     const imagePath = requireFile(input.image_path, 'Image');
     let logoPath = input.logo_path ? requireFile(input.logo_path, 'Logo') : undefined;
     if (!logoPath && input.channel) {
       logoPath = channelIcon(input.channel) ?? undefined;
       if (!logoPath) throw new HttpError(400, `Channel '${input.channel}' has no ${input.channel}_icon.png`);
     }
-    return call(() => composeThumbnail({ ...input, image_path: imagePath, ...(logoPath ? { logo_path: logoPath } : {}) }));
+    return call(() =>
+      composeThumbnail({ ...input, image_path: imagePath, ...(logoPath ? { logo_path: logoPath } : {}), ...(outputPath ? { output_path: outputPath } : {}) }),
+    );
   });
 
   app.post('/brand/video', async (request) => {
     const input = parseInput(BrandVideoSchema, request.body);
-    return renderSlot.run(() => call(() => brandVideo({ ...input, video_path: requireFile(input.video_path, 'Video') })));
+    const outputPath = checkedOutputPath(input.output_path, ['.mp4']);
+    const videoPath = requireFile(input.video_path, 'Video');
+    return renderSlot.run(() => call(() => brandVideo({ ...input, video_path: videoPath, ...(outputPath ? { output_path: outputPath } : {}) })));
   });
 
   app.post('/videos/:id/seo', async (request) => {

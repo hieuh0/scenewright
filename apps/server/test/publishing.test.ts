@@ -10,6 +10,7 @@ import { autoSchedule, ChannelRulesSchema, validateSchedule, zonedTimeToUtc, typ
 import { buildSeoMetadata, chapterTimestamps, fitTitle, parseSeoDraft } from '../src/publishing/seo.js';
 import { fitTags, normaliseHashtags, youtubeTagChars } from '../src/publishing/tags.js';
 import { composeThumbnail } from '../src/publishing/thumbnail.js';
+import { checkedOutputPath } from '../src/routes/publishing.js';
 import { uploadVideo, type VideoResource, type YoutubeApi } from '../src/publishing/youtube.js';
 import { createTestApp, json } from './helpers.js';
 import { cleanupTempDirs, makeClip, makePng, pixelAt, tempDir } from './media-helpers.js';
@@ -181,6 +182,33 @@ describe('thumbnail', () => {
     expect(json<{ error: string }>(response, 409).error).toContain('unknown entity "Pip"');
     expect(json<QueueJob[]>(await app.inject({ method: 'GET', url: `/jobs?project_id=${project.id}` }), 200)).toEqual([]);
     await app.close();
+  });
+});
+
+describe('output paths of publishing renders', () => {
+  it('accepts only absolute files inside the output root with the expected extension', () => {
+    const root = '/Users/me/.scenewright/output';
+    expect(checkedOutputPath(undefined, ['.png'], root)).toBeUndefined();
+    expect(checkedOutputPath(`${root}/p_1/thumb.PNG`, ['.png'], root)).toBe(`${root}/p_1/thumb.PNG`);
+    for (const bad of ['thumb.png', '-y.png', '/etc/thumb.png', `${root}/../thumb.png`, `${root}-evil/thumb.png`, `${root}/p_1/thumb.sh`, root]) {
+      expect(() => checkedOutputPath(bad, ['.png'], root), bad).toThrow();
+    }
+  });
+
+  it('refuses an output path outside the output root before rendering anything', async () => {
+    const app = createTestApp();
+    try {
+      for (const [url, payload] of [
+        ['/thumbnails/compose', { image_path: '/tmp/none.png', output_path: '/tmp/evil.png' }],
+        ['/brand/video', { channel: 'demo', video_path: '/tmp/none.mp4', output_path: '-f.mp4' }],
+      ] as const) {
+        const res = await app.inject({ method: 'POST', url, payload });
+        expect(res.statusCode, url).toBe(400);
+        expect(res.json<{ error: string }>().error).toMatch(/output_path/);
+      }
+    } finally {
+      await app.close();
+    }
   });
 });
 
