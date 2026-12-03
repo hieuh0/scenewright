@@ -1,0 +1,1 @@
+{"status":"SUCCESS","response":"{\"dimensions\": {\"character_consistency\": 9, \"prompt_adherence\": 9, \"motion_quality\": 9, \"visual_fidelity\": 9, \"temporal_coherence\": 9, \"composition\": 9}, \"errors\": [], \"usable_segments\": []}","denied_actions":[{"action":"run_command","display_name":"Run shell command"}]}

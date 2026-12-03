@@ -341,3 +341,34 @@ describe('agent batches', () => {
     expect(second.of('batch.send_decision')[0]).toMatchObject({ allowed: false });
   });
 });
+
+describe('jobs queued by other modules', () => {
+  it('adopts a thumbnail job: project from extra, default model, no-reference prompt', async () => {
+    const job = json<{ id: string }>(
+      await env.app.inject({
+        method: 'POST',
+        url: `/projects/${project.id}/thumbnail-jobs`,
+        payload: { prompt: 'A bold harbor thumbnail', driver: 'click' },
+      }),
+      201,
+    );
+    const ext = await connect('ext-1');
+    await vi.waitFor(() => expect(ext.of('job.assign')).toHaveLength(1));
+    expect(ext.of('job.assign')[0]!.job).toMatchObject({ job_id: job.id, aspect: '16:9', model_label: 'Nano Banana Pro', ingredients: [] });
+    expect(await getJob(env.app, job.id)).toMatchObject({ project_id: project.id, status: 'CLAIMED' });
+  });
+
+  it('fails a thumbnail job whose characters have no reference image yet', async () => {
+    const job = json<{ id: string }>(
+      await env.app.inject({
+        method: 'POST',
+        url: `/projects/${project.id}/thumbnail-jobs`,
+        payload: { prompt: 'Pip on a poster', character_names: ['Pip'], driver: 'click' },
+      }),
+      201,
+    );
+    await connect('ext-1');
+    await vi.waitFor(async () => expect((await getJob(env.app, job.id)).status).toBe('FAILED'));
+    expect((await getJob(env.app, job.id)).error_message).toContain('no reference image');
+  });
+});

@@ -1,94 +1,126 @@
 #!/usr/bin/env node
-import { realpathSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
+import { join } from 'node:path';
+import { parseArgs } from 'node:util';
+import { scenewrightHome } from './config/paths.js';
+import { openDatabase } from './db/database.js';
+import { importFlowkit, type ImportReport } from './import/flowkit-import.js';
+import { authorizeChannel } from './publishing/youtube.js';
+import { runCli as runQueueCli } from './queue-cli.js';
 
-/**
- * `scenewright queue status|pause [reason]|resume`: control the job queue of a
- * running server from a terminal. Resuming is a user action on purpose: the
- * queue pauses itself on any Flow warning and never resumes on its own.
- */
+const USAGE = `Usage: scenewright <command> [options]
 
-export interface CliDeps {
-  baseUrl: string;
-  fetch: typeof fetch;
-  out: (line: string) => void;
-  err: (line: string) => void;
+Commands:
+  import-flowkit <flow_agent.db>   Import Flow Kit projects (the source is backed up first and opened read-only)
+      --target <path>              Scenewright database (default: $SCENEWRIGHT_DB or ~/.scenewright/scenewright.db)
+      --project <id>               Import only this project; repeat for several
+      --backup-dir <dir>           Where the source backup goes (default: ~/.scenewright/backups)
+      --flowkit-output <dir>       Flow Kit output/ directory with downloaded clips (default: next to the database)
+      --json                       Print the full report as JSON
+  queue status|pause [reason]|resume  Control the Flow job queue of the running server
+  youtube-auth <channel>           Authorise a YouTube channel (needs client_secrets.json in its channel directory)
+  help                             Show this message
+`;
+
+function defaultDbPath(): string {
+  return process.env.SCENEWRIGHT_DB ?? join(scenewrightHome(), 'scenewright.db');
 }
 
-const USAGE = [
-  'Usage: scenewright queue <command>',
-  '  queue status            Show pause state, active work and job counts',
-  '  queue pause [reason]    Stop starting new work (work already in Flow finishes)',
-  '  queue resume            Resume after a pause (for example after a Flow warning you have checked)',
-].join('\n');
-
-async function call(deps: CliDeps, method: string, path: string, body?: unknown): Promise<unknown> {
-  const response = await deps.fetch(`${deps.baseUrl}${path}`, {
-    method,
-    headers: body === undefined ? {} : { 'content-type': 'application/json' },
-    body: body === undefined ? null : JSON.stringify(body),
-  });
-  const text = await response.text();
-  const data: unknown = text ? JSON.parse(text) : null;
-  if (!response.ok) {
-    const message = typeof data === 'object' && data && 'error' in data ? String(data.error) : text;
-    throw new Error(`HTTP ${response.status}: ${message}`);
-  }
-  return data;
-}
-
-export async function runCli(argv: readonly string[], deps: CliDeps): Promise<number> {
-  const [group, command, ...rest] = argv;
-  if (group !== 'queue' || !command) {
-    deps.err(USAGE);
-    return 2;
-  }
-  try {
-    if (command === 'status') {
-      deps.out(JSON.stringify(await call(deps, 'GET', '/queue'), null, 2));
-      return 0;
+function printImport(report: ImportReport): void {
+  console.log(`Backup: ${report.backup_path}`);
+  for (const p of report.projects) {
+    if (p.status === 'skipped') {
+      console.log(`- ${p.name} (${p.id}): skipped, ${p.reason ?? ''}`);
+      continue;
     }
-    if (command === 'pause') {
-      const detail = rest.join(' ').trim();
-      await call(deps, 'POST', '/queue/pause', detail ? { detail } : {});
-      deps.out('Queue paused.');
-      return 0;
-    }
-    if (command === 'resume') {
-      await call(deps, 'POST', '/queue/resume', { confirm: true });
-      deps.out('Queue resumed.');
-      return 0;
-    }
-    deps.err(USAGE);
-    return 2;
-  } catch (error) {
-    deps.err(`scenewright: ${(error as Error).message}`);
-    return 1;
+    console.log(
+      `- ${p.name} (${p.id}): ${p.entities} entities (+${p.entities_linked_existing} already present), ${p.videos} videos, ${p.scenes} scenes; ` +
+        `${p.local_media} local files, ${p.needs_redownload} need re-download, ${p.missing_local_files} missing local files`,
+    );
+    for (const warning of p.warnings) console.log(`    warning: ${warning}`);
   }
 }
 
-function isMain(): boolean {
-  const entry = process.argv[1];
-  if (!entry) return false;
-  try {
-    return import.meta.url === pathToFileURL(realpathSync(entry)).href;
-  } catch {
-    return false;
-  }
-}
-
-if (isMain()) {
-  const port = process.env.SCENEWRIGHT_PORT || '8787';
-  runCli(process.argv.slice(2), {
-    baseUrl: `http://127.0.0.1:${port}`,
-    fetch,
-    out: (line) => console.log(line),
-    err: (line) => console.error(line),
-  }).then(
-    (code) => process.exit(code),
-    (error: unknown) => {
-      console.error(error);
-      process.exit(1);
+async function importCommand(args: string[]): Promise<number> {
+  const { values, positionals } = parseArgs({
+    args,
+    allowPositionals: true,
+    options: {
+      target: { type: 'string' },
+      project: { type: 'string', multiple: true },
+      'backup-dir': { type: 'string' },
+      'flowkit-output': { type: 'string' },
+      json: { type: 'boolean', default: false },
     },
-  );
+  });
+  const [source] = positionals;
+  if (!source || positionals.length > 1) {
+    console.error('import-flowkit needs exactly one database path\n');
+    console.error(USAGE);
+    return 2;
+  }
+  const target = openDatabase(values.target ?? defaultDbPath());
+  try {
+    const report = await importFlowkit({
+      source,
+      target,
+      ...(values.project ? { projectIds: values.project } : {}),
+      ...(values['backup-dir'] ? { backupDir: values['backup-dir'] } : {}),
+      ...(values['flowkit-output'] ? { flowkitOutputDir: values['flowkit-output'] } : {}),
+    });
+    if (values.json) console.log(JSON.stringify(report, null, 2));
+    else printImport(report);
+    return 0;
+  } finally {
+    target.close();
+  }
 }
+
+async function youtubeAuthCommand(args: string[]): Promise<number> {
+  const [channel] = args;
+  if (!channel) {
+    console.error('youtube-auth needs a channel name');
+    return 2;
+  }
+  const tokenPath = await authorizeChannel(channel, (url) => {
+    console.log(`Open this URL in a browser signed in to the channel's Google account:\n\n${url}\n`);
+  });
+  console.log(`Saved token: ${tokenPath}`);
+  return 0;
+}
+
+async function main(argv: string[]): Promise<number> {
+  const [command, ...rest] = argv;
+  switch (command) {
+    case 'import-flowkit':
+      return importCommand(rest);
+    case 'youtube-auth':
+      return youtubeAuthCommand(rest);
+    case 'queue':
+      return runQueueCli(argv, {
+        baseUrl: `http://127.0.0.1:${process.env.SCENEWRIGHT_PORT || '8787'}`,
+        fetch,
+        out: (line) => console.log(line),
+        err: (line) => console.error(line),
+      });
+    case undefined:
+    case 'help':
+    case '--help':
+    case '-h':
+      console.log(USAGE);
+      return command === undefined ? 2 : 0;
+    default:
+      console.error(`Unknown command: ${command}\n`);
+      console.error(USAGE);
+      return 2;
+  }
+}
+
+main(process.argv.slice(2)).then(
+  (code) => {
+    process.exitCode = code;
+  },
+  (error: unknown) => {
+    console.error(error instanceof Error ? error.message : error);
+    process.exitCode = 1;
+  },
+);

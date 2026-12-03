@@ -1,0 +1,23 @@
+I reviewed the 3 contact sheets (32 frames at 4fps). Here is my assessment:
+
+```json
+{
+  "dimensions": {
+    "character_consistency": 8.5,
+    "prompt_adherence": 8.0,
+    "motion_quality": 7.0,
+    "visual_fidelity": 8.5,
+    "temporal_coherence": 7.5,
+    "composition": 8.0
+  },
+  "errors": [
+    {"severity": "HIGH", "timeRange": "4.5s-6s", "description": "Camera drift: slow unwanted zoom toward the lantern"},
+    {"severity": "minor", "time_range": "2s-3s", "desc": "Prop count changes: two rope coils become three"}
+  ],
+  "usable_segments": [
+    {"time_range": "0s-4.5s", "score": 8.2},
+    {"timeRange": "6s-8s", "score": "7.4"},
+    {"time_range": "?", "score": "n/a"}
+  ]
+}
+```

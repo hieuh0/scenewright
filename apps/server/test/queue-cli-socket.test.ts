@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
 import type { ServerMessage } from '@scenewright/shared';
-import { runCli } from '../src/cli.js';
+import { runCli } from '../src/queue-cli.js';
 import { isAllowedExtensionOrigin } from '../src/routes/queue.js';
 import { createQueueTestEnv, type QueueTestEnv } from './queue-helpers.js';
 

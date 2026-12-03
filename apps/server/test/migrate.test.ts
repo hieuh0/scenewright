@@ -9,7 +9,9 @@ import { loadMigrations, migrate } from '../src/db/migrate.js';
 const EXPECTED_TABLES = [
   'app_state',
   'character',
+  'flowkit_import',
   'material',
+  'media_redownload',
   'project',
   'project_character',
   'provider_job',

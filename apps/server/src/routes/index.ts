@@ -4,7 +4,11 @@ import { flowPipelineRoutes } from './flow-pipelines.js';
 import { healthRoutes } from './health.js';
 import { materialRoutes } from './materials.js';
 import { modelRoutes } from './models.js';
+import { musicRoutes } from './music.js';
+import { postProductionRoutes } from './post-production.js';
 import { projectRoutes } from './projects.js';
+import { publishingRoutes } from './publishing.js';
+import { reviewRoutes } from './reviews.js';
 import { queueRoutes } from './queue.js';
 import type { RouteModule } from './route-module.js';
 import { sceneRoutes } from './scenes.js';
@@ -22,6 +26,10 @@ export const routeModules: readonly RouteModule[] = [
   activeProjectRoutes,
   materialRoutes,
   modelRoutes,
+  postProductionRoutes,
+  musicRoutes,
+  reviewRoutes,
+  publishingRoutes,
   queueRoutes,
   flowPipelineRoutes,
 ];

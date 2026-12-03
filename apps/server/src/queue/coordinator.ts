@@ -55,6 +55,7 @@ import {
   setJobProgress,
 } from '../repositories/queue-job-repository.js';
 import { clearQueuePause, getQueueConfig, getQueuePause, setQueuePause } from '../repositories/queue-state-repository.js';
+import { adoptExternalJob } from './external-jobs.js';
 import { parseJobExtra, type JobExtra } from './job-extra.js';
 import { applyJobFailure, applyJobSuccess, recordFlaggedAsset } from './job-outcome.js';
 import { projectOutputDir, storeDownloadedFile } from './output-store.js';
@@ -366,8 +367,11 @@ export class QueueCoordinator {
       this.startReconcileBatch(orphanBatch);
       return;
     }
-    const next = nextQueuedJob(this.db);
-    if (!next) return;
+    const queued = nextQueuedJob(this.db);
+    if (!queued) return;
+    const adopted = adoptExternalJob(this.db, queued);
+    if ('error' in adopted) return this.failUnstarted(queued, 'PREPARE_FAILED', adopted.error);
+    const next = adopted.job;
     if (next.driver === 'agent' && next.kind === 'image') this.startBatch(next);
     else this.startJob(next);
   }
