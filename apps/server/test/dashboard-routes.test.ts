@@ -81,6 +81,9 @@ describe('static dashboard', () => {
     expect(route.body).toContain('id="root"');
     expect((await app.inject({ method: 'GET', url: '/dashboard/missing.js' })).statusCode).toBe(404);
     expect((await app.inject({ method: 'GET', url: '/dashboard' })).statusCode).toBe(302);
+    const root = await app.inject({ method: 'GET', url: '/' });
+    expect(root.statusCode).toBe(302);
+    expect(root.headers.location).toBe('/dashboard/');
   });
 
   it('never leaves the dist directory', async () => {

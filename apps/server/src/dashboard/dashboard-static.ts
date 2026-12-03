@@ -49,6 +49,7 @@ function isFile(path: string): boolean {
  * index.html so client-side routes survive a reload.
  */
 export const dashboardStatic: RouteModule = (app) => {
+  app.get('/', (_request, reply) => reply.redirect('/dashboard/'));
   app.get('/dashboard', (_request, reply) => reply.redirect('/dashboard/'));
 
   app.get('/dashboard/*', async (request, reply) => {
