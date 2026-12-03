@@ -138,17 +138,27 @@ export function renderLine(claude: string, data: StatuslineData | null): string 
   return `${claude ? `${claude} | ` : ''}${scenewrightSegment(data)}`;
 }
 
-/** Read piped stdin, giving up after `timeoutMs` so a silent pipe cannot hang the line. */
-export function readStdin(stream: NodeJS.ReadStream = process.stdin, timeoutMs = 200): Promise<string> {
+/** Longest wait for Claude Code's stdin JSON; only a pipe that never closes reaches it. */
+export const STDIN_GUARD_MS = 2000;
+
+/**
+ * Read piped stdin to the end. The guard only covers a pipe that stays open
+ * without data; it is generous because a busy machine can delay a cold
+ * Node start by far more than a short window. A TTY has nothing to read.
+ */
+export function readStdin(stream: NodeJS.ReadableStream & { isTTY?: boolean } = process.stdin, guardMs = STDIN_GUARD_MS): Promise<string> {
   if (stream.isTTY) return Promise.resolve('');
   return new Promise((resolve) => {
     let text = '';
+    let done = false;
     const finish = () => {
+      if (done) return;
+      done = true;
       clearTimeout(timer);
       stream.pause();
       resolve(text);
     };
-    const timer = setTimeout(finish, timeoutMs);
+    const timer = setTimeout(finish, guardMs);
     stream.setEncoding('utf8');
     stream.on('data', (chunk: string) => {
       text += chunk;
@@ -160,7 +170,10 @@ export function readStdin(stream: NodeJS.ReadStream = process.stdin, timeoutMs =
 
 export async function main(): Promise<void> {
   try {
-    const [stdin, data] = await Promise.all([readStdin(), collect(serverBaseUrl(process.env))]);
+    // Stdin first: starting the HTTP client while the pipe is still being read
+    // could starve the read and drop the Claude segment.
+    const stdin = await readStdin();
+    const data = await collect(serverBaseUrl(process.env));
     process.stdout.write(`${renderLine(claudeSegment(stdin), data)}\n`);
   } catch {
     process.stdout.write(`${scenewrightSegment(null)}\n`);

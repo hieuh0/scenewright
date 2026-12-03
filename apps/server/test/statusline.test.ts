@@ -4,7 +4,8 @@ import { fileURLToPath } from 'node:url';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Project, Scene, Video } from '@scenewright/shared';
-import { claudeSegment, collect, renderLine, scenewrightSegment, serverBaseUrl, type FetchLike } from '../src/statusline/statusline.js';
+import { PassThrough } from 'node:stream';
+import { claudeSegment, collect, readStdin, renderLine, scenewrightSegment, serverBaseUrl, type FetchLike } from '../src/statusline/statusline.js';
 import { createTestApp, json } from './helpers.js';
 
 // eslint-disable-next-line no-control-regex
@@ -100,6 +101,26 @@ describe('statusline when the server is unavailable', () => {
     expect(result.stderr).toBe('');
     expect(plain(result.stdout).trim()).toBe('Opus ctx:14% rl:18%/5h 67%/7d | SW: down');
   }, 30_000); // a cold Node start under a busy parallel test run can take seconds
+});
+
+describe('statusline stdin', () => {
+  it('reads the whole pipe even when the JSON arrives late and in pieces', async () => {
+    const pipe = new PassThrough();
+    const read = readStdin(pipe, 5000);
+    // Later than the old 200 ms window, as on a busy machine.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    pipe.write(CLAUDE_JSON.slice(0, 20));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    pipe.end(CLAUDE_JSON.slice(20));
+    expect(await read).toBe(CLAUDE_JSON);
+  });
+
+  it('gives up on a pipe that never closes after the guard, and reads nothing from a TTY', async () => {
+    const silent = new PassThrough();
+    expect(await readStdin(silent, 50)).toBe('');
+    const tty = Object.assign(new PassThrough(), { isTTY: true });
+    expect(await readStdin(tty, 5000)).toBe('');
+  });
 });
 
 describe('statusline formatting', () => {
