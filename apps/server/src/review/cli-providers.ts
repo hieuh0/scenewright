@@ -175,7 +175,12 @@ const SHORT_TTL_MS = 30 * 1000;
 /** Live provider environment: PATH lookups and model catalogs, cached and rate-limited. */
 export class ProviderCatalog implements ProviderEnv {
   private readonly cache = new Map<CliProvider, { at: number; models: ModelInfo[] }>();
+  /** Loads in flight, per provider: plain ones (cached PATH lookup) and forced ones (fresh lookup). */
   private readonly loading = new Map<CliProvider, Promise<ModelInfo[]>>();
+  private readonly refreshing = new Map<CliProvider, Promise<ModelInfo[]>>();
+  /** Order of loads, so a slower, older load never overwrites a newer result. */
+  private loadSeq = 0;
+  private readonly writtenSeq = new Map<CliProvider, number>();
   private readonly binaries = new Map<string, { at: number; found: boolean }>();
 
   constructor(
@@ -217,17 +222,26 @@ export class ProviderCatalog implements ProviderEnv {
     return this.load(provider, true);
   }
 
-  /** One load per provider at a time: concurrent callers share it. */
+  /**
+   * Concurrent loads of one kind share one run. A plain read may join a
+   * forced one (its result is at least as fresh), but a forced refresh never
+   * joins a plain read: that read skips the fresh PATH lookup the user asked for.
+   */
   private load(provider: CliProvider, fresh: boolean): Promise<ModelInfo[]> {
-    const running = this.loading.get(provider);
+    const running = fresh ? this.refreshing.get(provider) : (this.refreshing.get(provider) ?? this.loading.get(provider));
     if (running) return running.then((models) => [...models]);
+    const inFlight = fresh ? this.refreshing : this.loading;
+    const seq = ++this.loadSeq;
     const task = this.read(provider, fresh)
       .then((models) => {
-        this.cache.set(provider, { at: this.now(), models });
+        if (seq > (this.writtenSeq.get(provider) ?? 0)) {
+          this.writtenSeq.set(provider, seq);
+          this.cache.set(provider, { at: this.now(), models });
+        }
         return models;
       })
-      .finally(() => this.loading.delete(provider));
-    this.loading.set(provider, task);
+      .finally(() => inFlight.delete(provider));
+    inFlight.set(provider, task);
     return task.then((models) => [...models]);
   }
 

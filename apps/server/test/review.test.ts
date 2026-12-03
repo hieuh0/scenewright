@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import type { RoleEntry } from '@scenewright/shared';
 import type { ProcessRunner } from '../src/media/process.js';
 import { CommandNotFoundError } from '../src/media/process.js';
@@ -194,7 +194,8 @@ describe('provider model catalog', () => {
     let now = 1_000_000;
     const catalog = new ProviderCatalog(runner, '/nonexistent', () => now);
 
-    const [a, b] = await Promise.all([catalog.listModels('agy'), catalog.refreshModels('agy')]);
+    // Concurrent plain reads share one load.
+    const [a, b] = await Promise.all([catalog.listModels('agy'), catalog.listModels('agy')]);
     expect(a).toEqual([{ id: 'm1', label: 'Model one' }]);
     expect(b).toEqual(a);
     expect(calls).toEqual(['which agy', 'agy models']);
@@ -210,6 +211,35 @@ describe('provider model catalog', () => {
     expect(calls).toHaveLength(2);
     await catalog.refreshModels('agy');
     expect(calls).toEqual(['which agy', 'agy models', 'which agy', 'agy models']);
+  });
+
+  it('runs a forced refresh on its own instead of joining a plain load in flight', async () => {
+    const calls: string[] = [];
+    const pending: (() => void)[] = [];
+    let installed = false;
+    // `which` answers only when released, so the plain load is still in flight when the refresh comes.
+    const runner: ProcessRunner = (command, args) => {
+      calls.push([command, ...args].join(' '));
+      if (command === 'which') {
+        const found = installed;
+        return new Promise((resolve) => pending.push(() => resolve({ code: found ? 0 : 1, stdout: found ? '/usr/bin/agy\n' : '', stderr: '' })));
+      }
+      return Promise.resolve({ code: 0, stdout: 'header\nm1\tModel one\n', stderr: '' });
+    };
+    const catalog = new ProviderCatalog(runner, '/nonexistent', () => 0);
+
+    const plain = catalog.listModels('agy');
+    installed = true; // the user installs agy, then clicks refresh while the page's first load still runs
+    const forced = [catalog.refreshModels('agy'), catalog.refreshModels('agy')];
+    await vi.waitFor(() => expect(pending).toHaveLength(2)); // two lookups: the plain one and one shared by both refreshes
+    for (const release of pending.splice(0)) release();
+
+    expect(await plain).toEqual([]);
+    expect(await forced[0]).toEqual([{ id: 'm1', label: 'Model one' }]);
+    expect(await forced[1]).toEqual([{ id: 'm1', label: 'Model one' }]);
+    expect(calls).toEqual(['which agy', 'which agy', 'agy models']);
+    // The refreshed list is what stays cached, not the older plain result that finished alongside it.
+    expect(await catalog.listModels('agy')).toEqual([{ id: 'm1', label: 'Model one' }]);
   });
 
   it('caches a missing binary briefly instead of looking it up on every request', async () => {
