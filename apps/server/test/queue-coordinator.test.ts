@@ -403,3 +403,189 @@ describe('jobs written without the job repository', () => {
     expect(await getJob(env.app, uuid(77))).toMatchObject({ project_id: project.id, status: 'CLAIMED' });
   });
 });
+
+describe('releasing work the extension stopped', () => {
+  const status = async () =>
+    json<{ active: { kind: string; id: string } | null; pause: { paused: boolean } }>(await env.app.inject({ method: 'GET', url: '/queue' }), 200);
+
+  it('a user pause during prepare releases the job, and resume dispatches again', async () => {
+    const [first] = await queueReferences('click', [entity('Pip').id, entity('Captain Mira').id]);
+    const ext = await connect('ext-1');
+    await vi.waitFor(() => expect(ext.of('job.assign')).toHaveLength(1));
+    json(await env.app.inject({ method: 'POST', url: '/queue/pause', payload: {} }), 200);
+    await env.app.queue.receive(ext, submitIntent(first!.id));
+    expect(ext.of('job.submit_decision')[0]).toMatchObject({ allowed: false, reason: 'queue is paused' });
+    expect(await getJob(env.app, first!.id)).toMatchObject({ status: 'QUEUED', claimed_by: null, submit_intent_at: null });
+    expect((await status()).active).toBeNull();
+
+    // The background's stale heartbeat must not bring the job back.
+    await env.app.queue.receive(ext, { type: 'heartbeat', job_id: first!.id, batch_id: null });
+    expect((await getJob(env.app, first!.id)).lease_expires_at).toBeNull();
+
+    json(await env.app.inject({ method: 'POST', url: '/queue/resume', payload: { confirm: true } }), 200);
+    await vi.waitFor(() => expect(ext.of('job.assign')).toHaveLength(2));
+    expect((await status()).active).toMatchObject({ kind: 'job' });
+  });
+
+  it('a user pause during prepare releases the batch, and resume dispatches it again', async () => {
+    await withReferences();
+    const { video } = await seedVideo(env.app, project.id, [
+      { prompt: 'Pip waits', character_names: ['Pip'] },
+      { prompt: 'Mira steers', character_names: ['Captain Mira'] },
+    ]);
+    json(await env.app.inject({ method: 'POST', url: `/videos/${video.id}/scene-images`, payload: { orientation: 'VERTICAL' } }), 202);
+    const ext = await connect('ext-1');
+    await vi.waitFor(() => expect(ext.of('batch.assign')).toHaveLength(1));
+    const batch = ext.of('batch.assign')[0]!.batch;
+    json(await env.app.inject({ method: 'POST', url: '/queue/pause', payload: {} }), 200);
+    await env.app.queue.receive(ext, { type: 'batch.send_intent', batch_id: batch.batch_id, visible_cost: null, known_media_ids: [] });
+    expect(ext.of('batch.send_decision')[0]).toMatchObject({ allowed: false, reason: 'queue is paused' });
+    expect(json<{ status: string }>(await env.app.inject({ method: 'GET', url: `/batches/${batch.batch_id}` }), 200).status).toBe('FAILED');
+    for (const item of batch.items) expect((await getJob(env.app, item.job_id)).status).toBe('QUEUED');
+    expect((await status()).active).toBeNull();
+
+    json(await env.app.inject({ method: 'POST', url: '/queue/resume', payload: { confirm: true } }), 200);
+    await vi.waitFor(() => expect(ext.of('batch.assign')).toHaveLength(2));
+    expect(ext.of('batch.assign')[1]!.batch.items.map((i) => i.job_id)).toEqual(batch.items.map((i) => i.job_id));
+  });
+
+  it('a heartbeat extends only the lease of the unit it names', async () => {
+    const [first, second] = await queueReferences('click', [entity('Pip').id, entity('Captain Mira').id]);
+    const ext = await connect('ext-1');
+    await vi.waitFor(() => expect(ext.of('job.assign')).toHaveLength(1));
+    await env.app.queue.receive(ext, submitIntent(first!.id, 80)); // above the ceiling: the job fails and the next one starts
+    await vi.waitFor(() => expect(ext.of('job.assign')).toHaveLength(2));
+    const lease = (await getJob(env.app, second!.id)).lease_expires_at;
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    await env.app.queue.receive(ext, { type: 'heartbeat', job_id: first!.id, batch_id: null });
+    expect((await getJob(env.app, second!.id)).lease_expires_at).toBe(lease);
+    await env.app.queue.receive(ext, { type: 'heartbeat', job_id: second!.id, batch_id: null });
+    expect((await getJob(env.app, second!.id)).lease_expires_at).not.toBe(lease);
+  });
+
+  it('deleting the project of the running job stops it and moves on to other work', async () => {
+    const [doomed] = await queueReferences('click', [entity('Pip').id]);
+    const ext = await connect('ext-1');
+    await vi.waitFor(() => expect(ext.of('job.assign')).toHaveLength(1));
+    await env.app.queue.receive(ext, submitIntent(doomed!.id));
+
+    const other = await seedProject(env.app);
+    const queued = json<{ queued: QueueJob[] }>(
+      await env.app.inject({ method: 'POST', url: `/projects/${other.project.id}/reference-images`, payload: { driver: 'click', entity_ids: [other.entities[0]!.id] } }),
+      202,
+    );
+    json(await env.app.inject({ method: 'DELETE', url: `/projects/${project.id}` }), 200);
+    await vi.waitFor(() => expect(ext.of('abort')).toEqual([expect.objectContaining({ job_id: doomed!.id })]));
+    await vi.waitFor(() => expect(ext.of('job.assign')).toHaveLength(2));
+    expect(ext.of('job.assign')[1]!.job.job_id).toBe(queued.queued[0]!.id);
+    // A late message about the deleted job changes nothing.
+    await env.app.queue.receive(ext, { type: 'job.failed', job_id: doomed!.id, code: 'TIMEOUT', message: 'late', failure_text: null });
+    expect((await status()).active).toMatchObject({ id: queued.queued[0]!.id });
+  });
+
+  it('the lease watchdog also drops a unit whose row is gone', async () => {
+    // The watchdog interval starts with the app, so rebuild the app under fake intervals.
+    await env.cleanup();
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      env = await createQueueTestEnv();
+      ({ project, entities } = await seedProject(env.app));
+      const [doomed] = await queueReferences('click', [entity('Pip').id]);
+      const ext = await connect('ext-1');
+      await vi.waitFor(() => expect(ext.of('job.assign')).toHaveLength(1));
+      env.app.db.prepare('DELETE FROM provider_job WHERE id = ?').run(doomed!.id);
+      vi.advanceTimersByTime(30_000);
+      await vi.waitFor(async () => expect((await status()).active).toBeNull());
+      expect(ext.of('abort')).toEqual([expect.objectContaining({ job_id: doomed!.id })]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a warning seen outside the running driver aborts the running unit', async () => {
+    const [job] = await queueReferences('click', [entity('Pip').id]);
+    const ext = await connect('ext-1');
+    await vi.waitFor(() => expect(ext.of('job.assign')).toHaveLength(1));
+    // The self-check reports a warning with no job attached.
+    await env.app.queue.receive(ext, { type: 'warning', kind: 'unusual_activity', text: 'unusual activity', job_id: null, batch_id: null });
+    expect(ext.of('abort')).toEqual([expect.objectContaining({ job_id: job!.id, reason: 'Flow warning (unusual_activity)' })]);
+    expect((await status()).pause.paused).toBe(true);
+  });
+});
+
+describe('agent batch timeouts and ceilings', () => {
+  async function startBatch(prompts: string[]) {
+    await withReferences();
+    const { video } = await seedVideo(env.app, project.id, prompts.map((prompt) => ({ prompt, character_names: ['Pip'] })));
+    json(await env.app.inject({ method: 'POST', url: `/videos/${video.id}/scene-images`, payload: { orientation: 'VERTICAL' } }), 202);
+    const ext = await connect('ext-1');
+    await vi.waitFor(() => expect(ext.of('batch.assign')).toHaveLength(1));
+    return { ext, batch: ext.of('batch.assign')[0]!.batch };
+  }
+
+  async function finishDownloads(ext: FakeExtension, batchId: string, from: number): Promise<void> {
+    const download = ext.of('batch.download').at(-1)!;
+    for (const [n, item] of download.items.entries()) {
+      const file = writePng(join(env.downloads, `late${from + n}.png`), 768, 1376);
+      await env.app.queue.receive(ext, { type: 'job.downloaded', job_id: item.job_id, media: observed(0, { media_id: item.media_id }), file_path: file });
+    }
+    await env.app.queue.receive(ext, { type: 'batch.done', batch_id: batchId });
+  }
+
+  it('after a timeout, waits for a reconcile pass before re-queuing missing prompts as click', async () => {
+    const { ext, batch } = await startBatch(['Pip waits', 'Pip sails']);
+    const [p1, p2] = batch.items;
+    await env.app.queue.receive(ext, { type: 'batch.send_intent', batch_id: batch.batch_id, visible_cost: null, known_media_ids: [] });
+    await env.app.queue.receive(ext, { type: 'batch.sent', batch_id: batch.batch_id, accepted: true });
+    await env.app.queue.receive(ext, {
+      type: 'batch.observed',
+      batch_id: batch.batch_id,
+      agent_reply: 'Working on it...',
+      timed_out: true,
+      items: [observed(31, { prompt: p1!.prompt, ingredient_count: 1 })],
+    });
+    // P2 may still be generating: no click copy yet, the job stays live.
+    expect((await listJobs(env.app)).filter((j) => j.retry_of === p2!.job_id)).toHaveLength(0);
+    expect((await getJob(env.app, p2!.job_id)).status).toBe('RUNNING');
+    await finishDownloads(ext, batch.batch_id, 0);
+    expect(json<{ status: string }>(await env.app.inject({ method: 'GET', url: `/batches/${batch.batch_id}` }), 200).status).toBe('SENT');
+
+    // The batch is reconciled next; Flow Agent finished P2 late, so it is downloaded, not paid for twice.
+    await vi.waitFor(() => expect(ext.of('batch.reconcile')).toHaveLength(1));
+    expect(ext.of('batch.reconcile')[0]!.batch.batch_id).toBe(batch.batch_id);
+    await env.app.queue.receive(ext, {
+      type: 'batch.observed',
+      batch_id: batch.batch_id,
+      agent_reply: '',
+      timed_out: false,
+      items: [observed(31, { prompt: p1!.prompt, ingredient_count: 1 }), observed(32, { prompt: p2!.prompt, ingredient_count: 1 })],
+    });
+    expect(ext.of('batch.download').at(-1)!.items).toEqual([expect.objectContaining({ job_id: p2!.job_id, media_id: uuid(32) })]);
+    await finishDownloads(ext, batch.batch_id, 10);
+    expect(await getJob(env.app, p2!.job_id)).toMatchObject({ status: 'SUCCEEDED', media_id: uuid(32) });
+    expect(json<{ status: string }>(await env.app.inject({ method: 'GET', url: `/batches/${batch.batch_id}` }), 200).status).toBe('DONE');
+    expect((await listJobs(env.app)).filter((j) => j.driver === 'click' && j.retry_of)).toHaveLength(0);
+  });
+
+  it('re-queues as click what is still missing after the reconcile pass', async () => {
+    const { ext, batch } = await startBatch(['Pip waits']);
+    const [p1] = batch.items;
+    await env.app.queue.receive(ext, { type: 'batch.send_intent', batch_id: batch.batch_id, visible_cost: null, known_media_ids: [] });
+    await env.app.queue.receive(ext, { type: 'batch.sent', batch_id: batch.batch_id, accepted: true });
+    await env.app.queue.receive(ext, { type: 'batch.observed', batch_id: batch.batch_id, agent_reply: '', timed_out: true, items: [] });
+    await vi.waitFor(() => expect(ext.of('batch.reconcile')).toHaveLength(1));
+    await env.app.queue.receive(ext, { type: 'batch.observed', batch_id: batch.batch_id, agent_reply: '', timed_out: true, items: [] });
+    expect(await getJob(env.app, p1!.job_id)).toMatchObject({ status: 'FAILED', error_code: 'VERIFICATION_FAILED' });
+    expect((await listJobs(env.app)).find((j) => j.retry_of === p1!.job_id)).toMatchObject({ driver: 'click', status: 'QUEUED' });
+    expect(json<{ status: string }>(await env.app.inject({ method: 'GET', url: `/batches/${batch.batch_id}` }), 200).status).toBe('DONE');
+  });
+
+  it('refuses a batch whose total cost is above max_credits_per_batch', async () => {
+    json(await env.app.inject({ method: 'PATCH', url: '/queue/config', payload: { credit_cost_estimates: { 'Nano Banana Pro': 3 }, max_credits_per_batch: 5 } }), 200);
+    const { ext, batch } = await startBatch(['Pip waits', 'Pip sails']);
+    await env.app.queue.receive(ext, { type: 'batch.send_intent', batch_id: batch.batch_id, visible_cost: null, known_media_ids: [] });
+    expect(ext.of('batch.send_decision')[0]).toMatchObject({ allowed: false });
+    expect(ext.of('batch.send_decision')[0]!.reason).toContain('batch ceiling of 5');
+    for (const item of batch.items) expect(await getJob(env.app, item.job_id)).toMatchObject({ status: 'FAILED', error_code: 'CREDIT_CEILING', submit_intent_at: null });
+  });
+});

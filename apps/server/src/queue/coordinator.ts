@@ -94,7 +94,14 @@ export interface QueueCoordinatorOptions {
 
 type ActiveWork =
   | { kind: 'job'; id: string; reconcile: boolean }
-  | { kind: 'batch'; id: string; reconcile: boolean; downloads: Set<string> };
+  | {
+      kind: 'batch';
+      id: string;
+      reconcile: boolean;
+      downloads: Set<string>;
+      /** Jobs with no result when the batch timed out: Flow Agent may still make them, so they wait for a reconcile pass. */
+      deferred: Set<string>;
+    };
 
 const SILENT: QueueLogger = { info: () => undefined, warn: () => undefined, error: () => undefined };
 const VIDEO_KINDS = new Set(['i2v', 'r2v', 't2v']);
@@ -319,6 +326,7 @@ export class QueueCoordinator {
   private checkLease(): void {
     const active = this.active;
     if (!active) return;
+    if (this.dropIfDeleted()) return;
     const lease =
       active.kind === 'job'
         ? getQueueJob(this.db, active.id)?.lease_expires_at
@@ -327,6 +335,42 @@ export class QueueCoordinator {
       this.releaseActive('lease expired without a heartbeat');
       this.schedule(0);
     }
+  }
+
+  /**
+   * The active unit's row is gone (its project was deleted, which cascades).
+   * Nothing is left to finish or reconcile: stop the extension and move on.
+   * Returns true when it dropped the unit.
+   */
+  private dropIfDeleted(): boolean {
+    const active = this.active;
+    if (!active) return false;
+    const exists = active.kind === 'job' ? getQueueJob(this.db, active.id) : getAgentBatch(this.db, active.id);
+    if (exists) return false;
+    this.abortActive('its project was deleted');
+    this.log.warn({ kind: active.kind, id: active.id }, 'active work was deleted with its project; moving on');
+    this.finishUnit();
+    return true;
+  }
+
+  /** Abort the active unit in the extension (it must stop touching Flow). */
+  private abortActive(reason: string): void {
+    const active = this.active;
+    if (!active) return;
+    this.send({
+      type: 'abort',
+      job_id: active.kind === 'job' ? active.id : null,
+      batch_id: active.kind === 'batch' ? active.id : null,
+      reason,
+    });
+  }
+
+  /** A heartbeat extends the lease only of the unit it names; a stale one is ignored. */
+  private extendLeaseFor(ids: { job_id: string | null; batch_id: string | null }): void {
+    const active = this.active;
+    if (!active) return;
+    const named = active.kind === 'job' ? ids.job_id : ids.batch_id;
+    if (named === active.id) this.extendLease();
   }
 
   private extendLease(): void {
@@ -342,6 +386,7 @@ export class QueueCoordinator {
   }
 
   private dispatch(): void {
+    this.dropIfDeleted();
     if (!this.conn || !this.ready || this.active || this.closed) return;
     if (getQueuePause(this.db).paused) return;
     const wait = this.nextAllowedAt - this.now();
@@ -490,7 +535,7 @@ export class QueueCoordinator {
       ttlSeconds: config.lease_ttl_s,
     });
     for (const { job } of members) claimQueueJob(this.db, job.id, conn.id, config.lease_ttl_s, batch.id);
-    this.active = { kind: 'batch', id: batch.id, reconcile: false, downloads: new Set() };
+    this.active = { kind: 'batch', id: batch.id, reconcile: false, downloads: new Set(), deferred: new Set() };
     this.send({ type: 'batch.assign', batch: this.batchSpec(batch, flowUrl) });
   }
 
@@ -509,25 +554,34 @@ export class QueueCoordinator {
     for (const job of listQueueJobs(this.db, { batch_id: batch.id })) {
       if (job.status === 'CLAIMED' || job.status === 'RUNNING') adoptQueueJob(this.db, job.id, conn.id, this.config().lease_ttl_s);
     }
-    this.active = { kind: 'batch', id: batch.id, reconcile: true, downloads: new Set() };
+    this.active = { kind: 'batch', id: batch.id, reconcile: true, downloads: new Set(), deferred: new Set() };
     this.send({ type: 'batch.reconcile', batch: this.batchSpec(batch, flowUrl), known_media_ids: batch.known_media_ids ?? [] });
   }
 
   private activeJob(jobId: string): QueueJob | null {
     if (this.active?.kind !== 'job' || this.active.id !== jobId) return null;
-    return getQueueJob(this.db, jobId) ?? null;
+    const job = getQueueJob(this.db, jobId);
+    if (!job) this.dropIfDeleted();
+    return job ?? null;
   }
 
   private activeBatch(batchId: string): AgentBatch | null {
     if (this.active?.kind !== 'batch' || this.active.id !== batchId) return null;
-    return getAgentBatch(this.db, batchId) ?? null;
+    const batch = getAgentBatch(this.db, batchId);
+    if (!batch) this.dropIfDeleted();
+    return batch ?? null;
   }
 
-  /** Effective credit cost of one generation, or a refusal. */
+  /**
+   * Effective credit cost of one generation, or a refusal. For a batch of
+   * `count` generations the total must also stay within `totalCeiling`.
+   */
   private creditCheck(
     visibleCost: number | null,
     modelLabel: string | null,
     ceiling: number,
+    count = 1,
+    totalCeiling = Number.POSITIVE_INFINITY,
   ): { ok: true } | { ok: false; code: JobErrorCode; reason: string } {
     const estimate = modelLabel ? this.config().credit_cost_estimates[modelLabel] : undefined;
     const cost = visibleCost ?? estimate ?? null;
@@ -541,6 +595,13 @@ export class QueueCoordinator {
     if (cost > ceiling) {
       return { ok: false, code: 'CREDIT_CEILING', reason: `Generation costs ${cost} credits, above the ceiling of ${ceiling}` };
     }
+    if (cost * count > totalCeiling) {
+      return {
+        ok: false,
+        code: 'CREDIT_CEILING',
+        reason: `The batch of ${count} costs ${cost * count} credits, above the batch ceiling of ${totalCeiling} (max_credits_per_batch)`,
+      };
+    }
     return { ok: true };
   }
 
@@ -553,7 +614,7 @@ export class QueueCoordinator {
         this.schedule(0);
         return;
       case 'heartbeat':
-        this.extendLease();
+        this.extendLeaseFor(message);
         return;
       case 'warning':
         this.pauseForWarning(message.kind, message.text, message.job_id, message.batch_id);
@@ -618,6 +679,8 @@ export class QueueCoordinator {
 
   private pauseForWarning(kind: RestrictionKind, text: string, jobId: string | null, batchId: string | null): void {
     const pause = setQueuePause(this.db, { reason: kind, detail: text.slice(0, 2000), job_id: jobId, batch_id: batchId });
+    // The warning may come from elsewhere (the self-check): stop the running driver too.
+    this.abortActive(`Flow warning (${kind})`);
     this.releaseActive(`Flow warning (${kind})`);
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
@@ -625,11 +688,27 @@ export class QueueCoordinator {
     this.log.warn({ kind, text: text.slice(0, 300) }, 'Flow warning: whole queue paused until the user resumes it');
   }
 
+  /**
+   * Refuse the active unit's submit and give the unit back: unstarted work
+   * returns to the queue, work with a recorded intent waits for
+   * reconciliation. The extension stops on a refusal, so keeping the unit
+   * active would stall the queue.
+   */
+  private refuseActive(reason: string): void {
+    this.releaseActive(`submit refused: ${reason}`);
+    this.finishUnit();
+  }
+
   private onSubmitIntent(message: Extract<ExtensionMessage, { type: 'job.submit_intent' }>): void {
     const job = this.activeJob(message.job_id);
     const deny = (reason: string) => this.send({ type: 'job.submit_decision', job_id: message.job_id, allowed: false, reason });
     if (!job || !this.conn || this.active?.kind !== 'job' || this.active.reconcile) return deny('not the active job');
-    if (getQueuePause(this.db).paused) return deny('queue is paused');
+    const refuse = (reason: string) => {
+      deny(reason);
+      this.refuseActive(reason);
+    };
+    if (getQueuePause(this.db).paused) return refuse('queue is paused');
+    // A duplicate request for work already submitted: refuse it, the first submit stands.
     if (job.submit_intent_at) return deny('submit intent already recorded; reconcile instead of submitting again');
     if (job.kind !== 'upload') {
       const extra = parseJobExtra(job.extra);
@@ -646,7 +725,7 @@ export class QueueCoordinator {
       }
     }
     if (!recordSubmitIntent(this.db, job.id, this.conn.id, message.known_media_ids)) {
-      return deny('submit intent could not be recorded');
+      return refuse('submit intent could not be recorded');
     }
     this.send({ type: 'job.submit_decision', job_id: job.id, allowed: true, reason: null });
   }
@@ -655,19 +734,25 @@ export class QueueCoordinator {
     const batch = this.activeBatch(message.batch_id);
     const deny = (reason: string) => this.send({ type: 'batch.send_decision', batch_id: message.batch_id, allowed: false, reason });
     if (!batch || !this.conn || this.active?.kind !== 'batch' || this.active.reconcile) return deny('not the active batch');
-    if (getQueuePause(this.db).paused) return deny('queue is paused');
+    const refuse = (reason: string) => {
+      deny(reason);
+      this.refuseActive(reason);
+    };
+    if (getQueuePause(this.db).paused) return refuse('queue is paused');
+    // A duplicate request for a batch already sent: refuse it, the first send stands.
     if (batch.send_intent_at) return deny('send intent already recorded; reconcile instead of sending again');
     const jobs = listQueueJobs(this.db, { batch_id: batch.id });
     const label = parseJobExtra(jobs[0]?.extra)?.model_label ?? null;
-    const ceiling = Math.min(...jobs.map((job) => job.max_credits ?? this.config().max_credits_per_job));
-    const check = this.creditCheck(message.visible_cost, label, ceiling);
+    const config = this.config();
+    const ceiling = Math.min(...jobs.map((job) => job.max_credits ?? config.max_credits_per_job));
+    const check = this.creditCheck(message.visible_cost, label, ceiling, jobs.length, config.max_credits_per_batch);
     if (!check.ok) {
       deny(check.reason);
       this.closeBatch(batch, 'FAILED', check.code, check.reason);
       return;
     }
     if (!recordBatchSendIntent(this.db, batch.id, this.conn.id, message.known_media_ids)) {
-      return deny('send intent could not be recorded');
+      return refuse('send intent could not be recorded');
     }
     this.send({ type: 'batch.send_decision', batch_id: batch.id, allowed: true, reason: null });
   }
@@ -834,9 +919,19 @@ export class QueueCoordinator {
       recordFlaggedAsset(this.db, projectId, { ...media, local_path: null }, 'mismatch', job_id);
       if (job) this.requeueAsClick(job, problems.join('; '));
     }
+    // After a timeout Flow Agent may still be generating: a click copy now could
+    // pay twice. The first pass leaves those jobs running for a reconcile pass;
+    // only what is still missing after that pass goes to the click driver.
+    const deferMissing = message.timed_out && !active.reconcile;
     for (const { job_id } of report.missing) {
       const job = jobs.get(job_id);
-      if (job) this.requeueAsClick(job, message.timed_out ? 'no result before the batch timeout' : 'Flow Agent produced no result for this prompt');
+      if (!job) continue;
+      if (deferMissing) {
+        active.deferred.add(job_id);
+        setJobProgress(this.db, job_id, 50, 'no result before the batch timeout; Flow Agent may still be generating, reconcile before any retry');
+      } else {
+        this.requeueAsClick(job, message.timed_out ? 'no result before the batch timeout' : 'Flow Agent produced no result for this prompt');
+      }
     }
     for (const { job_id, media } of report.failed) {
       const job = jobs.get(job_id);
@@ -862,7 +957,8 @@ export class QueueCoordinator {
       agent_reply: message.agent_reply.slice(0, 2000),
     };
     if (report.matched.length === 0) {
-      setAgentBatchStatus(this.db, batch.id, 'DONE', { verification: summary });
+      setAgentBatchStatus(this.db, batch.id, active.deferred.size ? 'SENT' : 'DONE', { verification: summary });
+      if (active.deferred.size) this.deferBatch(batch.id);
       this.finishUnit();
       return;
     }
@@ -874,12 +970,29 @@ export class QueueCoordinator {
     });
   }
 
-  /** End a batch: jobs still live fail with `code`, nothing is retried automatically. */
+  /**
+   * End a batch: jobs still live fail with `code`, nothing is retried
+   * automatically. Jobs deferred after a timeout are not failed: the batch
+   * stays open and is reconciled once more before anything is re-queued.
+   */
   private closeBatch(batch: AgentBatch, status: 'DONE' | 'FAILED', code: JobErrorCode, message: string): void {
+    const active = this.active;
+    const deferred = active?.kind === 'batch' && active.id === batch.id ? active.deferred : new Set<string>();
     for (const job of listQueueJobs(this.db, { batch_id: batch.id })) {
-      if (job.status === 'CLAIMED' || job.status === 'RUNNING') this.failJob(job, code, message);
+      if ((job.status === 'CLAIMED' || job.status === 'RUNNING') && !deferred.has(job.id)) this.failJob(job, code, message);
     }
-    setAgentBatchStatus(this.db, batch.id, status, status === 'FAILED' ? { error_message: `${code}: ${message}` } : {});
+    if (deferred.size) {
+      setAgentBatchStatus(this.db, batch.id, 'SENT', status === 'FAILED' ? { error_message: `${code}: ${message}` } : {});
+      this.deferBatch(batch.id);
+    } else {
+      setAgentBatchStatus(this.db, batch.id, status, status === 'FAILED' ? { error_message: `${code}: ${message}` } : {});
+    }
     this.finishUnit();
+  }
+
+  /** Leave a sent batch open without a worker, so the dispatcher reconciles it next. */
+  private deferBatch(batchId: string): void {
+    adoptAgentBatch(this.db, batchId, null, 0);
+    this.log.info({ batch_id: batchId }, 'batch timed out with prompts still missing; it will be reconciled before any retry');
   }
 }

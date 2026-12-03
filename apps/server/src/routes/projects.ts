@@ -34,6 +34,8 @@ export const projectRoutes: RouteModule = (app) => {
 
   app.delete('/projects/:id', (request) => {
     if (!deleteProject(app.db, idParam(request.params))) throw notFound('Project');
+    // The cascade may have removed the job or batch in flight: let the queue drop it and move on.
+    app.queue.kick();
     return { ok: true };
   });
 };

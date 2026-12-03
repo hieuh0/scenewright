@@ -72,6 +72,8 @@ export const QueueConfigSchema = z.object({
   max_delay_s: z.number().min(0).max(3600),
   /** Highest credit cost one generation may have; checked before every submit. */
   max_credits_per_job: z.number().int().min(0),
+  /** Highest total credit cost of one Flow Agent batch (cost per image times its prompts). */
+  max_credits_per_batch: z.number().int().min(0),
   /**
    * Cost per generation by Flow model label, used when Flow does not display a
    * cost next to the composer. An unknown cost blocks the submit.

@@ -25,6 +25,7 @@ export const DEFAULT_QUEUE_CONFIG: QueueConfig = {
   min_delay_s: 20,
   max_delay_s: 45,
   max_credits_per_job: 50,
+  max_credits_per_batch: 500,
   credit_cost_estimates: {},
   batch_size: 10,
   verification: 'text',
