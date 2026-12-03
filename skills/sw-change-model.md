@@ -98,7 +98,7 @@ curl -s http://127.0.0.1:8787/videos/<VID>/scene-videos -X POST -H 'Content-Type
 
 ## Step 4: Credit estimates per label
 
-Every submit is checked against `max_credits_per_job` (default 50). When Flow shows a cost next to the composer, that cost is used. When it does not, the job needs `credit_cost_estimates["<model label>"]`; without it the job fails with `CREDIT_COST_UNKNOWN`, and a cost above the ceiling fails with `CREDIT_CEILING`.
+Every submit is checked against `max_credits_per_job` (default 50). A Flow Agent batch is also checked as a whole: its per-image cost times its prompts must stay within `max_credits_per_batch` (default 500). When Flow shows a cost next to the composer, that cost is used. When it does not, the job needs `credit_cost_estimates["<model label>"]`; without it the job fails with `CREDIT_COST_UNKNOWN`, and a cost above the ceiling fails with `CREDIT_CEILING`.
 
 `PATCH /queue/config` replaces `credit_cost_estimates` as a whole, so send every label you want to keep:
 

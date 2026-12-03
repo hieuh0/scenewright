@@ -18,6 +18,10 @@ Flow warning.
 ## Before generating anything
 
 1. Start the server and open Chrome with the Scenewright extension enabled.
+   Pair the extension once: copy its id from `chrome://extensions` (Developer
+   mode) and run `scenewright pair-extension <id>`, or start the server with
+   `SCENEWRIGHT_EXTENSION_ID=<id>`. Until then the server refuses every
+   extension, so no other extension can take over the queue.
 2. Create the project in the Flow UI yourself and link it:
    `PUT /projects/<PID>/flow-project` (see `/sw-create-project`).
 3. Keep that Flow project tab open. Check `GET /queue` shows

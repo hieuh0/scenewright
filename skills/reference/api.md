@@ -10,6 +10,10 @@ Conventions:
 - Errors come back as `{"error": "...", "details": ...}`: 400 invalid input,
   404 missing resource, 409 conflict, 422 unsupported in the Flow UI,
   502/503 an external tool failed or is missing.
+- The server answers only to `127.0.0.1:<port>`, `localhost:<port>` or
+  `[::1]:<port>` in the `Host` header (anything else gets 421), and refuses
+  (403) a state-changing browser request whose `Origin` is not its own. curl
+  and the CLI send no `Origin` and are not affected.
 - Ids are opaque strings. Flow media ids are UUIDs
   (`xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`), read from `/edit/<uuid>` links.
 - Media is stored as local files under the project output directory
@@ -29,7 +33,7 @@ Conventions:
 | `GET /queue` | Pause state, `extension_connected`, active work, `next_dispatch_at`, job counts |
 | `POST /queue/pause` | `{"detail": "why"}` stops new work (work already in Flow finishes) |
 | `POST /queue/resume` | `{"confirm": true}`; only a person resumes after a Flow warning |
-| `GET /queue/config` / `PATCH /queue/config` | `min_delay_s`, `max_delay_s`, `max_credits_per_job`, `credit_cost_estimates` (by model label), `batch_size` (1-10), `verification` (`text`, `text+vision`, `off`), `agent_timeout_s`, `job_timeout_s`, `lease_ttl_s`, `ui_language`, `download_roots` |
+| `GET /queue/config` / `PATCH /queue/config` | `min_delay_s`, `max_delay_s`, `max_credits_per_job`, `max_credits_per_batch`, `credit_cost_estimates` (by model label), `batch_size` (1-10), `verification` (`text`, `text+vision`, `off`), `agent_timeout_s`, `job_timeout_s`, `lease_ttl_s`, `ui_language`, `download_roots` |
 | `GET /jobs?status=&project_id=&limit=` | Queue jobs with `driver`, `status`, `error_code`, `media_id`, `flow_title`, `output_path` |
 | `GET /jobs/:id` | One job |
 | `POST /jobs/:id/cancel` | Cancel a job that Flow does not have yet (409 once submitted: it will be reconciled) |
