@@ -38,7 +38,7 @@ curl -s -X PATCH http://127.0.0.1:8787/cli-providers/roles \
   -d '{"roles": {"video_review": {"provider": "claude", "model": "<model>", "effort": null}}}'
 ```
 
-Models a CLI offers: `GET /cli-providers/claude/models` (also `agy`, `codex`; add `?force=true` to refresh).
+Models a CLI offers: `GET /cli-providers/claude/models` (also `agy`, `codex`; cached for 5 minutes). To re-read the list now: `POST /cli-providers/claude/models/refresh` (at most once per 30 s per CLI).
 
 When the role is `manual`, `POST /videos/<VID>/review` answers 409: use the manual path.
 

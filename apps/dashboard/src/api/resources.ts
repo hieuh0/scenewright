@@ -97,8 +97,10 @@ export const getCliRoles = () => request<CliRolesResponse>('GET', '/cli-provider
 export const patchCliRole = (role: CliRole, entry: RoleEntry) =>
   request<{ roles: Record<CliRole, RoleEntry> }>('PATCH', '/cli-providers/roles', { roles: { [role]: entry } });
 
-export const listProviderModels = (provider: CliProvider, force = false) =>
-  request<{ provider: CliProvider; models: ProviderModel[] }>(
-    'GET',
-    `/cli-providers/${encodeURIComponent(provider)}/models${force ? '?force=true' : ''}`,
-  );
+/** A CLI's models: the server's cached list, or with `force` a refresh (a POST, rate-limited by the server). */
+export const listProviderModels = (provider: CliProvider, force = false) => {
+  const path = `/cli-providers/${encodeURIComponent(provider)}/models`;
+  return force
+    ? request<{ provider: CliProvider; models: ProviderModel[] }>('POST', `${path}/refresh`)
+    : request<{ provider: CliProvider; models: ProviderModel[] }>('GET', path);
+};

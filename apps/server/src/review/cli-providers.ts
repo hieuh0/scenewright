@@ -164,45 +164,86 @@ export function parseCodexModelsCache(raw: string): ModelInfo[] {
 }
 
 const CATALOG_TTL_MS = 5 * 60 * 1000;
+/**
+ * How long an empty catalog or a PATH lookup is reused, and the shortest gap
+ * between two forced refreshes of one provider. Every lookup spawns a process
+ * (`which`, `agy models`), so no burst of requests can spawn more than one per
+ * provider in this window.
+ */
+const SHORT_TTL_MS = 30 * 1000;
 
-/** Live provider environment: PATH lookups and model catalogs, cached for five minutes. */
+/** Live provider environment: PATH lookups and model catalogs, cached and rate-limited. */
 export class ProviderCatalog implements ProviderEnv {
   private readonly cache = new Map<CliProvider, { at: number; models: ModelInfo[] }>();
+  private readonly loading = new Map<CliProvider, Promise<ModelInfo[]>>();
+  private readonly binaries = new Map<string, { at: number; found: boolean }>();
 
   constructor(
     private readonly runner: ProcessRunner = runProcess,
     private readonly codexCachePath: string = join(homedir(), '.codex', 'models_cache.json'),
+    private readonly now: () => number = Date.now,
   ) {}
 
-  async hasBinary(binary: string): Promise<boolean> {
+  async hasBinary(binary: string, fresh = false): Promise<boolean> {
+    const hit = this.binaries.get(binary);
+    if (!fresh && hit && this.now() - hit.at < SHORT_TTL_MS) return hit.found;
+    let found: boolean;
     try {
       const result = await this.runner('which', [binary], { timeoutMs: 5000 });
-      return result.code === 0 && result.stdout.trim() !== '';
+      found = result.code === 0 && result.stdout.trim() !== '';
     } catch (error) {
-      if (error instanceof CommandNotFoundError) return false;
-      throw error;
+      if (!(error instanceof CommandNotFoundError)) throw error;
+      found = false;
     }
+    this.binaries.set(binary, { at: this.now(), found });
+    return found;
   }
 
-  async listModels(provider: CliProvider, force = false): Promise<ModelInfo[]> {
+  /** The provider's models, from the cache while it is fresh. */
+  listModels(provider: CliProvider): Promise<ModelInfo[]> {
     const hit = this.cache.get(provider);
-    if (!force && hit && Date.now() - hit.at < CATALOG_TTL_MS) return [...hit.models];
+    const ttl = hit && hit.models.length > 0 ? CATALOG_TTL_MS : SHORT_TTL_MS;
+    if (hit && this.now() - hit.at < ttl) return Promise.resolve([...hit.models]);
+    return this.load(provider, false);
+  }
+
+  /**
+   * Re-read the provider's models now (the user asked). Rate-limited: within
+   * SHORT_TTL_MS of the last load, the cached list is returned instead.
+   */
+  refreshModels(provider: CliProvider): Promise<ModelInfo[]> {
+    const hit = this.cache.get(provider);
+    if (hit && this.now() - hit.at < SHORT_TTL_MS) return Promise.resolve([...hit.models]);
+    return this.load(provider, true);
+  }
+
+  /** One load per provider at a time: concurrent callers share it. */
+  private load(provider: CliProvider, fresh: boolean): Promise<ModelInfo[]> {
+    const running = this.loading.get(provider);
+    if (running) return running.then((models) => [...models]);
+    const task = this.read(provider, fresh)
+      .then((models) => {
+        this.cache.set(provider, { at: this.now(), models });
+        return models;
+      })
+      .finally(() => this.loading.delete(provider));
+    this.loading.set(provider, task);
+    return task.then((models) => [...models]);
+  }
+
+  private async read(provider: CliProvider, fresh: boolean): Promise<ModelInfo[]> {
     const binary = PROVIDER_BINARIES[provider];
-    if (binary === null || !(await this.hasBinary(binary))) return [];
-    let models: ModelInfo[];
     try {
+      if (binary === null || !(await this.hasBinary(binary, fresh))) return [];
       if (provider === 'agy') {
         const result = await this.runner('agy', ['models'], { timeoutMs: 30_000 });
-        models = result.code === 0 ? parseAgyModels(result.stdout) : [];
-      } else if (provider === 'codex') {
-        models = parseCodexModelsCache(await readFile(this.codexCachePath, 'utf8'));
-      } else {
-        models = [...CLAUDE_ALIASES];
+        return result.code === 0 ? parseAgyModels(result.stdout) : [];
       }
+      if (provider === 'codex') return parseCodexModelsCache(await readFile(this.codexCachePath, 'utf8'));
+      return [...CLAUDE_ALIASES];
     } catch {
+      // An empty catalog means "unknown" to callers (see validateRoleEntry).
       return [];
     }
-    if (models.length > 0) this.cache.set(provider, { at: Date.now(), models });
-    return [...models];
   }
 }

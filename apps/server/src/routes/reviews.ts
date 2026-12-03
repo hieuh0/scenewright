@@ -24,7 +24,8 @@ import { loadVideoWorkspace, sceneClipPath } from '../post-production/workspace.
 import type { RouteModule } from './route-module.js';
 
 const ProviderParamsSchema = z.object({ provider: CliProviderSchema });
-const ModelsQuerySchema = z.object({ force: z.enum(['true', 'false']).optional() });
+// No query: a forced refresh is POST /cli-providers/:provider/models/refresh.
+const ModelsQuerySchema = z.strictObject({});
 const REVIEW_ERRORS = [
   { type: CliProviderError, status: 502 },
   { type: ReviewAnswerError, status: 502 },
@@ -62,10 +63,20 @@ export const reviewRoutes: RouteModule = (app) => {
     return { roles: saveRoles(app.db, validated) };
   });
 
+  /** Cached model list. A GET is open to any page, so it never forces a new process. */
   app.get('/cli-providers/:provider/models', async (request) => {
     const { provider } = parseInput(ProviderParamsSchema, request.params);
-    const { force } = parseInput(ModelsQuerySchema, request.query);
-    return { provider, models: await catalog.listModels(provider, force === 'true') };
+    parseInput(ModelsQuerySchema, request.query);
+    return { provider, models: await catalog.listModels(provider) };
+  });
+
+  /**
+   * Re-read a CLI's models now. A POST, so the cross-origin write guard
+   * refuses it from other sites; the catalog rate-limits it per provider.
+   */
+  app.post('/cli-providers/:provider/models/refresh', async (request) => {
+    const { provider } = parseInput(ProviderParamsSchema, request.params);
+    return { provider, models: await catalog.refreshModels(provider) };
   });
 
   app.post('/videos/:id/review', async (request) => {

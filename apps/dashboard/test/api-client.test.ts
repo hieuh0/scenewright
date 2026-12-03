@@ -42,6 +42,7 @@ describe('resource paths', () => {
     await getCliRoles();
     await patchCliRole('video_review', { provider: 'claude', model: null, effort: 'high' });
     await listProviderModels('codex', true);
+    await listProviderModels('agy');
 
     expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
       'GET /projects?status=ACTIVE',
@@ -58,7 +59,8 @@ describe('resource paths', () => {
       'PUT /videos/v1/review-feedback',
       'GET /cli-providers/roles',
       'PATCH /cli-providers/roles',
-      'GET /cli-providers/codex/models?force=true',
+      'POST /cli-providers/codex/models/refresh',
+      'GET /cli-providers/agy/models',
     ]);
     expect(calls[6]?.body).toEqual({ project_id: 'p1' });
     expect(calls[9]?.body).toEqual({ mode: 'deep', orientation: 'VERTICAL' });

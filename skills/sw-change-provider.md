@@ -78,7 +78,8 @@ To offer models, list them for the chosen provider:
 
 ```bash
 curl -s http://127.0.0.1:8787/cli-providers/agy/models | python3 -m json.tool
-# add ?force=true to refresh the cached list
+# re-read the list now instead of the cached one (at most once per 30 s per CLI)
+curl -s -X POST http://127.0.0.1:8787/cli-providers/agy/models/refresh | python3 -m json.tool
 ```
 
 (Replace `agy` with `claude` or `codex`.)

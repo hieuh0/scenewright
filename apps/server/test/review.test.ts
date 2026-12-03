@@ -7,6 +7,7 @@ import { CommandNotFoundError } from '../src/media/process.js';
 import {
   parseAgyModels,
   parseCodexModelsCache,
+  ProviderCatalog,
   resolveRole,
   RoleConfigError,
   saveRoles,
@@ -174,6 +175,72 @@ describe('role configuration', () => {
       ],
     });
     expect(parseCodexModelsCache(cache)).toEqual([{ id: 'gpt-5.5', label: 'GPT-5.5', efforts: ['low', 'high'] }]);
+  });
+});
+
+describe('provider model catalog', () => {
+  function fakeRunner() {
+    const calls: string[] = [];
+    const runner: ProcessRunner = (command, args) => {
+      calls.push([command, ...args].join(' '));
+      if (command === 'which') return Promise.resolve({ code: 0, stdout: `/usr/bin/${args[0]}\n`, stderr: '' });
+      return Promise.resolve({ code: 0, stdout: 'header\nm1\tModel one\n', stderr: '' });
+    };
+    return { calls, runner };
+  }
+
+  it('caches the list, rate-limits forced refreshes and shares a load in flight', async () => {
+    const { calls, runner } = fakeRunner();
+    let now = 1_000_000;
+    const catalog = new ProviderCatalog(runner, '/nonexistent', () => now);
+
+    const [a, b] = await Promise.all([catalog.listModels('agy'), catalog.refreshModels('agy')]);
+    expect(a).toEqual([{ id: 'm1', label: 'Model one' }]);
+    expect(b).toEqual(a);
+    expect(calls).toEqual(['which agy', 'agy models']);
+
+    // A burst of refreshes right after a load spawns nothing.
+    for (let i = 0; i < 20; i += 1) await catalog.refreshModels('agy');
+    await catalog.listModels('agy');
+    expect(calls).toHaveLength(2);
+
+    // After the rate-limit window a refresh re-reads (PATH included); a plain read still uses the cache.
+    now += 31_000;
+    await catalog.listModels('agy');
+    expect(calls).toHaveLength(2);
+    await catalog.refreshModels('agy');
+    expect(calls).toEqual(['which agy', 'agy models', 'which agy', 'agy models']);
+  });
+
+  it('caches a missing binary briefly instead of looking it up on every request', async () => {
+    const calls: string[] = [];
+    let now = 0;
+    const runner: ProcessRunner = (command, args) => {
+      calls.push([command, ...args].join(' '));
+      return Promise.resolve({ code: 1, stdout: '', stderr: '' });
+    };
+    const catalog = new ProviderCatalog(runner, '/nonexistent', () => now);
+    for (let i = 0; i < 10; i += 1) expect(await catalog.listModels('agy')).toEqual([]);
+    expect(await catalog.hasBinary('agy')).toBe(false);
+    expect(calls).toEqual(['which agy']);
+    now += 31_000;
+    await catalog.listModels('agy');
+    expect(calls).toEqual(['which agy', 'which agy']);
+  });
+
+  it('refreshes only through a POST that other sites cannot send', async () => {
+    const app = createTestApp();
+    try {
+      // The old forced GET is gone: a page could fire it blindly with <img>.
+      const forcedGet = await app.inject({ method: 'GET', url: '/cli-providers/agy/models?force=true', headers: { origin: 'https://evil.example' } });
+      expect(forcedGet.statusCode).toBe(400);
+      const crossSite = await app.inject({ method: 'POST', url: '/cli-providers/agy/models/refresh', headers: { origin: 'https://evil.example' } });
+      expect(crossSite.statusCode).toBe(403);
+      // 'manual' has no binary, so this same-origin refresh spawns nothing.
+      expect(json(await app.inject({ method: 'POST', url: '/cli-providers/manual/models/refresh' }), 200)).toEqual({ provider: 'manual', models: [] });
+    } finally {
+      await app.close();
+    }
   });
 });
 

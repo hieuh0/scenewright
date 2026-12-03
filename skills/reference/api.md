@@ -123,7 +123,8 @@ and makes one real click on Generate per job). Answers are
 | `POST /videos/:id/review-sheets` | Contact sheets only, for hand scoring (provider `manual`) |
 | `POST /videos/:id/review-submit` | Hand scores: `mode`, `orientation`, `scores[]` with `scene_id`, `dimensions`, `errors`, `usable_segments` |
 | `GET /cli-providers/roles` / `PATCH /cli-providers/roles` | Which CLI (`claude`, `agy`, `codex`, `manual`), model and effort each role uses (`video_review`, `seo_writer`) |
-| `GET /cli-providers/:provider/models` | Models a CLI offers (`?force=true` refreshes) |
+| `GET /cli-providers/:provider/models` | Models a CLI offers (cached for 5 minutes) |
+| `POST /cli-providers/:provider/models/refresh` | Re-read a CLI's models now; at most once per 30 s per CLI (a sooner call gets the cached list) |
 
 ## Publishing
 
