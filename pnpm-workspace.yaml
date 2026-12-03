@@ -1,0 +1,7 @@
+packages:
+  - apps/*
+  - packages/*
+
+# better-sqlite3 compiles or downloads its native binding in a postinstall script.
+allowBuilds:
+  better-sqlite3: true

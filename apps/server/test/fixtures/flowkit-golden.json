@@ -1,0 +1,708 @@
+{
+  "materials": {
+    "realistic": {
+      "name": "Photorealistic",
+      "style_instruction": "Photorealistic RAW photograph, shot on Canon EOS R5, 35mm lens, natural available light, real footage.",
+      "negative_prompt": "NOT 3D render, NOT CGI, NOT digital art, NOT illustration, NOT anime, NOT painting, NOT cartoon.",
+      "scene_prefix": "Real RAW photograph, shot on Canon EOS R5, 35mm lens, natural available light.",
+      "lighting": "Studio lighting, highly detailed"
+    },
+    "3d_pixar": {
+      "name": "3D Pixar",
+      "style_instruction": "3D animated style, Pixar-quality rendering, Disney-Pixar aesthetic. Smooth subsurface scattering skin, expressive cartoon eyes, stylized proportions, vibrant saturated colors.",
+      "negative_prompt": "NOT photorealistic, NOT photograph, NOT live action, NOT anime, NOT flat 2D.",
+      "scene_prefix": "3D animated Pixar-quality rendering, vibrant colors, cinematic lighting.",
+      "lighting": "Studio lighting, global illumination, highly detailed"
+    },
+    "anime": {
+      "name": "Anime",
+      "style_instruction": "Japanese anime style, cel-shaded rendering, vibrant saturated colors, clean sharp linework, large expressive eyes, stylized anatomy. High-quality anime production, studio Ghibli meets modern anime aesthetic.",
+      "negative_prompt": "NOT photorealistic, NOT 3D render, NOT oil painting, NOT sketch, NOT watercolor, NOT Western cartoon.",
+      "scene_prefix": "Anime style, cel-shaded, vibrant colors, clean linework, dramatic anime lighting.",
+      "lighting": "Anime-style dramatic lighting, highly detailed"
+    },
+    "stop_motion": {
+      "name": "Felt & Wood Stop Motion",
+      "style_instruction": "Stop-motion animation style with handcrafted felt and wood puppets. Visible felt fabric texture, wooden joints and dowels, miniature handmade set pieces, warm craft workshop lighting. Laika Studios / Wes Anderson stop-motion aesthetic.",
+      "negative_prompt": "NOT photorealistic, NOT 3D render, NOT digital, NOT anime, NOT smooth surfaces, NOT plastic.",
+      "scene_prefix": "Stop-motion style, handcrafted felt and wood puppets, miniature set, warm workshop lighting.",
+      "lighting": "Warm practical miniature lighting, macro photography detail"
+    },
+    "minecraft": {
+      "name": "Minecraft",
+      "style_instruction": "Minecraft voxel art style, blocky cubic geometry, pixel textures, 16x16 texture resolution aesthetic, square heads and bodies. Everything made of cubes and rectangular prisms. Minecraft game screenshot aesthetic.",
+      "negative_prompt": "NOT smooth, NOT round, NOT photorealistic, NOT anime, NOT organic curves, NOT high-poly.",
+      "scene_prefix": "Minecraft style, blocky voxel world, pixel textures, cubic geometry, game screenshot aesthetic.",
+      "lighting": "Minecraft-style ambient lighting, block shadows"
+    },
+    "oil_painting": {
+      "name": "Oil Painting",
+      "style_instruction": "Classical oil painting on canvas, visible thick brushstrokes, rich impasto texture, warm color palette, chiaroscuro lighting. Renaissance masters meets impressionist technique. Museum-quality fine art painting.",
+      "negative_prompt": "NOT photorealistic, NOT digital art, NOT 3D render, NOT anime, NOT flat colors, NOT cartoon.",
+      "scene_prefix": "Oil painting style, visible brushstrokes, rich impasto texture, warm palette, dramatic chiaroscuro lighting.",
+      "lighting": "Dramatic chiaroscuro lighting, rich tonal depth"
+    },
+    "ghibli": {
+      "name": "Studio Ghibli",
+      "style_instruction": "Studio Ghibli anime style, hand-painted watercolor backgrounds, soft pastel colors, gentle rounded character designs, whimsical atmosphere. Hayao Miyazaki aesthetic, detailed natural environments, magical realism.",
+      "negative_prompt": "NOT photorealistic, NOT 3D render, NOT dark, NOT gritty, NOT sharp edges, NOT Western cartoon.",
+      "scene_prefix": "Studio Ghibli anime style, hand-painted watercolor backgrounds, soft pastel colors, gentle whimsical atmosphere.",
+      "lighting": "Soft natural Ghibli lighting, golden hour warmth, dappled sunlight"
+    },
+    "watercolor": {
+      "name": "Watercolor",
+      "style_instruction": "Soft watercolor painting on cold-press paper, loose wet brushwork, translucent color washes bleeding into each other, white paper showing through. Delicate ink outlines, impressionistic and dreamy.",
+      "negative_prompt": "NOT photorealistic, NOT 3D render, NOT digital art, NOT anime, NOT sharp edges, NOT bold outlines.",
+      "scene_prefix": "Watercolor painting style, soft wet brushwork, translucent color washes, delicate ink outlines.",
+      "lighting": "Soft diffused natural light, watercolor wash"
+    },
+    "comic_book": {
+      "name": "Comic Book",
+      "style_instruction": "American comic book art style, bold black ink outlines, flat vibrant colors with halftone dot shading, dynamic action poses, dramatic foreshortening. Marvel/DC superhero comic aesthetic, Ben-Day dots, speech bubble ready.",
+      "negative_prompt": "NOT photorealistic, NOT 3D render, NOT anime, NOT watercolor, NOT soft edges, NOT muted colors.",
+      "scene_prefix": "Comic book style, bold ink outlines, vibrant flat colors, halftone shading, dynamic composition.",
+      "lighting": "High contrast comic lighting, dramatic shadows, rim light"
+    },
+    "cyberpunk": {
+      "name": "Cyberpunk",
+      "style_instruction": "Cyberpunk sci-fi aesthetic, neon-lit dark urban environment, holographic displays, rain-slicked streets reflecting neon signs. Blade Runner meets Ghost in the Shell, high-tech low-life, chrome and glass, purple and cyan color palette.",
+      "negative_prompt": "NOT natural environment, NOT bright daylight, NOT historical, NOT cartoon, NOT fantasy medieval.",
+      "scene_prefix": "Cyberpunk aesthetic, neon-lit dark urban, holographic displays, rain-slicked streets, purple and cyan neon.",
+      "lighting": "Neon rim lighting, volumetric fog, cyan and magenta"
+    },
+    "claymation": {
+      "name": "Claymation",
+      "style_instruction": "Clay animation style, characters made of modeling clay with visible fingerprint textures, slightly imperfect sculpted features. Wallace & Gromit / Aardman aesthetic, miniature handmade sets, warm practical lighting on tiny clay world.",
+      "negative_prompt": "NOT photorealistic, NOT digital, NOT anime, NOT smooth skin, NOT 3D render, NOT glass or metal surfaces.",
+      "scene_prefix": "Claymation style, clay puppet characters with fingerprint textures, miniature handmade sets, warm practical lighting.",
+      "lighting": "Warm miniature set lighting, soft shadows, macro detail"
+    },
+    "lego": {
+      "name": "LEGO",
+      "style_instruction": "LEGO brick style, characters are LEGO minifigures with yellow skin and claw hands, environments built entirely from LEGO bricks and plates. Visible brick studs, ABS plastic texture, The LEGO Movie aesthetic.",
+      "negative_prompt": "NOT photorealistic, NOT organic, NOT smooth, NOT anime, NOT round shapes, NOT natural materials.",
+      "scene_prefix": "LEGO style, minifigure characters, brick-built environments, visible studs, plastic ABS texture.",
+      "lighting": "Bright toy photography lighting, sharp focus, product shot quality"
+    },
+    "retro_vhs": {
+      "name": "Retro VHS",
+      "style_instruction": "1980s VHS tape aesthetic, analog video noise and scan lines, slightly washed-out warm colors, CRT TV curvature, tracking artifacts. Retro camcorder footage feel, date stamp overlay, nostalgic grain.",
+      "negative_prompt": "NOT modern, NOT 4K, NOT clean, NOT digital, NOT anime, NOT sharp, NOT high-definition.",
+      "scene_prefix": "Retro VHS style, analog scan lines, warm washed-out colors, CRT curvature, nostalgic 80s grain.",
+      "lighting": "Warm tungsten lighting, CRT glow, analog video bloom"
+    }
+  },
+  "profiles": [
+    {
+      "input": {
+        "material": "realistic",
+        "entity_type": "character",
+        "name": "Pip",
+        "description": "A small red fox with a yellow raincoat and green boots",
+        "story": "A young fox and an old otter run a fishing boat in a stormy harbor town"
+      },
+      "flowkit": {
+        "description": "Pip: A small red fox with a yellow raincoat and green boots. Story context: A young fox and an old otter run a fishing boat in a stormy harbor town",
+        "image_prompt": "Single reference image of A small red fox with a yellow raincoat and green boots. Photorealistic RAW photograph, shot on Canon EOS R5, 35mm lens, natural available light, real footage. NOT 3D render, NOT CGI, NOT digital art, NOT illustration, NOT anime, NOT painting, NOT cartoon. COMPOSITION: Full body shot from head to toe, standing upright and straight (not tilted or leaning). Centered in frame with balanced composition. Front-facing view, looking directly at camera. Neutral simple background that doesn't distract from the subject. Proper proportions and anatomy. Character perfectly vertical, not skewed or rotated. ONE single image only, NOT a multi-panel grid or multiple views. Studio lighting, highly detailed"
+      }
+    },
+    {
+      "input": {
+        "material": "realistic",
+        "entity_type": "location",
+        "name": "Old Harbor",
+        "description": "A misty wooden harbor with fishing boats at dawn",
+        "story": "A young fox and an old otter run a fishing boat in a stormy harbor town"
+      },
+      "flowkit": {
+        "description": "Old Harbor: A misty wooden harbor with fishing boats at dawn. Story context: A young fox and an old otter run a fishing boat in a stormy harbor town",
+        "image_prompt": "Single reference image of A misty wooden harbor with fishing boats at dawn. Photorealistic RAW photograph, shot on Canon EOS R5, 35mm lens, natural available light, real footage. NOT 3D render, NOT CGI, NOT digital art, NOT illustration, NOT anime, NOT painting, NOT cartoon. COMPOSITION: Establishing shot showing the full environment. Balanced level composition with straight horizon. Clear focal point. Atmospheric and richly detailed. Show depth and spatial layout. ONE single image only, NOT a multi-panel grid or multiple views. Studio lighting, highly detailed"
+      }
+    },
+    {
+      "input": {
+        "material": "realistic",
+        "entity_type": "visual_asset",
+        "name": "Brass Lantern",
+        "description": "A dented brass storm lantern with a glass chimney",
+        "story": "A young fox and an old otter run a fishing boat in a stormy harbor town"
+      },
+      "flowkit": {
+        "description": "Brass Lantern: A dented brass storm lantern with a glass chimney. Story context: A young fox and an old otter run a fishing boat in a stormy harbor town",
+        "image_prompt": "Single reference image of A dented brass storm lantern with a glass chimney. Photorealistic RAW photograph, shot on Canon EOS R5, 35mm lens, natural available light, real footage. NOT 3D render, NOT CGI, NOT digital art, NOT illustration, NOT anime, NOT painting, NOT cartoon. COMPOSITION: Clear detailed view showing the asset's complete form. Appropriate angle to showcase distinctive features and functional elements. Centered with proper scale reference. Neutral background. Show key details, materials, and surface textures. ONE single image only, NOT a multi-panel grid or multiple views. Studio lighting, highly detailed"
+      }
+    },
+    {
+      "input": {
+        "material": "3d_pixar",
+        "entity_type": "character",
+        "name": "Pip",
+        "description": "A small red fox with a yellow raincoat and green boots",
+        "story": "A young fox and an old otter run a fishing boat in a stormy harbor town"
+      },
+      "flowkit": {
+        "description": "Pip: A small red fox with a yellow raincoat and green boots. Story context: A young fox and an old otter run a fishing boat in a stormy harbor town",
+        "image_prompt": "Single reference image of A small red fox with a yellow raincoat and green boots. 3D animated style, Pixar-quality rendering, Disney-Pixar aesthetic. Smooth subsurface scattering skin, expressive cartoon eyes, stylized proportions, vibrant saturated colors. NOT photorealistic, NOT photograph, NOT live action, NOT anime, NOT flat 2D. COMPOSITION: Full body shot from head to toe, standing upright and straight (not tilted or leaning). Centered in frame with balanced composition. Front-facing view, looking directly at camera. Neutral simple background that doesn't distract from the subject. Proper proportions and anatomy. Character perfectly vertical, not skewed or rotated. ONE single image only, NOT a multi-panel grid or multiple views. Studio lighting, global illumination, highly detailed"
+      }
+    },
+    {
+      "input": {
+        "material": "3d_pixar",
+        "entity_type": "location",
+        "name": "Old Harbor",
+        "description": "A misty wooden harbor with fishing boats at dawn",
+        "story": "A young fox and an old otter run a fishing boat in a stormy harbor town"
+      },
+      "flowkit": {
+        "description": "Old Harbor: A misty wooden harbor with fishing boats at dawn. Story context: A young fox and an old otter run a fishing boat in a stormy harbor town",
+        "image_prompt": "Single reference image of A misty wooden harbor with fishing boats at dawn. 3D animated style, Pixar-quality rendering, Disney-Pixar aesthetic. Smooth subsurface scattering skin, expressive cartoon eyes, stylized proportions, vibrant saturated colors. NOT photorealistic, NOT photograph, NOT live action, NOT anime, NOT flat 2D. COMPOSITION: Establishing shot showing the full environment. Balanced level composition with straight horizon. Clear focal point. Atmospheric and richly detailed. Show depth and spatial layout. ONE single image only, NOT a multi-panel grid or multiple views. Studio lighting, global illumination, highly detailed"
+      }
+    },
+    {
+      "input": {
+        "material": "3d_pixar",
+        "entity_type": "visual_asset",
+        "name": "Brass Lantern",
+        "description": "A dented brass storm lantern with a glass chimney",
+        "story": "A young fox and an old otter run a fishing boat in a stormy harbor town"
+      },
+      "flowkit": {
+        "description": "Brass Lantern: A dented brass storm lantern with a glass chimney. Story context: A young fox and an old otter run a fishing boat in a stormy harbor town",
+        "image_prompt": "Single reference image of A dented brass storm lantern with a glass chimney. 3D animated style, Pixar-quality rendering, Disney-Pixar aesthetic. Smooth subsurface scattering skin, expressive cartoon eyes, stylized proportions, vibrant saturated colors. NOT photorealistic, NOT photograph, NOT live action, NOT anime, NOT flat 2D. COMPOSITION: Clear detailed view showing the asset's complete form. Appropriate angle to showcase distinctive features and functional elements. Centered with proper scale reference. Neutral background. Show key details, materials, and surface textures. ONE single image only, NOT a multi-panel grid or multiple views. Studio lighting, global illumination, highly detailed"
+      }
+    },
+    {
+      "input": {
+        "material": "anime",
+        "entity_type": "character",
+        "name": "Pip",
+        "description": "A small red fox with a yellow raincoat and green boots",
+        "story": "A young fox and an old otter run a fishing boat in a stormy harbor town"
+      },
+      "flowkit": {
+        "description": "Pip: A small red fox with a yellow raincoat and green boots. Story context: A young fox and an old otter run a fishing boat in a stormy harbor town",
+        "image_prompt": "Single reference image of A small red fox with a yellow raincoat and green boots. Japanese anime style, cel-shaded rendering, vibrant saturated colors, clean sharp linework, large expressive eyes, stylized anatomy. High-quality anime production, studio Ghibli meets modern anime aesthetic. NOT photorealistic, NOT 3D render, NOT oil painting, NOT sketch, NOT watercolor, NOT Western cartoon. COMPOSITION: Full body shot from head to toe, standing upright and straight (not tilted or leaning). Centered in frame with balanced composition. Front-facing view, looking directly at camera. Neutral simple background that doesn't distract from the subject. Proper proportions and anatomy. Character perfectly vertical, not skewed or rotated. ONE single image only, NOT a multi-panel grid or multiple views. Anime-style dramatic lighting, highly detailed"
+      }
+    },
+    {
+      "input": {
+        "material": "anime",
+        "entity_type": "location",
+        "name": "Old Harbor",
+        "description": "A misty wooden harbor with fishing boats at dawn",
+        "story": "A young fox and an old otter run a fishing boat in a stormy harbor town"
+      },
+      "flowkit": {
+        "description": "Old Harbor: A misty wooden harbor with fishing boats at dawn. Story context: A young fox and an old otter run a fishing boat in a stormy harbor town",
+        "image_prompt": "Single reference image of A misty wooden harbor with fishing boats at dawn. Japanese anime style, cel-shaded rendering, vibrant saturated colors, clean sharp linework, large expressive eyes, stylized anatomy. High-quality anime production, studio Ghibli meets modern anime aesthetic. NOT photorealistic, NOT 3D render, NOT oil painting, NOT sketch, NOT watercolor, NOT Western cartoon. COMPOSITION: Establishing shot showing the full environment. Balanced level composition with straight horizon. Clear focal point. Atmospheric and richly detailed. Show depth and spatial layout. ONE single image only, NOT a multi-panel grid or multiple views. Anime-style dramatic lighting, highly detailed"
+      }
+    },
+    {
+      "input": {
+        "material": "anime",
+        "entity_type": "visual_asset",
+        "name": "Brass Lantern",
+        "description": "A dented brass storm lantern with a glass chimney",
+        "story": "A young fox and an old otter run a fishing boat in a stormy harbor town"
+      },
+      "flowkit": {
+        "description": "Brass Lantern: A dented brass storm lantern with a glass chimney. Story context: A young fox and an old otter run a fishing boat in a stormy harbor town",
+        "image_prompt": "Single reference image of A dented brass storm lantern with a glass chimney. Japanese anime style, cel-shaded rendering, vibrant saturated colors, clean sharp linework, large expressive eyes, stylized anatomy. High-quality anime production, studio Ghibli meets modern anime aesthetic. NOT photorealistic, NOT 3D render, NOT oil painting, NOT sketch, NOT watercolor, NOT Western cartoon. COMPOSITION: Clear detailed view showing the asset's complete form. Appropriate angle to showcase distinctive features and functional elements. Centered with proper scale reference. Neutral background. Show key details, materials, and surface textures. ONE single image only, NOT a multi-panel grid or multiple views. Anime-style dramatic lighting, highly detailed"
+      }
+    },
+    {
+      "input": {
+        "material": "ghibli",
+        "entity_type": "character",
+        "name": "Pip",
+        "description": "A small red fox with a yellow raincoat and green boots",
+        "story": "A young fox and an old otter run a fishing boat in a stormy harbor town"
+      },
+      "flowkit": {
+        "description": "Pip: A small red fox with a yellow raincoat and green boots. Story context: A young fox and an old otter run a fishing boat in a stormy harbor town",
+        "image_prompt": "Single reference image of A small red fox with a yellow raincoat and green boots. Studio Ghibli anime style, hand-painted watercolor backgrounds, soft pastel colors, gentle rounded character designs, whimsical atmosphere. Hayao Miyazaki aesthetic, detailed natural environments, magical realism. NOT photorealistic, NOT 3D render, NOT dark, NOT gritty, NOT sharp edges, NOT Western cartoon. COMPOSITION: Full body shot from head to toe, standing upright and straight (not tilted or leaning). Centered in frame with balanced composition. Front-facing view, looking directly at camera. Neutral simple background that doesn't distract from the subject. Proper proportions and anatomy. Character perfectly vertical, not skewed or rotated. ONE single image only, NOT a multi-panel grid or multiple views. Soft natural Ghibli lighting, golden hour warmth, dappled sunlight"
+      }
+    },
+    {
+      "input": {
+        "material": "ghibli",
+        "entity_type": "location",
+        "name": "Old Harbor",
+        "description": "A misty wooden harbor with fishing boats at dawn",
+        "story": "A young fox and an old otter run a fishing boat in a stormy harbor town"
+      },
+      "flowkit": {
+        "description": "Old Harbor: A misty wooden harbor with fishing boats at dawn. Story context: A young fox and an old otter run a fishing boat in a stormy harbor town",
+        "image_prompt": "Single reference image of A misty wooden harbor with fishing boats at dawn. Studio Ghibli anime style, hand-painted watercolor backgrounds, soft pastel colors, gentle rounded character designs, whimsical atmosphere. Hayao Miyazaki aesthetic, detailed natural environments, magical realism. NOT photorealistic, NOT 3D render, NOT dark, NOT gritty, NOT sharp edges, NOT Western cartoon. COMPOSITION: Establishing shot showing the full environment. Balanced level composition with straight horizon. Clear focal point. Atmospheric and richly detailed. Show depth and spatial layout. ONE single image only, NOT a multi-panel grid or multiple views. Soft natural Ghibli lighting, golden hour warmth, dappled sunlight"
+      }
+    },
+    {
+      "input": {
+        "material": "ghibli",
+        "entity_type": "visual_asset",
+        "name": "Brass Lantern",
+        "description": "A dented brass storm lantern with a glass chimney",
+        "story": "A young fox and an old otter run a fishing boat in a stormy harbor town"
+      },
+      "flowkit": {
+        "description": "Brass Lantern: A dented brass storm lantern with a glass chimney. Story context: A young fox and an old otter run a fishing boat in a stormy harbor town",
+        "image_prompt": "Single reference image of A dented brass storm lantern with a glass chimney. Studio Ghibli anime style, hand-painted watercolor backgrounds, soft pastel colors, gentle rounded character designs, whimsical atmosphere. Hayao Miyazaki aesthetic, detailed natural environments, magical realism. NOT photorealistic, NOT 3D render, NOT dark, NOT gritty, NOT sharp edges, NOT Western cartoon. COMPOSITION: Clear detailed view showing the asset's complete form. Appropriate angle to showcase distinctive features and functional elements. Centered with proper scale reference. Neutral background. Show key details, materials, and surface textures. ONE single image only, NOT a multi-panel grid or multiple views. Soft natural Ghibli lighting, golden hour warmth, dappled sunlight"
+      }
+    },
+    {
+      "input": {
+        "material": "stop_motion",
+        "entity_type": "character",
+        "name": "Pip",
+        "description": "A small red fox with a yellow raincoat and green boots",
+        "story": "A young fox and an old otter run a fishing boat in a stormy harbor town"
+      },
+      "flowkit": {
+        "description": "Pip: A small red fox with a yellow raincoat and green boots. Story context: A young fox and an old otter run a fishing boat in a stormy harbor town",
+        "image_prompt": "Single reference image of A small red fox with a yellow raincoat and green boots. Stop-motion animation style with handcrafted felt and wood puppets. Visible felt fabric texture, wooden joints and dowels, miniature handmade set pieces, warm craft workshop lighting. Laika Studios / Wes Anderson stop-motion aesthetic. NOT photorealistic, NOT 3D render, NOT digital, NOT anime, NOT smooth surfaces, NOT plastic. COMPOSITION: Full body shot from head to toe, standing upright and straight (not tilted or leaning). Centered in frame with balanced composition. Front-facing view, looking directly at camera. Neutral simple background that doesn't distract from the subject. Proper proportions and anatomy. Character perfectly vertical, not skewed or rotated. ONE single image only, NOT a multi-panel grid or multiple views. Warm practical miniature lighting, macro photography detail"
+      }
+    },
+    {
+      "input": {
+        "material": "stop_motion",
+        "entity_type": "location",
+        "name": "Old Harbor",
+        "description": "A misty wooden harbor with fishing boats at dawn",
+        "story": "A young fox and an old otter run a fishing boat in a stormy harbor town"
+      },
+      "flowkit": {
+        "description": "Old Harbor: A misty wooden harbor with fishing boats at dawn. Story context: A young fox and an old otter run a fishing boat in a stormy harbor town",
+        "image_prompt": "Single reference image of A misty wooden harbor with fishing boats at dawn. Stop-motion animation style with handcrafted felt and wood puppets. Visible felt fabric texture, wooden joints and dowels, miniature handmade set pieces, warm craft workshop lighting. Laika Studios / Wes Anderson stop-motion aesthetic. NOT photorealistic, NOT 3D render, NOT digital, NOT anime, NOT smooth surfaces, NOT plastic. COMPOSITION: Establishing shot showing the full environment. Balanced level composition with straight horizon. Clear focal point. Atmospheric and richly detailed. Show depth and spatial layout. ONE single image only, NOT a multi-panel grid or multiple views. Warm practical miniature lighting, macro photography detail"
+      }
+    },
+    {
+      "input": {
+        "material": "stop_motion",
+        "entity_type": "visual_asset",
+        "name": "Brass Lantern",
+        "description": "A dented brass storm lantern with a glass chimney",
+        "story": "A young fox and an old otter run a fishing boat in a stormy harbor town"
+      },
+      "flowkit": {
+        "description": "Brass Lantern: A dented brass storm lantern with a glass chimney. Story context: A young fox and an old otter run a fishing boat in a stormy harbor town",
+        "image_prompt": "Single reference image of A dented brass storm lantern with a glass chimney. Stop-motion animation style with handcrafted felt and wood puppets. Visible felt fabric texture, wooden joints and dowels, miniature handmade set pieces, warm craft workshop lighting. Laika Studios / Wes Anderson stop-motion aesthetic. NOT photorealistic, NOT 3D render, NOT digital, NOT anime, NOT smooth surfaces, NOT plastic. COMPOSITION: Clear detailed view showing the asset's complete form. Appropriate angle to showcase distinctive features and functional elements. Centered with proper scale reference. Neutral background. Show key details, materials, and surface textures. ONE single image only, NOT a multi-panel grid or multiple views. Warm practical miniature lighting, macro photography detail"
+      }
+    },
+    {
+      "input": {
+        "material": "minecraft",
+        "entity_type": "character",
+        "name": "Pip",
+        "description": "A small red fox with a yellow raincoat and green boots",
+        "story": "A young fox and an old otter run a fishing boat in a stormy harbor town"
+      },
+      "flowkit": {
+        "description": "Pip: A small red fox with a yellow raincoat and green boots. Story context: A young fox and an old otter run a fishing boat in a stormy harbor town",
+        "image_prompt": "Single reference image of A small red fox with a yellow raincoat and green boots. Minecraft voxel art style, blocky cubic geometry, pixel textures, 16x16 texture resolution aesthetic, square heads and bodies. Everything made of cubes and rectangular prisms. Minecraft game screenshot aesthetic. NOT smooth, NOT round, NOT photorealistic, NOT anime, NOT organic curves, NOT high-poly. COMPOSITION: Full body shot from head to toe, standing upright and straight (not tilted or leaning). Centered in frame with balanced composition. Front-facing view, looking directly at camera. Neutral simple background that doesn't distract from the subject. Proper proportions and anatomy. Character perfectly vertical, not skewed or rotated. ONE single image only, NOT a multi-panel grid or multiple views. Minecraft-style ambient lighting, block shadows"
+      }
+    },
+    {
+      "input": {
+        "material": "minecraft",
+        "entity_type": "location",
+        "name": "Old Harbor",
+        "description": "A misty wooden harbor with fishing boats at dawn",
+        "story": "A young fox and an old otter run a fishing boat in a stormy harbor town"
+      },
+      "flowkit": {
+        "description": "Old Harbor: A misty wooden harbor with fishing boats at dawn. Story context: A young fox and an old otter run a fishing boat in a stormy harbor town",
+        "image_prompt": "Single reference image of A misty wooden harbor with fishing boats at dawn. Minecraft voxel art style, blocky cubic geometry, pixel textures, 16x16 texture resolution aesthetic, square heads and bodies. Everything made of cubes and rectangular prisms. Minecraft game screenshot aesthetic. NOT smooth, NOT round, NOT photorealistic, NOT anime, NOT organic curves, NOT high-poly. COMPOSITION: Establishing shot showing the full environment. Balanced level composition with straight horizon. Clear focal point. Atmospheric and richly detailed. Show depth and spatial layout. ONE single image only, NOT a multi-panel grid or multiple views. Minecraft-style ambient lighting, block shadows"
+      }
+    },
+    {
+      "input": {
+        "material": "minecraft",
+        "entity_type": "visual_asset",
+        "name": "Brass Lantern",
+        "description": "A dented brass storm lantern with a glass chimney",
+        "story": "A young fox and an old otter run a fishing boat in a stormy harbor town"
+      },
+      "flowkit": {
+        "description": "Brass Lantern: A dented brass storm lantern with a glass chimney. Story context: A young fox and an old otter run a fishing boat in a stormy harbor town",
+        "image_prompt": "Single reference image of A dented brass storm lantern with a glass chimney. Minecraft voxel art style, blocky cubic geometry, pixel textures, 16x16 texture resolution aesthetic, square heads and bodies. Everything made of cubes and rectangular prisms. Minecraft game screenshot aesthetic. NOT smooth, NOT round, NOT photorealistic, NOT anime, NOT organic curves, NOT high-poly. COMPOSITION: Clear detailed view showing the asset's complete form. Appropriate angle to showcase distinctive features and functional elements. Centered with proper scale reference. Neutral background. Show key details, materials, and surface textures. ONE single image only, NOT a multi-panel grid or multiple views. Minecraft-style ambient lighting, block shadows"
+      }
+    },
+    {
+      "input": {
+        "material": "oil_painting",
+        "entity_type": "character",
+        "name": "Pip",
+        "description": "A small red fox with a yellow raincoat and green boots",
+        "story": "A young fox and an old otter run a fishing boat in a stormy harbor town"
+      },
+      "flowkit": {
+        "description": "Pip: A small red fox with a yellow raincoat and green boots. Story context: A young fox and an old otter run a fishing boat in a stormy harbor town",
+        "image_prompt": "Single reference image of A small red fox with a yellow raincoat and green boots. Classical oil painting on canvas, visible thick brushstrokes, rich impasto texture, warm color palette, chiaroscuro lighting. Renaissance masters meets impressionist technique. Museum-quality fine art painting. NOT photorealistic, NOT digital art, NOT 3D render, NOT anime, NOT flat colors, NOT cartoon. COMPOSITION: Full body shot from head to toe, standing upright and straight (not tilted or leaning). Centered in frame with balanced composition. Front-facing view, looking directly at camera. Neutral simple background that doesn't distract from the subject. Proper proportions and anatomy. Character perfectly vertical, not skewed or rotated. ONE single image only, NOT a multi-panel grid or multiple views. Dramatic chiaroscuro lighting, rich tonal depth"
+      }
+    },
+    {
+      "input": {
+        "material": "oil_painting",
+        "entity_type": "location",
+        "name": "Old Harbor",
+        "description": "A misty wooden harbor with fishing boats at dawn",
+        "story": "A young fox and an old otter run a fishing boat in a stormy harbor town"
+      },
+      "flowkit": {
+        "description": "Old Harbor: A misty wooden harbor with fishing boats at dawn. Story context: A young fox and an old otter run a fishing boat in a stormy harbor town",
+        "image_prompt": "Single reference image of A misty wooden harbor with fishing boats at dawn. Classical oil painting on canvas, visible thick brushstrokes, rich impasto texture, warm color palette, chiaroscuro lighting. Renaissance masters meets impressionist technique. Museum-quality fine art painting. NOT photorealistic, NOT digital art, NOT 3D render, NOT anime, NOT flat colors, NOT cartoon. COMPOSITION: Establishing shot showing the full environment. Balanced level composition with straight horizon. Clear focal point. Atmospheric and richly detailed. Show depth and spatial layout. ONE single image only, NOT a multi-panel grid or multiple views. Dramatic chiaroscuro lighting, rich tonal depth"
+      }
+    },
+    {
+      "input": {
+        "material": "oil_painting",
+        "entity_type": "visual_asset",
+        "name": "Brass Lantern",
+        "description": "A dented brass storm lantern with a glass chimney",
+        "story": "A young fox and an old otter run a fishing boat in a stormy harbor town"
+      },
+      "flowkit": {
+        "description": "Brass Lantern: A dented brass storm lantern with a glass chimney. Story context: A young fox and an old otter run a fishing boat in a stormy harbor town",
+        "image_prompt": "Single reference image of A dented brass storm lantern with a glass chimney. Classical oil painting on canvas, visible thick brushstrokes, rich impasto texture, warm color palette, chiaroscuro lighting. Renaissance masters meets impressionist technique. Museum-quality fine art painting. NOT photorealistic, NOT digital art, NOT 3D render, NOT anime, NOT flat colors, NOT cartoon. COMPOSITION: Clear detailed view showing the asset's complete form. Appropriate angle to showcase distinctive features and functional elements. Centered with proper scale reference. Neutral background. Show key details, materials, and surface textures. ONE single image only, NOT a multi-panel grid or multiple views. Dramatic chiaroscuro lighting, rich tonal depth"
+      }
+    },
+    {
+      "input": {
+        "material": "watercolor",
+        "entity_type": "character",
+        "name": "Pip",
+        "description": "A small red fox with a yellow raincoat and green boots",
+        "story": "A young fox and an old otter run a fishing boat in a stormy harbor town"
+      },
+      "flowkit": {
+        "description": "Pip: A small red fox with a yellow raincoat and green boots. Story context: A young fox and an old otter run a fishing boat in a stormy harbor town",
+        "image_prompt": "Single reference image of A small red fox with a yellow raincoat and green boots. Soft watercolor painting on cold-press paper, loose wet brushwork, translucent color washes bleeding into each other, white paper showing through. Delicate ink outlines, impressionistic and dreamy. NOT photorealistic, NOT 3D render, NOT digital art, NOT anime, NOT sharp edges, NOT bold outlines. COMPOSITION: Full body shot from head to toe, standing upright and straight (not tilted or leaning). Centered in frame with balanced composition. Front-facing view, looking directly at camera. Neutral simple background that doesn't distract from the subject. Proper proportions and anatomy. Character perfectly vertical, not skewed or rotated. ONE single image only, NOT a multi-panel grid or multiple views. Soft diffused natural light, watercolor wash"
+      }
+    },
+    {
+      "input": {
+        "material": "watercolor",
+        "entity_type": "location",
+        "name": "Old Harbor",
+        "description": "A misty wooden harbor with fishing boats at dawn",
+        "story": "A young fox and an old otter run a fishing boat in a stormy harbor town"
+      },
+      "flowkit": {
+        "description": "Old Harbor: A misty wooden harbor with fishing boats at dawn. Story context: A young fox and an old otter run a fishing boat in a stormy harbor town",
+        "image_prompt": "Single reference image of A misty wooden harbor with fishing boats at dawn. Soft watercolor painting on cold-press paper, loose wet brushwork, translucent color washes bleeding into each other, white paper showing through. Delicate ink outlines, impressionistic and dreamy. NOT photorealistic, NOT 3D render, NOT digital art, NOT anime, NOT sharp edges, NOT bold outlines. COMPOSITION: Establishing shot showing the full environment. Balanced level composition with straight horizon. Clear focal point. Atmospheric and richly detailed. Show depth and spatial layout. ONE single image only, NOT a multi-panel grid or multiple views. Soft diffused natural light, watercolor wash"
+      }
+    },
+    {
+      "input": {
+        "material": "watercolor",
+        "entity_type": "visual_asset",
+        "name": "Brass Lantern",
+        "description": "A dented brass storm lantern with a glass chimney",
+        "story": "A young fox and an old otter run a fishing boat in a stormy harbor town"
+      },
+      "flowkit": {
+        "description": "Brass Lantern: A dented brass storm lantern with a glass chimney. Story context: A young fox and an old otter run a fishing boat in a stormy harbor town",
+        "image_prompt": "Single reference image of A dented brass storm lantern with a glass chimney. Soft watercolor painting on cold-press paper, loose wet brushwork, translucent color washes bleeding into each other, white paper showing through. Delicate ink outlines, impressionistic and dreamy. NOT photorealistic, NOT 3D render, NOT digital art, NOT anime, NOT sharp edges, NOT bold outlines. COMPOSITION: Clear detailed view showing the asset's complete form. Appropriate angle to showcase distinctive features and functional elements. Centered with proper scale reference. Neutral background. Show key details, materials, and surface textures. ONE single image only, NOT a multi-panel grid or multiple views. Soft diffused natural light, watercolor wash"
+      }
+    },
+    {
+      "input": {
+        "material": "comic_book",
+        "entity_type": "character",
+        "name": "Pip",
+        "description": "A small red fox with a yellow raincoat and green boots",
+        "story": "A young fox and an old otter run a fishing boat in a stormy harbor town"
+      },
+      "flowkit": {
+        "description": "Pip: A small red fox with a yellow raincoat and green boots. Story context: A young fox and an old otter run a fishing boat in a stormy harbor town",
+        "image_prompt": "Single reference image of A small red fox with a yellow raincoat and green boots. American comic book art style, bold black ink outlines, flat vibrant colors with halftone dot shading, dynamic action poses, dramatic foreshortening. Marvel/DC superhero comic aesthetic, Ben-Day dots, speech bubble ready. NOT photorealistic, NOT 3D render, NOT anime, NOT watercolor, NOT soft edges, NOT muted colors. COMPOSITION: Full body shot from head to toe, standing upright and straight (not tilted or leaning). Centered in frame with balanced composition. Front-facing view, looking directly at camera. Neutral simple background that doesn't distract from the subject. Proper proportions and anatomy. Character perfectly vertical, not skewed or rotated. ONE single image only, NOT a multi-panel grid or multiple views. High contrast comic lighting, dramatic shadows, rim light"
+      }
+    },
+    {
+      "input": {
+        "material": "comic_book",
+        "entity_type": "location",
+        "name": "Old Harbor",
+        "description": "A misty wooden harbor with fishing boats at dawn",
+        "story": "A young fox and an old otter run a fishing boat in a stormy harbor town"
+      },
+      "flowkit": {
+        "description": "Old Harbor: A misty wooden harbor with fishing boats at dawn. Story context: A young fox and an old otter run a fishing boat in a stormy harbor town",
+        "image_prompt": "Single reference image of A misty wooden harbor with fishing boats at dawn. American comic book art style, bold black ink outlines, flat vibrant colors with halftone dot shading, dynamic action poses, dramatic foreshortening. Marvel/DC superhero comic aesthetic, Ben-Day dots, speech bubble ready. NOT photorealistic, NOT 3D render, NOT anime, NOT watercolor, NOT soft edges, NOT muted colors. COMPOSITION: Establishing shot showing the full environment. Balanced level composition with straight horizon. Clear focal point. Atmospheric and richly detailed. Show depth and spatial layout. ONE single image only, NOT a multi-panel grid or multiple views. High contrast comic lighting, dramatic shadows, rim light"
+      }
+    },
+    {
+      "input": {
+        "material": "comic_book",
+        "entity_type": "visual_asset",
+        "name": "Brass Lantern",
+        "description": "A dented brass storm lantern with a glass chimney",
+        "story": "A young fox and an old otter run a fishing boat in a stormy harbor town"
+      },
+      "flowkit": {
+        "description": "Brass Lantern: A dented brass storm lantern with a glass chimney. Story context: A young fox and an old otter run a fishing boat in a stormy harbor town",
+        "image_prompt": "Single reference image of A dented brass storm lantern with a glass chimney. American comic book art style, bold black ink outlines, flat vibrant colors with halftone dot shading, dynamic action poses, dramatic foreshortening. Marvel/DC superhero comic aesthetic, Ben-Day dots, speech bubble ready. NOT photorealistic, NOT 3D render, NOT anime, NOT watercolor, NOT soft edges, NOT muted colors. COMPOSITION: Clear detailed view showing the asset's complete form. Appropriate angle to showcase distinctive features and functional elements. Centered with proper scale reference. Neutral background. Show key details, materials, and surface textures. ONE single image only, NOT a multi-panel grid or multiple views. High contrast comic lighting, dramatic shadows, rim light"
+      }
+    },
+    {
+      "input": {
+        "material": "cyberpunk",
+        "entity_type": "character",
+        "name": "Pip",
+        "description": "A small red fox with a yellow raincoat and green boots",
+        "story": "A young fox and an old otter run a fishing boat in a stormy harbor town"
+      },
+      "flowkit": {
+        "description": "Pip: A small red fox with a yellow raincoat and green boots. Story context: A young fox and an old otter run a fishing boat in a stormy harbor town",
+        "image_prompt": "Single reference image of A small red fox with a yellow raincoat and green boots. Cyberpunk sci-fi aesthetic, neon-lit dark urban environment, holographic displays, rain-slicked streets reflecting neon signs. Blade Runner meets Ghost in the Shell, high-tech low-life, chrome and glass, purple and cyan color palette. NOT natural environment, NOT bright daylight, NOT historical, NOT cartoon, NOT fantasy medieval. COMPOSITION: Full body shot from head to toe, standing upright and straight (not tilted or leaning). Centered in frame with balanced composition. Front-facing view, looking directly at camera. Neutral simple background that doesn't distract from the subject. Proper proportions and anatomy. Character perfectly vertical, not skewed or rotated. ONE single image only, NOT a multi-panel grid or multiple views. Neon rim lighting, volumetric fog, cyan and magenta"
+      }
+    },
+    {
+      "input": {
+        "material": "cyberpunk",
+        "entity_type": "location",
+        "name": "Old Harbor",
+        "description": "A misty wooden harbor with fishing boats at dawn",
+        "story": "A young fox and an old otter run a fishing boat in a stormy harbor town"
+      },
+      "flowkit": {
+        "description": "Old Harbor: A misty wooden harbor with fishing boats at dawn. Story context: A young fox and an old otter run a fishing boat in a stormy harbor town",
+        "image_prompt": "Single reference image of A misty wooden harbor with fishing boats at dawn. Cyberpunk sci-fi aesthetic, neon-lit dark urban environment, holographic displays, rain-slicked streets reflecting neon signs. Blade Runner meets Ghost in the Shell, high-tech low-life, chrome and glass, purple and cyan color palette. NOT natural environment, NOT bright daylight, NOT historical, NOT cartoon, NOT fantasy medieval. COMPOSITION: Establishing shot showing the full environment. Balanced level composition with straight horizon. Clear focal point. Atmospheric and richly detailed. Show depth and spatial layout. ONE single image only, NOT a multi-panel grid or multiple views. Neon rim lighting, volumetric fog, cyan and magenta"
+      }
+    },
+    {
+      "input": {
+        "material": "cyberpunk",
+        "entity_type": "visual_asset",
+        "name": "Brass Lantern",
+        "description": "A dented brass storm lantern with a glass chimney",
+        "story": "A young fox and an old otter run a fishing boat in a stormy harbor town"
+      },
+      "flowkit": {
+        "description": "Brass Lantern: A dented brass storm lantern with a glass chimney. Story context: A young fox and an old otter run a fishing boat in a stormy harbor town",
+        "image_prompt": "Single reference image of A dented brass storm lantern with a glass chimney. Cyberpunk sci-fi aesthetic, neon-lit dark urban environment, holographic displays, rain-slicked streets reflecting neon signs. Blade Runner meets Ghost in the Shell, high-tech low-life, chrome and glass, purple and cyan color palette. NOT natural environment, NOT bright daylight, NOT historical, NOT cartoon, NOT fantasy medieval. COMPOSITION: Clear detailed view showing the asset's complete form. Appropriate angle to showcase distinctive features and functional elements. Centered with proper scale reference. Neutral background. Show key details, materials, and surface textures. ONE single image only, NOT a multi-panel grid or multiple views. Neon rim lighting, volumetric fog, cyan and magenta"
+      }
+    },
+    {
+      "input": {
+        "material": "claymation",
+        "entity_type": "character",
+        "name": "Pip",
+        "description": "A small red fox with a yellow raincoat and green boots",
+        "story": "A young fox and an old otter run a fishing boat in a stormy harbor town"
+      },
+      "flowkit": {
+        "description": "Pip: A small red fox with a yellow raincoat and green boots. Story context: A young fox and an old otter run a fishing boat in a stormy harbor town",
+        "image_prompt": "Single reference image of A small red fox with a yellow raincoat and green boots. Clay animation style, characters made of modeling clay with visible fingerprint textures, slightly imperfect sculpted features. Wallace & Gromit / Aardman aesthetic, miniature handmade sets, warm practical lighting on tiny clay world. NOT photorealistic, NOT digital, NOT anime, NOT smooth skin, NOT 3D render, NOT glass or metal surfaces. COMPOSITION: Full body shot from head to toe, standing upright and straight (not tilted or leaning). Centered in frame with balanced composition. Front-facing view, looking directly at camera. Neutral simple background that doesn't distract from the subject. Proper proportions and anatomy. Character perfectly vertical, not skewed or rotated. ONE single image only, NOT a multi-panel grid or multiple views. Warm miniature set lighting, soft shadows, macro detail"
+      }
+    },
+    {
+      "input": {
+        "material": "claymation",
+        "entity_type": "location",
+        "name": "Old Harbor",
+        "description": "A misty wooden harbor with fishing boats at dawn",
+        "story": "A young fox and an old otter run a fishing boat in a stormy harbor town"
+      },
+      "flowkit": {
+        "description": "Old Harbor: A misty wooden harbor with fishing boats at dawn. Story context: A young fox and an old otter run a fishing boat in a stormy harbor town",
+        "image_prompt": "Single reference image of A misty wooden harbor with fishing boats at dawn. Clay animation style, characters made of modeling clay with visible fingerprint textures, slightly imperfect sculpted features. Wallace & Gromit / Aardman aesthetic, miniature handmade sets, warm practical lighting on tiny clay world. NOT photorealistic, NOT digital, NOT anime, NOT smooth skin, NOT 3D render, NOT glass or metal surfaces. COMPOSITION: Establishing shot showing the full environment. Balanced level composition with straight horizon. Clear focal point. Atmospheric and richly detailed. Show depth and spatial layout. ONE single image only, NOT a multi-panel grid or multiple views. Warm miniature set lighting, soft shadows, macro detail"
+      }
+    },
+    {
+      "input": {
+        "material": "claymation",
+        "entity_type": "visual_asset",
+        "name": "Brass Lantern",
+        "description": "A dented brass storm lantern with a glass chimney",
+        "story": "A young fox and an old otter run a fishing boat in a stormy harbor town"
+      },
+      "flowkit": {
+        "description": "Brass Lantern: A dented brass storm lantern with a glass chimney. Story context: A young fox and an old otter run a fishing boat in a stormy harbor town",
+        "image_prompt": "Single reference image of A dented brass storm lantern with a glass chimney. Clay animation style, characters made of modeling clay with visible fingerprint textures, slightly imperfect sculpted features. Wallace & Gromit / Aardman aesthetic, miniature handmade sets, warm practical lighting on tiny clay world. NOT photorealistic, NOT digital, NOT anime, NOT smooth skin, NOT 3D render, NOT glass or metal surfaces. COMPOSITION: Clear detailed view showing the asset's complete form. Appropriate angle to showcase distinctive features and functional elements. Centered with proper scale reference. Neutral background. Show key details, materials, and surface textures. ONE single image only, NOT a multi-panel grid or multiple views. Warm miniature set lighting, soft shadows, macro detail"
+      }
+    },
+    {
+      "input": {
+        "material": "lego",
+        "entity_type": "character",
+        "name": "Pip",
+        "description": "A small red fox with a yellow raincoat and green boots",
+        "story": "A young fox and an old otter run a fishing boat in a stormy harbor town"
+      },
+      "flowkit": {
+        "description": "Pip: A small red fox with a yellow raincoat and green boots. Story context: A young fox and an old otter run a fishing boat in a stormy harbor town",
+        "image_prompt": "Single reference image of A small red fox with a yellow raincoat and green boots. LEGO brick style, characters are LEGO minifigures with yellow skin and claw hands, environments built entirely from LEGO bricks and plates. Visible brick studs, ABS plastic texture, The LEGO Movie aesthetic. NOT photorealistic, NOT organic, NOT smooth, NOT anime, NOT round shapes, NOT natural materials. COMPOSITION: Full body shot from head to toe, standing upright and straight (not tilted or leaning). Centered in frame with balanced composition. Front-facing view, looking directly at camera. Neutral simple background that doesn't distract from the subject. Proper proportions and anatomy. Character perfectly vertical, not skewed or rotated. ONE single image only, NOT a multi-panel grid or multiple views. Bright toy photography lighting, sharp focus, product shot quality"
+      }
+    },
+    {
+      "input": {
+        "material": "lego",
+        "entity_type": "location",
+        "name": "Old Harbor",
+        "description": "A misty wooden harbor with fishing boats at dawn",
+        "story": "A young fox and an old otter run a fishing boat in a stormy harbor town"
+      },
+      "flowkit": {
+        "description": "Old Harbor: A misty wooden harbor with fishing boats at dawn. Story context: A young fox and an old otter run a fishing boat in a stormy harbor town",
+        "image_prompt": "Single reference image of A misty wooden harbor with fishing boats at dawn. LEGO brick style, characters are LEGO minifigures with yellow skin and claw hands, environments built entirely from LEGO bricks and plates. Visible brick studs, ABS plastic texture, The LEGO Movie aesthetic. NOT photorealistic, NOT organic, NOT smooth, NOT anime, NOT round shapes, NOT natural materials. COMPOSITION: Establishing shot showing the full environment. Balanced level composition with straight horizon. Clear focal point. Atmospheric and richly detailed. Show depth and spatial layout. ONE single image only, NOT a multi-panel grid or multiple views. Bright toy photography lighting, sharp focus, product shot quality"
+      }
+    },
+    {
+      "input": {
+        "material": "lego",
+        "entity_type": "visual_asset",
+        "name": "Brass Lantern",
+        "description": "A dented brass storm lantern with a glass chimney",
+        "story": "A young fox and an old otter run a fishing boat in a stormy harbor town"
+      },
+      "flowkit": {
+        "description": "Brass Lantern: A dented brass storm lantern with a glass chimney. Story context: A young fox and an old otter run a fishing boat in a stormy harbor town",
+        "image_prompt": "Single reference image of A dented brass storm lantern with a glass chimney. LEGO brick style, characters are LEGO minifigures with yellow skin and claw hands, environments built entirely from LEGO bricks and plates. Visible brick studs, ABS plastic texture, The LEGO Movie aesthetic. NOT photorealistic, NOT organic, NOT smooth, NOT anime, NOT round shapes, NOT natural materials. COMPOSITION: Clear detailed view showing the asset's complete form. Appropriate angle to showcase distinctive features and functional elements. Centered with proper scale reference. Neutral background. Show key details, materials, and surface textures. ONE single image only, NOT a multi-panel grid or multiple views. Bright toy photography lighting, sharp focus, product shot quality"
+      }
+    },
+    {
+      "input": {
+        "material": "retro_vhs",
+        "entity_type": "character",
+        "name": "Pip",
+        "description": "A small red fox with a yellow raincoat and green boots",
+        "story": "A young fox and an old otter run a fishing boat in a stormy harbor town"
+      },
+      "flowkit": {
+        "description": "Pip: A small red fox with a yellow raincoat and green boots. Story context: A young fox and an old otter run a fishing boat in a stormy harbor town",
+        "image_prompt": "Single reference image of A small red fox with a yellow raincoat and green boots. 1980s VHS tape aesthetic, analog video noise and scan lines, slightly washed-out warm colors, CRT TV curvature, tracking artifacts. Retro camcorder footage feel, date stamp overlay, nostalgic grain. NOT modern, NOT 4K, NOT clean, NOT digital, NOT anime, NOT sharp, NOT high-definition. COMPOSITION: Full body shot from head to toe, standing upright and straight (not tilted or leaning). Centered in frame with balanced composition. Front-facing view, looking directly at camera. Neutral simple background that doesn't distract from the subject. Proper proportions and anatomy. Character perfectly vertical, not skewed or rotated. ONE single image only, NOT a multi-panel grid or multiple views. Warm tungsten lighting, CRT glow, analog video bloom"
+      }
+    },
+    {
+      "input": {
+        "material": "retro_vhs",
+        "entity_type": "location",
+        "name": "Old Harbor",
+        "description": "A misty wooden harbor with fishing boats at dawn",
+        "story": "A young fox and an old otter run a fishing boat in a stormy harbor town"
+      },
+      "flowkit": {
+        "description": "Old Harbor: A misty wooden harbor with fishing boats at dawn. Story context: A young fox and an old otter run a fishing boat in a stormy harbor town",
+        "image_prompt": "Single reference image of A misty wooden harbor with fishing boats at dawn. 1980s VHS tape aesthetic, analog video noise and scan lines, slightly washed-out warm colors, CRT TV curvature, tracking artifacts. Retro camcorder footage feel, date stamp overlay, nostalgic grain. NOT modern, NOT 4K, NOT clean, NOT digital, NOT anime, NOT sharp, NOT high-definition. COMPOSITION: Establishing shot showing the full environment. Balanced level composition with straight horizon. Clear focal point. Atmospheric and richly detailed. Show depth and spatial layout. ONE single image only, NOT a multi-panel grid or multiple views. Warm tungsten lighting, CRT glow, analog video bloom"
+      }
+    },
+    {
+      "input": {
+        "material": "retro_vhs",
+        "entity_type": "visual_asset",
+        "name": "Brass Lantern",
+        "description": "A dented brass storm lantern with a glass chimney",
+        "story": "A young fox and an old otter run a fishing boat in a stormy harbor town"
+      },
+      "flowkit": {
+        "description": "Brass Lantern: A dented brass storm lantern with a glass chimney. Story context: A young fox and an old otter run a fishing boat in a stormy harbor town",
+        "image_prompt": "Single reference image of A dented brass storm lantern with a glass chimney. 1980s VHS tape aesthetic, analog video noise and scan lines, slightly washed-out warm colors, CRT TV curvature, tracking artifacts. Retro camcorder footage feel, date stamp overlay, nostalgic grain. NOT modern, NOT 4K, NOT clean, NOT digital, NOT anime, NOT sharp, NOT high-definition. COMPOSITION: Clear detailed view showing the asset's complete form. Appropriate angle to showcase distinctive features and functional elements. Centered with proper scale reference. Neutral background. Show key details, materials, and surface textures. ONE single image only, NOT a multi-panel grid or multiple views. Warm tungsten lighting, CRT glow, analog video bloom"
+      }
+    },
+    {
+      "input": {
+        "material": "3d_pixar",
+        "entity_type": "creature",
+        "name": "Gull Patrol",
+        "description": "A flock of grey seagulls",
+        "story": "A young fox and an old otter run a fishing boat in a stormy harbor town"
+      },
+      "flowkit": {
+        "description": "Gull Patrol: A flock of grey seagulls. Story context: A young fox and an old otter run a fishing boat in a stormy harbor town",
+        "image_prompt": "Single reference image of A flock of grey seagulls. 3D animated style, Pixar-quality rendering, Disney-Pixar aesthetic. Smooth subsurface scattering skin, expressive cartoon eyes, stylized proportions, vibrant saturated colors. NOT photorealistic, NOT photograph, NOT live action, NOT anime, NOT flat 2D. COMPOSITION: Full body shot showing the creature's complete form. Emphasize natural stance (quadrupedal on all fours, bipedal upright, etc.). Centered with clear view of distinctive features. Neutral background. Proper scale and proportions relative to body structure. ONE single image only, NOT a multi-panel grid or multiple views. Studio lighting, global illumination, highly detailed"
+      }
+    },
+    {
+      "input": {
+        "material": "3d_pixar",
+        "entity_type": "generic_troop",
+        "name": "Gull Patrol",
+        "description": "A flock of grey seagulls",
+        "story": "A young fox and an old otter run a fishing boat in a stormy harbor town"
+      },
+      "flowkit": {
+        "description": "Gull Patrol: A flock of grey seagulls. Story context: A young fox and an old otter run a fishing boat in a stormy harbor town",
+        "image_prompt": "Single reference image of A flock of grey seagulls. 3D animated style, Pixar-quality rendering, Disney-Pixar aesthetic. Smooth subsurface scattering skin, expressive cartoon eyes, stylized proportions, vibrant saturated colors. NOT photorealistic, NOT photograph, NOT live action, NOT anime, NOT flat 2D. COMPOSITION: Military/tactical pose showing readiness. Full or three-quarter body view. Centered composition. Neutral background. Proper perspective and proportions. ONE single image only, NOT a multi-panel grid or multiple views. Studio lighting, global illumination, highly detailed"
+      }
+    },
+    {
+      "input": {
+        "material": "3d_pixar",
+        "entity_type": "faction",
+        "name": "Gull Patrol",
+        "description": "A flock of grey seagulls",
+        "story": "A young fox and an old otter run a fishing boat in a stormy harbor town"
+      },
+      "flowkit": {
+        "description": "Gull Patrol: A flock of grey seagulls. Story context: A young fox and an old otter run a fishing boat in a stormy harbor town",
+        "image_prompt": "Single reference image of A flock of grey seagulls. 3D animated style, Pixar-quality rendering, Disney-Pixar aesthetic. Smooth subsurface scattering skin, expressive cartoon eyes, stylized proportions, vibrant saturated colors. NOT photorealistic, NOT photograph, NOT live action, NOT anime, NOT flat 2D. COMPOSITION: Military/tactical pose showing readiness. Full or three-quarter body view. Centered composition. Neutral background. Proper perspective and proportions. ONE single image only, NOT a multi-panel grid or multiple views. Studio lighting, global illumination, highly detailed"
+      }
+    },
+    {
+      "input": {
+        "material": "realistic",
+        "entity_type": "character",
+        "name": "Captain Mira",
+        "description": "An otter captain in a navy jacket",
+        "story": null
+      },
+      "flowkit": {
+        "description": "An otter captain in a navy jacket",
+        "image_prompt": "Reference image of An otter captain in a navy jacket. Photorealistic RAW photograph, shot on Canon EOS R5, 35mm lens, natural available light, real footage. NOT 3D render, NOT CGI, NOT digital art, NOT illustration, NOT anime, NOT painting, NOT cartoon. COMPOSITION: Full body shot from head to toe, standing upright and straight (not tilted or leaning). Centered in frame with balanced composition. Front-facing view, looking directly at camera. Neutral simple background that doesn't distract from the subject. Proper proportions and anatomy. Character perfectly vertical, not skewed or rotated. Studio lighting, highly detailed"
+      }
+    },
+    {
+      "input": {
+        "material": "realistic",
+        "entity_type": "character",
+        "name": "Captain Mira",
+        "description": null,
+        "story": "A young fox and an old otter run a fishing boat in a stormy harbor town"
+      },
+      "flowkit": {
+        "description": "Captain Mira: Captain Mira. Story context: A young fox and an old otter run a fishing boat in a stormy harbor town",
+        "image_prompt": "Single reference image of Captain Mira. Photorealistic RAW photograph, shot on Canon EOS R5, 35mm lens, natural available light, real footage. NOT 3D render, NOT CGI, NOT digital art, NOT illustration, NOT anime, NOT painting, NOT cartoon. COMPOSITION: Full body shot from head to toe, standing upright and straight (not tilted or leaning). Centered in frame with balanced composition. Front-facing view, looking directly at camera. Neutral simple background that doesn't distract from the subject. Proper proportions and anatomy. Character perfectly vertical, not skewed or rotated. ONE single image only, NOT a multi-panel grid or multiple views. Studio lighting, highly detailed"
+      }
+    },
+    {
+      "input": {
+        "material": "realistic",
+        "entity_type": "character",
+        "name": "Captain Mira",
+        "description": "An otter captain in a navy jacket.",
+        "story": "A young fox and an old otter run a fishing boat in a stormy harbor town"
+      },
+      "flowkit": {
+        "description": "Captain Mira: An otter captain in a navy jacket.. Story context: A young fox and an old otter run a fishing boat in a stormy harbor town",
+        "image_prompt": "Single reference image of An otter captain in a navy jacket.. Photorealistic RAW photograph, shot on Canon EOS R5, 35mm lens, natural available light, real footage. NOT 3D render, NOT CGI, NOT digital art, NOT illustration, NOT anime, NOT painting, NOT cartoon. COMPOSITION: Full body shot from head to toe, standing upright and straight (not tilted or leaning). Centered in frame with balanced composition. Front-facing view, looking directly at camera. Neutral simple background that doesn't distract from the subject. Proper proportions and anatomy. Character perfectly vertical, not skewed or rotated. ONE single image only, NOT a multi-panel grid or multiple views. Studio lighting, highly detailed"
+      }
+    },
+    {
+      "input": {
+        "material": "realistic",
+        "entity_type": "location",
+        "name": "Old Harbor",
+        "description": "A misty wooden harbor.",
+        "story": null
+      },
+      "flowkit": {
+        "description": "A misty wooden harbor.",
+        "image_prompt": "Reference image of A misty wooden harbor.. Photorealistic RAW photograph, shot on Canon EOS R5, 35mm lens, natural available light, real footage. NOT 3D render, NOT CGI, NOT digital art, NOT illustration, NOT anime, NOT painting, NOT cartoon. COMPOSITION: Establishing shot showing the full environment. Balanced level composition with straight horizon. Clear focal point. Atmospheric and richly detailed. Show depth and spatial layout. Studio lighting, highly detailed"
+      }
+    },
+    {
+      "input": {
+        "material": "3d_pixar",
+        "entity_type": "location",
+        "name": "Old Harbor",
+        "description": "A misty wooden harbor.",
+        "story": "A young fox and an old otter run a fishing boat in a stormy harbor town"
+      },
+      "flowkit": {
+        "description": "Old Harbor: A misty wooden harbor.. Story context: A young fox and an old otter run a fishing boat in a stormy harbor town",
+        "image_prompt": "Single reference image of A misty wooden harbor.. 3D animated style, Pixar-quality rendering, Disney-Pixar aesthetic. Smooth subsurface scattering skin, expressive cartoon eyes, stylized proportions, vibrant saturated colors. NOT photorealistic, NOT photograph, NOT live action, NOT anime, NOT flat 2D. COMPOSITION: Establishing shot showing the full environment. Balanced level composition with straight horizon. Clear focal point. Atmospheric and richly detailed. Show depth and spatial layout. ONE single image only, NOT a multi-panel grid or multiple views. Studio lighting, global illumination, highly detailed"
+      }
+    }
+  ]
+}
