@@ -40,8 +40,10 @@ class CanceledByUser extends Error {}
 
 /**
  * `send`, checking `allowed` (which throws to stop) before every input event,
- * so the input stops at the next event once the work is aborted or lost,
- * even halfway through a click: a press is never followed by its release.
+ * so the input stops at the next event once the work is aborted or lost. For
+ * a click this holds even halfway: a press is never followed by its release.
+ * For a key it only narrows the window: Enter submits on keyDown, so once
+ * keyDown is sent, withholding keyUp does not undo the submission.
  */
 export function guardInput(send: SendInput, allowed: () => void): SendInput {
   return (method, params) => {
