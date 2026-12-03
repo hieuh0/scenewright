@@ -1,0 +1,224 @@
+import type { ClickJobSpec, JobErrorCode, ObservedMedia } from '@scenewright/shared';
+import { FlowUiError, type FlowPage } from '../flow/flow-page.js';
+import { ensureProjectGrid, failureFor, guard, Stopped, type DriverHost } from './driver-host.js';
+
+const ACCEPT_TIMEOUT_MS = 8000;
+const POLL_MS = 3000;
+const STATUS_EVERY_MS = 15_000;
+const DOWNLOAD_TIMEOUT_MS = 90_000;
+
+const VIDEO_KINDS = new Set(['i2v', 'r2v', 't2v']);
+
+class JobRun {
+  constructor(
+    readonly page: FlowPage,
+    readonly host: DriverHost,
+    readonly spec: ClickJobSpec,
+  ) {}
+
+  guard(): void {
+    guard(this.page, this.host, { job_id: this.spec.job_id, batch_id: null });
+  }
+
+  fail(code: JobErrorCode, message: string, failureText: string | null = null): void {
+    this.host.send({ type: 'job.failed', job_id: this.spec.job_id, code, message, failure_text: failureText });
+  }
+}
+
+/** Settings panel: mode, aspect, one output, and for video resolution, length and model. */
+async function applySettings(run: JobRun): Promise<{ cost: number | null; label: string | null }> {
+  const { page, spec } = run;
+  const video = VIDEO_KINDS.has(spec.kind) ? spec.video : null;
+  if (VIDEO_KINDS.has(spec.kind) && !video) throw new FlowUiError('Video job without video settings');
+  await page.openSettings();
+  let cost: number | null;
+  try {
+    const { labels } = page;
+    if (video) {
+      await page.choose(labels.mode.video, 'Video mode');
+      const sub = video.mode === 'first_frame' || video.mode === 'first_last' ? labels.videoMode.frames : labels.videoMode.ingredients;
+      await page.choose(sub, `${video.mode} mode`);
+    } else {
+      await page.choose(labels.mode.image, 'Image mode');
+    }
+    await page.choose(labels.aspect[spec.aspect], `Aspect ${spec.aspect}`);
+    await page.choose(labels.singleOutput, 'One output');
+    if (video) {
+      await page.choose(labels.resolution[video.resolution], `Resolution ${video.resolution}`);
+      await page.setLength(video.duration_s);
+    }
+    if (spec.model_label) await page.chooseModel(spec.model_label);
+    cost = page.visibleCost();
+  } finally {
+    await page.closeSettings();
+  }
+  if (spec.model_label && !page.modelLabel().includes(spec.model_label)) {
+    throw new FlowUiError(`Model is "${page.modelLabel()}", expected "${spec.model_label}"`);
+  }
+  return { cost, label: spec.model_label };
+}
+
+async function attachInputs(run: JobRun): Promise<void> {
+  const { page, spec } = run;
+  if (spec.kind === 'i2v') {
+    if (!spec.video?.start) throw new FlowUiError('Image-to-video job without a start frame');
+    await page.attachFrame('start', spec.video.start.title);
+    if (spec.video.end) await page.attachFrame('end', spec.video.end.title);
+    return;
+  }
+  for (const ingredient of spec.ingredients) await page.attachIngredient(ingredient.title);
+}
+
+/** Download a finished result through Flow's menu and report it. */
+async function deliver(run: JobRun, media: ObservedMedia): Promise<void> {
+  const { page, host, spec } = run;
+  if (media.status === 'failed') {
+    run.fail('FLOW_REJECTED', 'Flow reported the generation as failed', media.failure_text);
+    return;
+  }
+  if (spec.kind === 'upload') {
+    host.send({ type: 'job.uploaded', job_id: spec.job_id, media });
+    return;
+  }
+  const kind = VIDEO_KINDS.has(spec.kind) ? 'video' : 'image';
+  const result = await host.download(() => page.startDownload(media.media_id, kind), DOWNLOAD_TIMEOUT_MS);
+  if (!result.ok) {
+    run.fail('DOWNLOAD_FAILED', `Generated as ${media.media_id} but the download failed: ${result.error}`);
+    return;
+  }
+  host.send({ type: 'job.downloaded', job_id: spec.job_id, media, file_path: result.path });
+}
+
+/**
+ * Wait for this job's result: a new card at the top of the grid whose detail
+ * page shows the job's prompt (uploads take the first new card). Never counts
+ * images on the page. Reports progress, failures and warnings on the way.
+ */
+async function watchForResult(run: JobRun, known: readonly string[], failuresBefore: readonly string[]): Promise<'delivered' | 'timeout'> {
+  const { page, host, spec } = run;
+  const clock = host.clock;
+  const deadline = clock.now() + spec.timeout_s * 1000;
+  const seen = new Set(known);
+  let lastStatus = clock.now();
+  while (clock.now() < deadline) {
+    run.guard();
+    for (const id of page.newResultIds([...seen])) {
+      seen.add(id);
+      await page.openDetail(id);
+      const media = page.readDetail(spec.prompt ? [spec.prompt] : []);
+      await page.backToGrid(spec.flow_project_url);
+      if (spec.kind === 'upload' || media.prompt !== null) {
+        await deliver(run, media);
+        return 'delivered';
+      }
+    }
+    const fresh = page.failureTexts().filter((text) => !failuresBefore.includes(text));
+    if (fresh.length) {
+      run.fail('FLOW_REJECTED', 'Flow shows a failed result for this job', fresh[0] ?? null);
+      return 'delivered';
+    }
+    if (clock.now() - lastStatus >= STATUS_EVERY_MS) {
+      host.send({ type: 'job.status', job_id: spec.job_id, percent: page.progressPercent() });
+      lastStatus = clock.now();
+    }
+    await clock.sleep(POLL_MS);
+  }
+  return 'timeout';
+}
+
+async function runUpload(run: JobRun): Promise<void> {
+  const { page, host, spec } = run;
+  if (!spec.upload) throw new FlowUiError('Upload job without a file');
+  const bytes = await host.fetchUpload(spec.upload.file_url);
+  const known = page.resultIds();
+  const failures = page.failureTexts();
+  const decision = await host.submitIntent({ type: 'job.submit_intent', job_id: spec.job_id, visible_cost: 0, model_label: null, known_media_ids: known.slice(0, 500) });
+  if (!decision.allowed) return;
+  await page.uploadFile(new File([bytes], spec.upload.file_name, { type: spec.upload.mime }));
+  host.send({ type: 'job.submitted', job_id: spec.job_id, accepted: true });
+  if ((await watchForResult(run, known, failures)) === 'timeout') run.fail('TIMEOUT', 'The upload did not appear in the project');
+}
+
+/**
+ * The `click` driver for one job: prepare the composer (Flow Agent off,
+ * settings, attachments, prompt), get the server to record the submit intent
+ * and check the credit ceiling, click Generate once with a real click,
+ * confirm Flow took it (prompt box clears), then find, verify and download
+ * the result. Nothing here retries a submit.
+ */
+export async function runClickJob(page: FlowPage, host: DriverHost, spec: ClickJobSpec): Promise<void> {
+  const run = new JobRun(page, host, spec);
+  let phase: 'prepare' | 'after_submit' = 'prepare';
+  try {
+    await ensureProjectGrid(page, spec.flow_project_url);
+    run.guard();
+    await page.setAgentPanel(false);
+    if (spec.kind === 'upload') {
+      await runUpload(run);
+      return;
+    }
+    const known = page.resultIds();
+    const failures = page.failureTexts();
+    if (spec.kind === 'edit_image') {
+      if (!spec.source?.media_id) throw new FlowUiError('Edit job without a source image');
+      await page.openDetail(spec.source.media_id);
+    }
+    await page.clearComposer();
+    const settings = spec.kind === 'edit_image' ? { cost: page.visibleCost(), label: spec.model_label } : await applySettings(run);
+    await attachInputs(run);
+    await page.typePrompt(spec.prompt);
+    run.guard();
+
+    const decision = await host.submitIntent({
+      type: 'job.submit_intent',
+      job_id: spec.job_id,
+      visible_cost: settings.cost,
+      model_label: settings.label,
+      known_media_ids: known.slice(0, 500),
+    });
+    if (!decision.allowed) return; // the server failed or paused the job; nothing was clicked
+    phase = 'after_submit';
+    const click = await host.realClick('submit');
+    if (!click.ok) {
+      run.fail(click.code, click.message);
+      return;
+    }
+    const accepted = await page.waitFor(() => {
+      try {
+        return page.composerText() === '';
+      } catch {
+        return false;
+      }
+    }, ACCEPT_TIMEOUT_MS);
+    host.send({ type: 'job.submitted', job_id: spec.job_id, accepted: accepted === true });
+    if (!accepted) return;
+    if (spec.kind === 'edit_image') await page.backToGrid(spec.flow_project_url);
+    if ((await watchForResult(run, known, failures)) === 'timeout') {
+      run.fail('TIMEOUT', `No result within ${spec.timeout_s}s; it may still appear in Flow`);
+    }
+  } catch (error) {
+    const failure = failureFor(error, phase);
+    if (failure) run.fail(failure.code, failure.message);
+  }
+}
+
+/**
+ * The outcome of a submitted job is unknown (the extension or server
+ * restarted). Look for its result among cards that were not there before the
+ * click; never submit again.
+ */
+export async function reconcileClickJob(page: FlowPage, host: DriverHost, spec: ClickJobSpec, known: readonly string[]): Promise<void> {
+  const run = new JobRun(page, host, spec);
+  try {
+    await ensureProjectGrid(page, spec.flow_project_url);
+    run.guard();
+    await page.setAgentPanel(false);
+    if ((await watchForResult(run, known, page.failureTexts())) === 'timeout') {
+      run.fail('RECONCILE_NOT_FOUND', 'No result for this job in Flow; it was not resubmitted. Check Flow and retry manually if needed.');
+    }
+  } catch (error) {
+    if (error instanceof Stopped) return;
+    const failure = failureFor(error, 'after_submit');
+    if (failure) run.fail(failure.code === 'DOWNLOAD_FAILED' ? 'RECONCILE_NOT_FOUND' : failure.code, failure.message);
+  }
+}

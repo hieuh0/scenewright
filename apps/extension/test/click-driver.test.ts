@@ -1,0 +1,188 @@
+// @vitest-environment happy-dom
+// @vitest-environment-options {"url":"https://flow.google.com/project/72da1ed2-b6c8-4b31-aae9-fecaf509cf67"}
+import { beforeEach, describe, expect, it } from 'vitest';
+import type { ClickJobSpec } from '@scenewright/shared';
+import { reconcileClickJob, runClickJob } from '../src/content/click-driver.js';
+import { FlowPage } from '../src/flow/flow-page.js';
+import { labelsFor } from '../src/flow/labels.js';
+import { FakeFlow, PROJECT_URL, TestHost, installLayout, newId, type Media } from './fake-flow.js';
+
+const PIP: Media = { id: newId(), prompt: 'A fox in a yellow raincoat', title: 'Fox wearing yellow raincoat standing', width: 768, height: 1376, ingredients: 0 };
+const MIRA: Media = { id: newId(), prompt: 'An otter captain', title: 'Otter wearing jacket and cap', width: 768, height: 1376, ingredients: 0 };
+
+let flow: FakeFlow;
+let host: TestHost;
+let page: FlowPage;
+
+beforeEach(() => {
+  installLayout();
+  flow = new FakeFlow(document, [PIP, MIRA]);
+  host = new TestHost(flow);
+  page = new FlowPage(document, labelsFor('en'), host.clock);
+});
+
+function spec(over: Partial<ClickJobSpec> = {}): ClickJobSpec {
+  return {
+    job_id: 'job-1',
+    kind: 'image',
+    flow_project_url: PROJECT_URL,
+    ui_language: 'en',
+    prompt: 'Pip and Mira shake hands on the pier',
+    aspect: '9:16',
+    model_label: 'Nano Banana 2.1',
+    ingredients: [
+      { name: 'Pip', title: PIP.title, media_id: PIP.id },
+      { name: 'Captain Mira', title: MIRA.title, media_id: MIRA.id },
+    ],
+    source: null,
+    video: null,
+    upload: null,
+    timeout_s: 300,
+    ...over,
+  };
+}
+
+describe('click driver', () => {
+  it('turns Flow Agent off, prepares the composer, records the intent, clicks once and downloads the new top card', async () => {
+    flow.$('#agent-toggle').click(); // the agent panel was left open
+    flow.log.length = 0;
+    await runClickJob(page, host, spec());
+
+    expect(flow.log.indexOf('agent-close')).toBe(0); // before touching settings
+    expect(flow.submissions).toHaveLength(1);
+    expect(flow.submissions[0]).toMatchObject({
+      prompt: 'Pip and Mira shake hands on the pier',
+      settings: { mode: 'image Image', aspect: 'crop_9_16 9:16', n: 'x1' },
+      attached: [`ingredient:${PIP.title}`, `ingredient:${MIRA.title}`],
+    });
+    expect(host.events.filter((e) => e !== 'job.status')).toEqual(['submit_intent', 'real-click', 'job.submitted', 'job.downloaded']);
+    expect(host.of('job.submit_intent')[0]).toMatchObject({ known_media_ids: [PIP.id, MIRA.id], visible_cost: null, model_label: 'Nano Banana 2.1' });
+    expect(host.of('job.submitted')[0]?.accepted).toBe(true);
+    const done = host.of('job.downloaded')[0]!;
+    const created = flow.media[0]!;
+    expect(done.media).toEqual({
+      media_id: created.id,
+      title: created.title,
+      prompt: 'Pip and Mira shake hands on the pier',
+      ingredient_count: 2,
+      width: 768,
+      height: 1376,
+      status: 'ready',
+      failure_text: null,
+    });
+    expect(done.file_path).toBe(`/Users/me/Downloads/${created.id}.png`);
+    expect(flow.downloads).toEqual([created.id]);
+  });
+
+  it('never clicks when the server refuses the submit intent', async () => {
+    host.decision = { allowed: false, reason: 'queue is paused' };
+    await runClickJob(page, host, spec());
+    expect(host.events).toEqual(['submit_intent']);
+    expect(flow.submissions).toHaveLength(0);
+  });
+
+  it('fails without retrying when the user cancels the debugger bar', async () => {
+    host.clickResult = { ok: false, code: 'DEBUGGER_CANCELED', message: 'Cancelled' };
+    await runClickJob(page, host, spec());
+    expect(host.events).toEqual(['submit_intent', 'real-click', 'job.failed']);
+    expect(host.of('job.failed')[0]?.code).toBe('DEBUGGER_CANCELED');
+  });
+
+  it('reports a warning and stops when Flow shows unusual activity after the click', async () => {
+    flow.behaviour.restrictAfterSubmit = 'We noticed unusual activity from your account';
+    await runClickJob(page, host, spec());
+    expect(host.of('warning')[0]).toMatchObject({ kind: 'unusual_activity', job_id: 'job-1' });
+    expect(host.of('job.downloaded')).toHaveLength(0);
+    expect(host.of('job.failed')).toHaveLength(0);
+  });
+
+  it('refuses to start before submitting when a warning is already visible', async () => {
+    flow.$('#notice').textContent = 'Complete the captcha to continue';
+    await runClickJob(page, host, spec());
+    expect(host.events).toEqual(['warning']);
+    expect(host.of('warning')[0]?.kind).toBe('captcha');
+  });
+
+  it('reports a failed result card with its text', async () => {
+    flow.behaviour.fail = 'This generation might violate our policies';
+    await runClickJob(page, host, spec());
+    expect(host.of('job.failed')[0]).toMatchObject({ code: 'FLOW_REJECTED', failure_text: 'This generation might violate our policies' });
+  });
+
+  it('fails the job when a reference title is missing from the project', async () => {
+    await runClickJob(page, host, spec({ ingredients: [{ name: 'Ghost', title: 'Nobody here', media_id: null }] }));
+    expect(host.of('job.failed')[0]).toMatchObject({ code: 'ASSET_NOT_FOUND' });
+    expect(host.events).not.toContain('submit_intent');
+  });
+
+  it('sets up an Omni first+last frame video', async () => {
+    await runClickJob(
+      page,
+      host,
+      spec({
+        kind: 'i2v',
+        model_label: 'Omni 1.2 Flash',
+        ingredients: [],
+        video: {
+          mode: 'first_last',
+          duration_s: 8,
+          resolution: '720p',
+          start: { name: 'scene 1', title: PIP.title, media_id: PIP.id },
+          end: { name: 'scene 2', title: MIRA.title, media_id: MIRA.id },
+        },
+      }),
+    );
+    expect(flow.submissions[0]).toMatchObject({
+      settings: { mode: 'videocam Video', sub: 'crop_free Frames', aspect: 'crop_9_16 9:16', res: '720p', n: 'x1' },
+      attached: [`start:${PIP.title}`, `end:${MIRA.title}`],
+      length: '8',
+      model: 'Omni 1.2 Flash',
+    });
+    expect(host.of('job.downloaded')).toHaveLength(1);
+  });
+
+  it('wrong project tab: fails before doing anything', async () => {
+    await runClickJob(page, host, spec({ flow_project_url: 'https://flow.google.com/project/00000000-0000-4000-8000-000000000000' }));
+    expect(host.events).toEqual(['job.failed']);
+    expect(host.of('job.failed')[0]?.code).toBe('WRONG_PROJECT');
+  });
+});
+
+describe('reconcile after a reconnect', () => {
+  it('finds the result among new cards by prompt and downloads it without submitting', async () => {
+    const known = flow.media.map((m) => m.id);
+    flow.add({ prompt: 'Somebody else made this', title: 'Other', width: 768, height: 1376, ingredients: 0 });
+    const ours = flow.add({ prompt: 'Pip and Mira shake hands on the pier', title: 'Shake', width: 768, height: 1376, ingredients: 2 });
+    await reconcileClickJob(page, host, spec(), known);
+    expect(host.events).toEqual(['job.downloaded']);
+    expect(host.of('job.downloaded')[0]?.media.media_id).toBe(ours.id);
+    expect(flow.submissions).toHaveLength(0);
+  });
+
+  it('reports RECONCILE_NOT_FOUND and never submits when nothing matches', async () => {
+    await reconcileClickJob(page, host, spec({ timeout_s: 30 }), flow.media.map((m) => m.id));
+    expect(host.events.filter((e) => e !== 'job.status')).toEqual(['job.failed']);
+    expect(host.of('job.failed')[0]?.code).toBe('RECONCILE_NOT_FOUND');
+    expect(flow.submissions).toHaveLength(0);
+  });
+});
+
+describe('FlowPage', () => {
+  it('only treats /edit/<uuid> links as results (never counts images)', () => {
+    expect(document.querySelectorAll('img').length).toBe(3); // two results plus a stale video thumbnail
+    expect(page.resultIds()).toEqual([PIP.id, MIRA.id]);
+  });
+
+  it('refuses to locate Generate while covered or disabled', () => {
+    flow.$('#box').textContent = 'x';
+    flow.$('#box').dispatchEvent(new Event('input'));
+    expect(page.submitRect()).toEqual({ x: 710, y: 705, width: 32, height: 32 });
+    document.elementFromPoint = () => flow.$('#trigger');
+    expect(() => page.submitRect()).toThrow(/covered/);
+  });
+
+  it('classifies warnings', () => {
+    flow.$('#notice').textContent = 'Some extensions that modify this page may stop Flow from working';
+    expect(page.restriction()?.kind).toBe('extension_warning');
+  });
+});

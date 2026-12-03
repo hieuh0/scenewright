@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "Scenewright",
+  "version": "0.1.0",
+  "description": "Drives the visible Google Flow UI like a user for a local Scenewright server: one job at a time, real clicks only for Generate, stops on any Flow warning.",
+  "minimum_chrome_version": "120",
+  "permissions": ["debugger", "downloads", "notifications", "storage"],
+  "host_permissions": ["https://flow.google.com/*", "http://127.0.0.1/*"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://flow.google.com/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_title": "Scenewright"
+  }
+}

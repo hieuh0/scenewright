@@ -1,0 +1,105 @@
+import type { FlowAspect, UiLanguage, VideoResolution } from '@scenewright/shared';
+
+/**
+ * Every selector and label the drivers use, in one place. Controls are found
+ * by accessible role and name (aria-label, then visible text), never by CSS
+ * class. Entries marked "seen 03/12" were observed in the live English UI
+ * during the spike; the rest still need a live check (see the phase report).
+ */
+export interface FlowLabels {
+  /** Prompt box (main composer, or the Flow Agent chat box while its panel is open). Seen 03/12. */
+  composerTextbox: RegExp;
+  /** Generate button beside the composer. Seen 03/12. */
+  submitButton: RegExp;
+  /** Opens the generation settings panel. Seen 03/12. */
+  settingsTrigger: RegExp;
+  /** Toggles the Flow Agent panel. Seen 03/12. */
+  agentToggle: RegExp;
+  /** A control that only exists while the Flow Agent panel is open. Seen 03/12. */
+  agentPanelMarker: RegExp;
+  /** Settings radios. Seen 03/12 (names carry a Material icon word before the label). */
+  mode: { image: RegExp; video: RegExp };
+  videoMode: { frames: RegExp; ingredients: RegExp };
+  aspect: Record<FlowAspect, RegExp>;
+  singleOutput: RegExp;
+  resolution: Record<VideoResolution, RegExp>;
+  lengthInput: RegExp;
+  modelFamily: RegExp;
+  /** Composer attachments. Ingredient button seen 03/12; frame slots and picker unverified. */
+  addIngredients: RegExp;
+  frameStart: RegExp;
+  frameEnd: RegExp;
+  assetPickerHeading: RegExp;
+  addToPrompt: RegExp;
+  clearPrompt: RegExp;
+  /** Result card menu: "More options" > "Download" > "1K Original size". Seen 03/12 for images. */
+  moreOptions: RegExp;
+  download: RegExp;
+  downloadImage: RegExp;
+  downloadVideo: RegExp;
+  /** Upload: "Add media menu" seen 03/12; the upload item is unverified. */
+  addMedia: RegExp;
+  uploadItem: RegExp;
+  /** alt text of reference thumbnails on a result's detail page. Seen 03/12. */
+  ingredientImageAlt: string;
+  /** Result links: /project/<project>/edit/<media uuid>. Seen 03/12. */
+  editLink: RegExp;
+  detailTitleSelector: string;
+  /** Warnings that pause the whole queue (wording from Flow Kit's browser.js plus English). */
+  restriction: { unusual_activity: RegExp; captcha: RegExp; extension_warning: RegExp };
+  /** A failed result card or detail page. Unverified wording. */
+  failure: RegExp;
+  /** Flow Agent replies. "I will generate ..." then a completion message; seen 03/12 in spirit, wording varies. */
+  agentDone: RegExp;
+  agentError: RegExp;
+  /** Credit cost shown for the current settings, if Flow shows one. Unverified (the Chinese UI showed "N 个点数"). */
+  creditCost: RegExp;
+  percent: RegExp;
+}
+
+const EN: FlowLabels = {
+  composerTextbox: /^What do you want to create\?$/,
+  submitButton: /^Start generation$/,
+  settingsTrigger: /^Settings trigger$/,
+  agentToggle: /^Flow Agent$/,
+  agentPanelMarker: /^Open session history$/,
+  mode: { image: /(^|\s)Image$/, video: /(^|\s)Video$/ },
+  videoMode: { frames: /(^|\s)Frames$/, ingredients: /(^|\s)Ingredients$/ },
+  aspect: { '9:16': /(^|\s)9:16$/, '16:9': /(^|\s)16:9$/ },
+  singleOutput: /^x1$/,
+  resolution: { '360p': /^360p(\s|$)/, '720p': /^720p(\s|$)/ },
+  lengthInput: /^Length$/,
+  modelFamily: /^Select model family$/,
+  addIngredients: /^Add ingredients to the prompt box$/,
+  frameStart: /^Start$/,
+  frameEnd: /^End$/,
+  assetPickerHeading: /^(Select|Choose) (an? )?(frame |reference )?(image|asset|media|ingredient)/i,
+  addToPrompt: /^Add to prompt$/i,
+  clearPrompt: /^Clear prompt$/i,
+  moreOptions: /^More options$/,
+  download: /^Download$/,
+  downloadImage: /^1K Original size$/,
+  downloadVideo: /Original size/i,
+  addMedia: /^Add media menu$/,
+  uploadItem: /^(file_upload |upload )?Upload/i,
+  ingredientImageAlt: 'Ingredient image',
+  editLink: /\/edit\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/,
+  detailTitleSelector: 'h1, h2, [role="heading"]',
+  restriction: {
+    unusual_activity: /unusual activity|hoạt động bất thường|异常活动/i,
+    captcha: /captcha|verify (that )?you('re| are) (not a robot|human)/i,
+    extension_warning:
+      /extensions? (that )?(modify|change|interfere)|extension.{0,50}(modif|interfer)|tiện ích.{0,30}(sửa|thay đổi)|(?:修改|更改|改动).{0,16}(?:网页|页面).{0,16}(?:扩展|插件)/i,
+  },
+  failure: /generation failed|failed to generate|could ?n['’]?t generate|unable to generate|violat|against our polic|policies/i,
+  agentDone: /\b(I['’]ve|I have) (now )?(generated|created|finished)|\b(all|both) (\d+ |of the )?(images?|videos?) (are|have been) (generated|created|ready)|generated all/i,
+  agentError: /something went wrong|an error occurred|(I can['’]?not|I can['’]t|I couldn['’]t|I was unable to|I'm unable to) (generate|create|complete|find)/i,
+  creditCost: /(\d+)\s*credits?\b/i,
+  percent: /\b(\d{1,3})\s?%/,
+};
+
+const LABELS: Record<UiLanguage, FlowLabels> = { en: EN };
+
+export function labelsFor(language: UiLanguage): FlowLabels {
+  return LABELS[language];
+}
