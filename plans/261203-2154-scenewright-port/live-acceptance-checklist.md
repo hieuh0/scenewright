@@ -10,6 +10,22 @@ và 7 của [plan](plan.md). Chi tiết kỹ thuật nằm ở các báo cáo tr
       (cổng `SCENEWRIGHT_PORT`, mặc định 8787).
 - [ ] Nạp `apps/extension/dist` dạng unpacked trong Chrome. Chrome chấp nhận
       extension, badge và thông báo hoạt động.
+- [ ] Ghép cặp extension: mở `chrome://extensions`, bật Developer mode, chép ID của
+      Scenewright, rồi chạy `scenewright pair-extension <id>` (hoặc khởi động server
+      với `SCENEWRIGHT_EXTENSION_ID=<id>`). `GET /queue` phải báo
+      `extension_connected: true`. Nạp extension từ thư mục khác thì ID đổi và phải
+      ghép lại.
+- [ ] Request có `Host: evil.example:8787` bị từ chối với mã 421. Nếu chạy dashboard
+      bằng Vite dev, khởi động API với `SCENEWRIGHT_DASHBOARD_DEV=1`.
+- [ ] File Flow tải về khớp bộ lọc tải xuống (gốc Flow, `blob:` của Flow,
+      `storage.googleapis.com`, `*.googleusercontent.com`, `labs.google`, hoặc referrer
+      là Flow). Nếu không khớp, job báo không tìm thấy file; sửa
+      `apps/extension/src/background/downloads.ts`.
+- [ ] Ngoài trần credit mỗi job, trần cả lô `max_credits_per_batch` (mặc định 500)
+      phù hợp với tài khoản.
+- [ ] Captcha chỉ hiện trong iframe reCAPTCHA (không có chữ trên trang chính) có được
+      phát hiện không. Nếu không, ghi lại để quyết cách phát hiện mà vẫn giữ ràng
+      buộc 2.
 - [ ] Khai giá credit ước tính cho từng model qua `PATCH /queue/config`
       (`credit_cost_estimates`). Chưa khai thì mọi lệnh tạo bị chặn với
       `CREDIT_COST_UNKNOWN`. Đây là chủ ý, do ràng buộc 7.
