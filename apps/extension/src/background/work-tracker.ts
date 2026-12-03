@@ -92,13 +92,6 @@ export class WorkTracker {
     return this.deliver();
   }
 
-  /** Forget the work (it ended, was refused or aborted). Returns the tab it ran in. */
-  clear(): number | null {
-    const tabId = this.work?.tabId ?? null;
-    this.work = null;
-    return tabId;
-  }
-
   /** Forget the work only if it is the named unit. */
   clearIf(ids: WorkIds): boolean {
     const held = this.ids();

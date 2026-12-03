@@ -151,7 +151,7 @@ describe('the work held by the background', () => {
     expect(h.tracker.runs(8, 'doc-1', job)).toBe(false); // another tab
     expect(h.tracker.runs(TAB, 'doc-1', { job_id: 'job-2', batch_id: null })).toBe(false); // another unit
     expect(h.tracker.runs(TAB, 'doc-1', { job_id: null, batch_id: null })).toBe(false);
-    h.tracker.clear();
+    expect(h.tracker.clearIf(job)).toBe(true);
     expect(h.tracker.runs(TAB, 'doc-1', job)).toBe(false);
   });
 
