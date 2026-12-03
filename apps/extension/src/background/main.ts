@@ -4,6 +4,7 @@ import { isRunnable } from '../runtime-messages.js';
 import { chromeDebugger, pressEnter, withInputDebugger } from './cdp-input.js';
 import { DownloadWatcher } from './downloads.js';
 import { planHumanClick, runClickPlan, type Point } from './human-mouse.js';
+import { UNREACHABLE, disconnectBadge } from './pairing-hint.js';
 import { SelfCheckPoller, runSelfCheckInTab, type TabsApi } from './self-check-poller.js';
 import { ServerLink } from './server-link.js';
 
@@ -20,6 +21,8 @@ let current: { message: RunnableMessage; tabId: number | null } | null = null;
 let lastPointer: Point | null = null;
 let lastProjectUrl: string | null = null;
 let selfCheck: SelfCheckPoller | null = null;
+let serverBaseUrl: string | null = null;
+let closeProbe = 0;
 
 const TERMINAL = new Set(['job.downloaded', 'job.uploaded', 'job.failed', 'batch.done', 'batch.failed', 'warning']);
 
@@ -146,7 +149,18 @@ function onServerClose(): void {
   decisions.clear();
   void abortCurrent();
   selfCheck?.stop();
-  void setBadge('OFF', '#5f6368', 'Scenewright server not reachable on 127.0.0.1');
+  void setBadge(UNREACHABLE.text, UNREACHABLE.color, UNREACHABLE.title);
+  void explainDisconnect();
+}
+
+/** Replace the generic "not reachable" badge with the real reason when the server is up (e.g. not paired). */
+async function explainDisconnect(): Promise<void> {
+  if (!serverBaseUrl) return;
+  const probe = ++closeProbe;
+  const badge = await disconnectBadge({ baseUrl: serverBaseUrl, extensionId: chrome.runtime.id, fetch: (input, init) => fetch(input, init) });
+  // A newer close, or a reconnect, owns the badge now.
+  if (probe !== closeProbe || link?.open) return;
+  await setBadge(badge.text, badge.color, badge.title);
 }
 
 function awaitDecision(key: string, message: ExtensionMessage): Promise<Decision> {
@@ -249,8 +263,9 @@ const selfCheckTabs: TabsApi = {
 async function start(): Promise<void> {
   const stored = await chrome.storage.local.get('serverPort');
   const port = Number(stored.serverPort) || DEFAULT_PORT;
+  serverBaseUrl = `http://127.0.0.1:${port}`;
   selfCheck = new SelfCheckPoller({
-    baseUrl: `http://127.0.0.1:${port}`,
+    baseUrl: serverBaseUrl,
     fetch: (input, init) => fetch(input, init),
     sleep,
     log: (message) => console.warn(message),
