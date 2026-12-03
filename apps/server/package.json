@@ -4,6 +4,9 @@
   "private": true,
   "type": "module",
   "main": "./dist/index.js",
+  "bin": {
+    "scenewright": "./dist/cli.js"
+  },
   "exports": {
     ".": {
       "types": "./dist/app.d.ts",
@@ -18,12 +21,15 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@fastify/websocket": "^11.3.8",
     "@scenewright/shared": "workspace:*",
     "better-sqlite3": "^13.2.0",
     "fastify": "^5.12.8",
+    "ws": "^8.23.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/better-sqlite3": "^9.6.0"
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/ws": "^8.18.2"
   }
 }

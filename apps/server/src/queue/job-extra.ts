@@ -1,0 +1,29 @@
+import { z } from 'zod';
+import { FlowAssetRefSchema, IdSchema, VideoSettingsSchema } from '@scenewright/shared';
+
+/** What a finished job updates: an entity's reference image or a scene slot. */
+export const JobTargetSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('entity'), entity_id: IdSchema }),
+  z.object({ type: z.literal('scene'), scene_id: IdSchema, slot: z.enum(['image', 'video']) }),
+]);
+export type JobTarget = z.infer<typeof JobTargetSchema>;
+
+/**
+ * The `extra` column of a queue job: everything the click driver needs beyond
+ * the prompt, plus the target that receives the result.
+ */
+export const JobExtraSchema = z.object({
+  target: JobTargetSchema.nullable().default(null),
+  model_label: z.string().nullable().default(null),
+  ingredients: z.array(FlowAssetRefSchema).default([]),
+  source: FlowAssetRefSchema.nullable().default(null),
+  video: VideoSettingsSchema.nullable().default(null),
+  upload: z.object({ path: z.string().min(1), mime: z.string().min(1), file_name: z.string().min(1) }).nullable().default(null),
+});
+export type JobExtra = z.infer<typeof JobExtraSchema>;
+export type JobExtraInput = z.input<typeof JobExtraSchema>;
+
+export function parseJobExtra(raw: unknown): JobExtra | null {
+  const parsed = JobExtraSchema.safeParse(raw ?? {});
+  return parsed.success ? parsed.data : null;
+}

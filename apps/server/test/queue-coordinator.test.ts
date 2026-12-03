@@ -1,0 +1,343 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Entity, Project, QueueJob, Scene } from '@scenewright/shared';
+import { json } from './helpers.js';
+import {
+  FakeExtension,
+  createQueueTestEnv,
+  getJob,
+  listJobs,
+  observed,
+  seedProject,
+  seedVideo,
+  uuid,
+  writePng,
+  type QueueTestEnv,
+} from './queue-helpers.js';
+
+let env: QueueTestEnv;
+let project: Project;
+let entities: Entity[];
+
+beforeEach(async () => {
+  env = await createQueueTestEnv();
+  ({ project, entities } = await seedProject(env.app));
+});
+afterEach(async () => {
+  await env.cleanup();
+});
+
+const entity = (name: string) => entities.find((e) => e.name === name) as Entity;
+
+async function connect(id: string): Promise<FakeExtension> {
+  const ext = new FakeExtension(id);
+  env.app.queue.connect(ext);
+  await env.app.queue.receive(ext, { type: 'hello', extension_version: '0.1.0', flow_tab_url: null });
+  return ext;
+}
+
+async function queueReferences(driver: 'click' | 'agent', ids?: string[]): Promise<QueueJob[]> {
+  const result = json<{ queued: QueueJob[] }>(
+    await env.app.inject({
+      method: 'POST',
+      url: `/projects/${project.id}/reference-images`,
+      payload: { driver, ...(ids ? { entity_ids: ids } : {}) },
+    }),
+    202,
+  );
+  return result.queued;
+}
+
+const submitIntent = (jobId: string, cost: number | null = 5) => ({
+  type: 'job.submit_intent',
+  job_id: jobId,
+  visible_cost: cost,
+  model_label: 'Nano Banana Pro',
+  known_media_ids: [uuid(90)],
+});
+
+describe('click jobs', () => {
+  it('reconciles a job after the extension disconnects mid-job, without a second submit', async () => {
+    const [job] = await queueReferences('click', [entity('Pip').id]);
+    const first = await connect('ext-1');
+    await vi.waitFor(() => expect(first.of('job.assign')).toHaveLength(1));
+    expect(first.of('job.assign')[0]?.job).toMatchObject({
+      job_id: job?.id,
+      aspect: '9:16',
+      flow_project_url: 'https://flow.google.com/project/72da1ed2-b6c8-4b31-aae9-fecaf509cf67',
+    });
+
+    await env.app.queue.receive(first, submitIntent(job!.id));
+    expect(first.of('job.submit_decision')).toEqual([{ type: 'job.submit_decision', job_id: job!.id, allowed: true, reason: null }]);
+    env.app.queue.disconnect(first); // the click may or may not have reached Flow
+
+    await vi.waitFor(async () => expect((await getJob(env.app, job!.id)).claimed_by).toBeNull());
+    expect(await getJob(env.app, job!.id)).toMatchObject({ status: 'RUNNING', known_media_ids: [uuid(90)] });
+
+    const second = await connect('ext-2');
+    await vi.waitFor(() => expect(second.of('job.reconcile')).toHaveLength(1));
+    expect(second.of('job.reconcile')[0]).toMatchObject({ known_media_ids: [uuid(90)], job: { job_id: job!.id } });
+    expect(second.of('job.assign')).toHaveLength(0);
+
+    // A stale extension trying to submit again is refused.
+    await env.app.queue.receive(second, submitIntent(job!.id));
+    expect(second.of('job.submit_decision')[0]).toMatchObject({ allowed: false });
+
+    const file = writePng(join(env.downloads, 'Fox_in_raincoat_1a2b3c4d.png'), 768, 1376);
+    await env.app.queue.receive(second, {
+      type: 'job.downloaded',
+      job_id: job!.id,
+      media: observed(1, { title: 'Fox in raincoat' }),
+      file_path: file,
+    });
+    const done = await getJob(env.app, job!.id);
+    expect(done).toMatchObject({ status: 'SUCCEEDED', media_id: uuid(1), flow_title: 'Fox in raincoat' });
+    expect(done.output_path).toMatch(new RegExp(`^${env.output}/harbor_tales_${project.id.slice(0, 8)}/ref-`));
+    expect(existsSync(done.output_path!)).toBe(true);
+    const pip = json<Entity>(await env.app.inject({ method: 'GET', url: `/entities/${entity('Pip').id}` }), 200);
+    expect(pip).toMatchObject({ media_id: uuid(1), reference_image_url: done.output_path });
+    const assets = json<{ role: string; title: string }[]>(await env.app.inject({ method: 'GET', url: `/projects/${project.id}/flow-assets` }), 200);
+    expect(assets).toEqual([expect.objectContaining({ role: 'reference', title: 'Fox in raincoat', media_id: uuid(1) })]);
+    // Exactly one assignment ever went out for this job.
+    expect([...first.of('job.assign'), ...second.of('job.assign')]).toHaveLength(1);
+  });
+
+  it('re-queues a job that never reached a submit intent and assigns it again', async () => {
+    const [job] = await queueReferences('click', [entity('Pip').id]);
+    const first = await connect('ext-1');
+    await vi.waitFor(() => expect(first.of('job.assign')).toHaveLength(1));
+    env.app.queue.disconnect(first);
+    const second = await connect('ext-2');
+    await vi.waitFor(() => expect(second.of('job.assign')).toHaveLength(1));
+    expect(second.of('job.reconcile')).toHaveLength(0);
+    expect((await getJob(env.app, job!.id)).status).toBe('CLAIMED');
+  });
+
+  it('runs one job at a time', async () => {
+    const jobs = await queueReferences('click');
+    expect(jobs).toHaveLength(3);
+    const ext = await connect('ext-1');
+    await vi.waitFor(() => expect(ext.of('job.assign')).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(ext.of('job.assign')).toHaveLength(1);
+    const current = ext.of('job.assign')[0]!.job.job_id;
+    await env.app.queue.receive(ext, { type: 'job.failed', job_id: current, code: 'PREPARE_FAILED', message: 'composer missing', failure_text: null });
+    await vi.waitFor(() => expect(ext.of('job.assign')).toHaveLength(2));
+    expect((await getJob(env.app, current)).status).toBe('FAILED');
+    // No automatic retry: the failed job is not assigned again.
+    expect(ext.of('job.assign')[1]!.job.job_id).not.toBe(current);
+  });
+
+  it('refuses a submit above the credit ceiling or with an unknown cost', async () => {
+    const jobs = await queueReferences('click', [entity('Pip').id, entity('Captain Mira').id]);
+    const ext = await connect('ext-1');
+    await vi.waitFor(() => expect(ext.of('job.assign')).toHaveLength(1));
+    await env.app.queue.receive(ext, submitIntent(jobs[0]!.id, 80));
+    expect(ext.of('job.submit_decision')[0]).toMatchObject({ allowed: false });
+    expect(ext.of('job.submit_decision')[0]!.reason).toContain('above the ceiling of 50');
+    expect(await getJob(env.app, jobs[0]!.id)).toMatchObject({ status: 'FAILED', error_code: 'CREDIT_CEILING', submit_intent_at: null });
+
+    await vi.waitFor(() => expect(ext.of('job.assign')).toHaveLength(2));
+    await env.app.queue.receive(ext, { ...submitIntent(jobs[1]!.id, null), model_label: 'Some Unpriced Model' });
+    expect(await getJob(env.app, jobs[1]!.id)).toMatchObject({ status: 'FAILED', error_code: 'CREDIT_COST_UNKNOWN' });
+  });
+
+  it('turns a policy rejection into UNSAFE_GENERATION with prompt-fix guidance and no retry', async () => {
+    const [job] = await queueReferences('click', [entity('Pip').id]);
+    const ext = await connect('ext-1');
+    await vi.waitFor(() => expect(ext.of('job.assign')).toHaveLength(1));
+    await env.app.queue.receive(ext, submitIntent(job!.id));
+    await env.app.queue.receive(ext, { type: 'job.submitted', job_id: job!.id, accepted: true });
+    await env.app.queue.receive(ext, {
+      type: 'job.failed',
+      job_id: job!.id,
+      code: 'FLOW_REJECTED',
+      message: 'result card failed',
+      failure_text: 'This generation might violate our policies',
+    });
+    const failed = await getJob(env.app, job!.id);
+    expect(failed.error_code).toBe('UNSAFE_GENERATION');
+    expect(failed.error_message).toContain('three-quarter profile');
+    expect((await listJobs(env.app)).filter((j) => j.status === 'QUEUED')).toHaveLength(0);
+  });
+});
+
+describe('pause on a Flow warning', () => {
+  it('pauses the whole queue, keeps remaining jobs pending, and only an explicit resume continues', async () => {
+    const jobs = await queueReferences('click');
+    const ext = await connect('ext-1');
+    await vi.waitFor(() => expect(ext.of('job.assign')).toHaveLength(1));
+    const current = ext.of('job.assign')[0]!.job.job_id;
+
+    await env.app.queue.receive(ext, {
+      type: 'warning',
+      kind: 'unusual_activity',
+      text: 'We noticed unusual activity',
+      job_id: current,
+      batch_id: null,
+    });
+    expect(ext.of('queue.paused')[0]?.pause).toMatchObject({ paused: true, reason: 'unusual_activity', job_id: current });
+    // The job had no submit intent, so it simply waits in the queue again; so do the others.
+    for (const job of jobs) expect((await getJob(env.app, job.id)).status).toBe('QUEUED');
+    const requests = env.app.db.prepare("SELECT status FROM request WHERE project_id = ?").all(project.id) as { status: string }[];
+    expect(requests.every((r) => r.status === 'PENDING')).toBe(true);
+
+    // Neither time, a new connection, a submit, nor a config change unpauses it.
+    env.app.queue.kick();
+    const again = await connect('ext-2');
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(again.of('job.assign')).toHaveLength(0);
+    expect(again.of('welcome')[0]?.pause.paused).toBe(true);
+    await env.app.queue.receive(again, submitIntent(current));
+    expect(again.of('job.submit_decision')[0]).toMatchObject({ allowed: false });
+    json(await env.app.inject({ method: 'PATCH', url: '/queue/config', payload: { batch_size: 5 } }), 200);
+    expect(json<{ pause: { paused: boolean } }>(await env.app.inject({ method: 'GET', url: '/queue' }), 200).pause.paused).toBe(true);
+
+    // Resume needs an explicit confirmation.
+    expect((await env.app.inject({ method: 'POST', url: '/queue/resume', payload: {} })).statusCode).toBe(400);
+    json(await env.app.inject({ method: 'POST', url: '/queue/resume', payload: { confirm: true } }), 200);
+    await vi.waitFor(() => expect(again.of('job.assign')).toHaveLength(1));
+    expect(again.of('queue.resumed')).toHaveLength(1);
+  });
+
+  it('keeps a submitted job for reconciliation when the warning comes after the click', async () => {
+    const [job] = await queueReferences('click', [entity('Pip').id]);
+    const ext = await connect('ext-1');
+    await vi.waitFor(() => expect(ext.of('job.assign')).toHaveLength(1));
+    await env.app.queue.receive(ext, submitIntent(job!.id));
+    await env.app.queue.receive(ext, { type: 'warning', kind: 'captcha', text: 'reCAPTCHA', job_id: job!.id, batch_id: null });
+    expect(await getJob(env.app, job!.id)).toMatchObject({ status: 'RUNNING', claimed_by: null });
+    json(await env.app.inject({ method: 'POST', url: '/queue/resume', payload: { confirm: true } }), 200);
+    await vi.waitFor(() => expect(ext.of('job.reconcile')).toHaveLength(1));
+    expect(ext.of('job.assign')).toHaveLength(1);
+  });
+
+  it('pauses and resumes from the user API', async () => {
+    const paused = json<{ pause: { reason: string } }>(
+      await env.app.inject({ method: 'POST', url: '/queue/pause', payload: { detail: 'lunch' } }),
+      200,
+    );
+    expect(paused.pause).toMatchObject({ reason: 'user', detail: 'lunch' });
+    await queueReferences('click', [entity('Pip').id]);
+    const ext = await connect('ext-1');
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(ext.of('job.assign')).toHaveLength(0);
+  });
+});
+
+describe('agent batches', () => {
+  async function withReferences(): Promise<void> {
+    // Pip and Mira already have reference images in Flow.
+    const refs = await queueReferences('click', [entity('Pip').id, entity('Captain Mira').id]);
+    const ext = await connect('ext-setup');
+    for (const [index, job] of refs.entries()) {
+      await vi.waitFor(() => expect(ext.of('job.assign')).toHaveLength(index + 1));
+      await env.app.queue.receive(ext, submitIntent(job.id));
+      const file = writePng(join(env.downloads, `ref${index}.png`), 768, 1376);
+      await env.app.queue.receive(ext, {
+        type: 'job.downloaded',
+        job_id: job.id,
+        media: observed(10 + index, { title: index === 0 ? 'Fox wearing yellow raincoat standing' : 'Otter wearing jacket and cap' }),
+        file_path: file,
+      });
+    }
+    env.app.queue.disconnect(ext);
+  }
+
+  it('sends one composed message, verifies results, re-queues a missing prompt as click and flags extras', async () => {
+    await withReferences();
+    const { scenes } = await seedVideo(env.app, project.id, [
+      { prompt: 'Pip waits on the pier', character_names: ['Pip'] },
+      { prompt: 'Mira steers the boat', character_names: ['Captain Mira'] },
+      { prompt: 'Pip and Mira shake hands', character_names: ['Pip', 'Captain Mira'] },
+    ]);
+    const queued = json<{ queued: QueueJob[]; skipped: unknown[] }>(
+      await env.app.inject({ method: 'POST', url: `/videos/${scenes[0]!.video_id}/scene-images`, payload: { orientation: 'VERTICAL' } }),
+      202,
+    );
+    expect(queued.skipped).toEqual([]);
+    expect(queued.queued.map((j) => j.driver)).toEqual(['agent', 'agent', 'agent']);
+    const prompts = queued.queued.map((j) => j.prompt);
+
+    const ext = await connect('ext-1');
+    await vi.waitFor(() => expect(ext.of('batch.assign')).toHaveLength(1));
+    const batch = ext.of('batch.assign')[0]!.batch;
+    expect(batch.items.map((i) => i.key)).toEqual(['P1', 'P2', 'P3']);
+    expect(batch.message).toContain('Generate exactly 3 images');
+    expect(batch.message).toContain('- Pip: "Fox wearing yellow raincoat standing"');
+    expect(batch.message).toContain(`P3 [references: "Fox wearing yellow raincoat standing", "Otter wearing jacket and cap"]: ${prompts[2]}`);
+    expect(ext.of('job.assign')).toHaveLength(0);
+
+    await env.app.queue.receive(ext, { type: 'batch.send_intent', batch_id: batch.batch_id, visible_cost: null, known_media_ids: [uuid(10), uuid(11)] });
+    expect(ext.of('batch.send_decision')[0]).toMatchObject({ allowed: true });
+    // A second send is refused: the batch can only be reconciled from now on.
+    await env.app.queue.receive(ext, { type: 'batch.send_intent', batch_id: batch.batch_id, visible_cost: null, known_media_ids: [] });
+    expect(ext.of('batch.send_decision')[1]).toMatchObject({ allowed: false });
+    await env.app.queue.receive(ext, { type: 'batch.sent', batch_id: batch.batch_id, accepted: true });
+
+    // Flow Agent skipped P2, made P1 and P3, and added an image nobody asked for.
+    await env.app.queue.receive(ext, {
+      type: 'batch.observed',
+      batch_id: batch.batch_id,
+      agent_reply: "I've generated all 3 images.",
+      timed_out: false,
+      items: [
+        observed(21, { prompt: prompts[0]!, ingredient_count: 1, title: 'Pip on the pier' }),
+        observed(22, { prompt: prompts[2]!, ingredient_count: 2, title: 'Pip and Mira shake hands' }),
+        observed(23, { prompt: 'A seagull on a post', ingredient_count: 0 }),
+      ],
+    });
+    const download = ext.of('batch.download')[0]!;
+    expect(download.items.map((i) => i.media_id)).toEqual([uuid(21), uuid(22)]);
+
+    const jobs = await listJobs(env.app);
+    const missing = jobs.find((j) => j.id === batch.items[1]!.job_id)!;
+    expect(missing).toMatchObject({ status: 'FAILED', error_code: 'VERIFICATION_FAILED' });
+    const retry = jobs.find((j) => j.retry_of === missing.id)!;
+    expect(retry).toMatchObject({ driver: 'click', status: 'QUEUED', prompt: prompts[1], request_id: missing.request_id });
+    const assets = json<{ media_id: string; flag: string | null }[]>(
+      await env.app.inject({ method: 'GET', url: `/projects/${project.id}/flow-assets` }),
+      200,
+    );
+    expect(assets.find((a) => a.media_id === uuid(23))).toMatchObject({ flag: 'extra' });
+
+    for (const [n, item] of download.items.entries()) {
+      const file = writePng(join(env.downloads, `scene${n}.png`), 768, 1376);
+      await env.app.queue.receive(ext, {
+        type: 'job.downloaded',
+        job_id: item.job_id,
+        media: observed(0, { media_id: item.media_id }),
+        file_path: file,
+      });
+    }
+    await env.app.queue.receive(ext, { type: 'batch.done', batch_id: batch.batch_id });
+    const batchRow = json<{ status: string; verification: { missing: string[] } }>(
+      await env.app.inject({ method: 'GET', url: `/batches/${batch.batch_id}` }),
+      200,
+    );
+    expect(batchRow).toMatchObject({ status: 'DONE', verification: { missing: ['P2'] } });
+    const scene = json<Scene>(await env.app.inject({ method: 'GET', url: `/scenes/${scenes[0]!.id}` }), 200);
+    expect(scene).toMatchObject({ vertical_image_status: 'COMPLETED', vertical_image_media_id: uuid(21) });
+
+    // The re-queued prompt now runs through the click driver.
+    await vi.waitFor(() => expect(ext.of('job.assign')).toHaveLength(1));
+    expect(ext.of('job.assign')[0]!.job).toMatchObject({ job_id: retry.id, prompt: prompts[1] });
+  });
+
+  it('reconciles a sent batch after a disconnect instead of sending it again', async () => {
+    await withReferences();
+    const { video } = await seedVideo(env.app, project.id, [{ prompt: 'Pip waits', character_names: ['Pip'] }]);
+    json(await env.app.inject({ method: 'POST', url: `/videos/${video.id}/scene-images`, payload: { orientation: 'VERTICAL' } }), 202);
+    const first = await connect('ext-1');
+    await vi.waitFor(() => expect(first.of('batch.assign')).toHaveLength(1));
+    const batch = first.of('batch.assign')[0]!.batch;
+    await env.app.queue.receive(first, { type: 'batch.send_intent', batch_id: batch.batch_id, visible_cost: 0, known_media_ids: [] });
+    env.app.queue.disconnect(first);
+    const second = await connect('ext-2');
+    await vi.waitFor(() => expect(second.of('batch.reconcile')).toHaveLength(1));
+    expect(second.of('batch.assign')).toHaveLength(0);
+    await env.app.queue.receive(second, { type: 'batch.send_intent', batch_id: batch.batch_id, visible_cost: 0, known_media_ids: [] });
+    expect(second.of('batch.send_decision')[0]).toMatchObject({ allowed: false });
+  });
+});

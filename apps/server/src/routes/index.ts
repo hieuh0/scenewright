@@ -1,9 +1,11 @@
 import { activeProjectRoutes } from './active-project.js';
 import { entityRoutes } from './entities.js';
+import { flowPipelineRoutes } from './flow-pipelines.js';
 import { healthRoutes } from './health.js';
 import { materialRoutes } from './materials.js';
 import { modelRoutes } from './models.js';
 import { projectRoutes } from './projects.js';
+import { queueRoutes } from './queue.js';
 import type { RouteModule } from './route-module.js';
 import { sceneRoutes } from './scenes.js';
 import { videoRoutes } from './videos.js';
@@ -20,4 +22,6 @@ export const routeModules: readonly RouteModule[] = [
   activeProjectRoutes,
   materialRoutes,
   modelRoutes,
+  queueRoutes,
+  flowPipelineRoutes,
 ];
