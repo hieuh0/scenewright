@@ -1,6 +1,6 @@
 # Scenewright: chuyển Flow Kit sang dự án mới, điều khiển giao diện web
 
-Trạng thái: **Đã duyệt, chờ bắt đầu phase 01**. Ngày lập: 03/12/2026. Cập nhật: 03/12/2026 (thêm Flow Agent, bỏ tương thích API Flow Kit).
+Trạng thái: **Code xong cả 10 phase (offline), chờ nghiệm thu live** theo [checklist](live-acceptance-checklist.md). Ngày lập: 03/12/2026. Cập nhật: 03/12/2026 (thêm Flow Agent, bỏ tương thích API Flow Kit).
 Nguồn: `/Users/hieuho/Desktop/flowkit` (Flow Kit 1.3.1, khoảng 16.400 dòng Python
 trong `agent/`, 43 skill, dashboard React, extension MV3).
 
@@ -90,16 +90,16 @@ thật, chờ agent báo xong, đọc trang chi tiết từng ảnh (mã media U
 
 | # | Phase | Phụ thuộc | Trạng thái |
 |---|---|---|---|
-| 01 | [Nền móng: monorepo, SQLite, API quản lý](phase-01-foundation.md) | không | Chờ |
+| 01 | [Nền móng: monorepo, SQLite, API quản lý](phase-01-foundation.md) | không | Xong (04/12) |
 | 02 | [Kiểm chứng: extension bấm UI tạo 1 ảnh](phase-02-ui-extension-spike.md) | 01 | **Xong** (03/12): extension bấm qua `chrome.debugger` đạt 3/3; Flow Agent đạt lô 10 ảnh có tham chiếu |
-| 03 | [Hàng đợi job, worker, driver `click`](phase-03-job-queue.md) | 02 | Chờ |
-| 03b | [Driver `agent`: Flow Agent](phase-03b-flow-agent-driver.md) | 03 | Chờ |
-| 04 | [Tạo ảnh: tham chiếu, scene, chỉnh sửa, upload](phase-04-image-pipeline.md) | 03, 03b | Chờ |
-| 05 | [Tạo video: i2v, Omni, nối cảnh](phase-05-video-pipeline.md) | 04 | Chờ |
-| 06 | [Hậu kỳ: ghép, thuyết minh, nhạc, review](phase-06-post-production.md) | 01 | Chờ |
-| 07 | [Xuất bản: SEO, thumbnail, YouTube](phase-07-publishing.md) | 06 | Chờ |
-| 08 | [Skill, dashboard, chẩn đoán](phase-08-skills-dashboard.md) | 03 | Chờ |
-| 09 | [Chuyển dữ liệu từ Flow Kit](phase-09-data-migration.md) | 01 | Chờ |
+| 03 | [Hàng đợi job, worker, driver `click`](phase-03-job-queue.md) | 02 | Code xong (04/12), chờ nghiệm thu live |
+| 03b | [Driver `agent`: Flow Agent](phase-03b-flow-agent-driver.md) | 03 | Code xong (04/12), chờ nghiệm thu live |
+| 04 | [Tạo ảnh: tham chiếu, scene, chỉnh sửa, upload](phase-04-image-pipeline.md) | 03, 03b | Code xong (04/12), chờ nghiệm thu live |
+| 05 | [Tạo video: i2v, Omni, nối cảnh](phase-05-video-pipeline.md) | 04 | Code xong (04/12), chờ nghiệm thu live |
+| 06 | [Hậu kỳ: ghép, thuyết minh, nhạc, review](phase-06-post-production.md) | 01 | Code xong (04/12), chờ nghiệm thu live |
+| 07 | [Xuất bản: SEO, thumbnail, YouTube](phase-07-publishing.md) | 06 | Code xong (04/12), chờ nghiệm thu live |
+| 08 | [Skill, dashboard, chẩn đoán](phase-08-skills-dashboard.md) | 03 | Code xong (04/12), chờ nghiệm thu live |
+| 09 | [Chuyển dữ liệu từ Flow Kit](phase-09-data-migration.md) | 01 | Code xong (04/12), chờ nghiệm thu live |
 
 Phase 06, 07 và 09 không phụ thuộc vào Flow nên làm song song với 02–05 được.
 
