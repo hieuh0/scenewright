@@ -56,6 +56,20 @@ describe('migrations', () => {
     db.close();
   });
 
+  it('drop the stale refused extension id left by the old pairing hint, and nothing else', () => {
+    const db = new BetterSqlite3(':memory:');
+    const all = loadMigrations();
+    const cleanup = all.find((m) => m.name === '005-drop-stale-extension-refused-id.sql');
+    expect(cleanup).toBeDefined();
+    migrate(db, all.filter((m) => m.version < cleanup!.version));
+    const put = db.prepare('INSERT INTO app_state (key, value) VALUES (?, ?)');
+    put.run('extension.refused_id', 'abcdefghijklmnopabcdefghijklmnop');
+    put.run('extension.pinned_id', 'ponmlkjihgfedcbaponmlkjihgfedcba');
+    expect(migrate(db, all)).toContain(cleanup!.version);
+    expect(db.prepare('SELECT key FROM app_state ORDER BY key').all()).toEqual([{ key: 'extension.pinned_id' }]);
+    db.close();
+  });
+
   it('reject gaps in numbering', () => {
     const dir = mkdtempSync(join(tmpdir(), 'sw-migrations-'));
     dirs.push(dir);
