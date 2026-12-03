@@ -5,6 +5,7 @@ import { scenewrightHome } from './config/paths.js';
 import { openDatabase } from './db/database.js';
 import { importFlowkit, type ImportReport } from './import/flowkit-import.js';
 import { authorizeChannel } from './publishing/youtube.js';
+import { runCli as runQueueCli } from './queue-cli.js';
 
 const USAGE = `Usage: scenewright <command> [options]
 
@@ -15,6 +16,7 @@ Commands:
       --backup-dir <dir>           Where the source backup goes (default: ~/.scenewright/backups)
       --flowkit-output <dir>       Flow Kit output/ directory with downloaded clips (default: next to the database)
       --json                       Print the full report as JSON
+  queue status|pause [reason]|resume  Control the Flow job queue of the running server
   youtube-auth <channel>           Authorise a YouTube channel (needs client_secrets.json in its channel directory)
   help                             Show this message
 `;
@@ -93,6 +95,13 @@ async function main(argv: string[]): Promise<number> {
       return importCommand(rest);
     case 'youtube-auth':
       return youtubeAuthCommand(rest);
+    case 'queue':
+      return runQueueCli(argv, {
+        baseUrl: `http://127.0.0.1:${process.env.SCENEWRIGHT_PORT || '8787'}`,
+        fetch,
+        out: (line) => console.log(line),
+        err: (line) => console.error(line),
+      });
     case undefined:
     case 'help':
     case '--help':

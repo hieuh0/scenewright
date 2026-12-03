@@ -1,0 +1,425 @@
+import { normalizePrompt, type ObservedMedia, type RestrictionKind } from '@scenewright/shared';
+import {
+  CONTROL_SELECTOR,
+  TEXTBOX_SELECTOR,
+  boxText,
+  findAll,
+  isChecked,
+  isDisabled,
+  isVisible,
+  press,
+  textOf,
+  typeInto,
+} from './dom.js';
+import type { FlowLabels } from './labels.js';
+
+export class FlowUiError extends Error {
+  override name = 'FlowUiError';
+}
+
+export interface PageRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** Time source; tests pass a virtual clock so waits finish instantly. */
+export interface Clock {
+  sleep(ms: number): Promise<void>;
+  now(): number;
+}
+
+const MENU_ITEM_SELECTOR = '[role="menuitem"], [role="menuitemradio"], [role="option"], button, [role="button"], a[href]';
+
+/**
+ * Read and operate the visible Flow UI of one document. Everything goes
+ * through visible controls found by role and label; nothing touches page
+ * scripts, network requests or reCAPTCHA.
+ */
+export class FlowPage {
+  constructor(
+    readonly doc: Document,
+    readonly labels: FlowLabels,
+    private readonly clock: Clock,
+  ) {}
+
+  private sleep(ms: number): Promise<void> {
+    return this.clock.sleep(ms);
+  }
+
+  get href(): string {
+    return this.doc.location?.href ?? '';
+  }
+
+  private bodyText(): string {
+    return textOf(this.doc.body);
+  }
+
+  /** "unusual activity", a captcha or an extension warning anywhere on the page. */
+  restriction(): { kind: RestrictionKind; text: string } | null {
+    const text = this.bodyText();
+    for (const kind of ['unusual_activity', 'captcha', 'extension_warning'] as const) {
+      const match = this.labels.restriction[kind].exec(text);
+      if (match) {
+        return { kind, text: text.slice(Math.max(0, match.index - 120), match.index + 200) };
+      }
+    }
+    return null;
+  }
+
+  /** True on the project's grid page or one of its result pages. */
+  onProject(projectUrl: string): boolean {
+    const href = this.href.split(/[?#]/)[0] ?? '';
+    return href === projectUrl || href.startsWith(`${projectUrl}/`);
+  }
+
+  onDetailPage(): string | null {
+    return this.labels.editLink.exec(this.doc.location?.pathname ?? '')?.[1] ?? null;
+  }
+
+  async waitFor<T>(probe: () => T | null | undefined | false, timeoutMs: number, stepMs = 250): Promise<T | null> {
+    const deadline = this.clock.now() + timeoutMs;
+    for (;;) {
+      const value = probe();
+      if (value) return value;
+      if (this.clock.now() >= deadline) return null;
+      await this.sleep(stepMs);
+    }
+  }
+
+  private one(selector: string, pattern: RegExp, what: string): HTMLElement {
+    const hits = findAll(this.doc, selector, pattern);
+    if (hits.length !== 1) throw new FlowUiError(`${what}: expected 1 match, found ${hits.length}`);
+    return hits[0] as HTMLElement;
+  }
+
+  // ------------------------------------------------------------ Flow Agent panel
+
+  agentToggle(): HTMLElement | null {
+    return findAll(this.doc, CONTROL_SELECTOR, this.labels.agentToggle)[0] ?? null;
+  }
+
+  agentPanelOpen(): boolean {
+    const toggle = this.agentToggle();
+    return (toggle !== null && isChecked(toggle)) || findAll(this.doc, CONTROL_SELECTOR, this.labels.agentPanelMarker).length > 0;
+  }
+
+  /** Open or close the Flow Agent panel and wait until it has the wanted state. */
+  async setAgentPanel(open: boolean): Promise<void> {
+    if (this.agentPanelOpen() === open) return;
+    const toggle = this.agentToggle();
+    if (!toggle) throw new FlowUiError('Flow Agent button not found');
+    press(toggle);
+    const ok = await this.waitFor(() => this.agentPanelOpen() === open, 5000);
+    if (!ok) throw new FlowUiError(`Flow Agent panel did not ${open ? 'open' : 'close'}`);
+  }
+
+  /** Text of the Flow Agent panel (the region around its chat box). */
+  agentPanelText(): string {
+    const box = findAll(this.doc, TEXTBOX_SELECTOR, this.labels.composerTextbox)[0];
+    const panel = box?.closest('aside, [role="complementary"], [role="dialog"], [role="log"], section');
+    return textOf(panel ?? this.doc.body);
+  }
+
+  // ------------------------------------------------------------ composer
+
+  composer(): HTMLElement {
+    return this.one(TEXTBOX_SELECTOR, this.labels.composerTextbox, 'Prompt box');
+  }
+
+  composerText(): string {
+    return boxText(this.composer());
+  }
+
+  async clearComposer(): Promise<void> {
+    const clear = findAll(this.doc, CONTROL_SELECTOR, this.labels.clearPrompt)[0];
+    if (clear) {
+      press(clear);
+      await this.sleep(500);
+    }
+    if (this.composerText()) typeInto(this.composer(), '');
+    if (this.composerText()) throw new FlowUiError('Prompt box still has a draft');
+  }
+
+  async typePrompt(prompt: string): Promise<void> {
+    typeInto(this.composer(), prompt);
+    await this.sleep(400);
+    if (this.composerText() !== normalizePrompt(prompt)) throw new FlowUiError('Prompt box does not hold the prompt');
+  }
+
+  /** The Generate button next to the prompt box (result cards can carry buttons with the same name). */
+  submitButton(): HTMLElement {
+    const box = this.composer().getBoundingClientRect();
+    const buttons = findAll(this.doc, CONTROL_SELECTOR, this.labels.submitButton);
+    if (!buttons.length) throw new FlowUiError('Generate button not found');
+    const distance = (el: HTMLElement) => {
+      const r = el.getBoundingClientRect();
+      return Math.hypot(r.x - box.right, r.y - box.bottom);
+    };
+    return buttons.sort((a, b) => distance(a) - distance(b))[0] as HTMLElement;
+  }
+
+  /**
+   * Where a real click on Generate must land. Called after the debugger is
+   * attached, because Chrome's infobar shifts the page. Throws if the button
+   * is disabled, covered or the settings panel is still open.
+   */
+  submitRect(): PageRect {
+    if (this.settingsOpen()) throw new FlowUiError('Settings panel is open; not clicking');
+    const button = this.submitButton();
+    if (isDisabled(button)) throw new FlowUiError('Generate button is disabled');
+    const r = button.getBoundingClientRect();
+    const hit = this.doc.elementFromPoint?.(r.x + r.width / 2, r.y + r.height / 2);
+    if (!hit || !(hit === button || button.contains(hit))) throw new FlowUiError('Generate button is covered');
+    return { x: r.x, y: r.y, width: r.width, height: r.height };
+  }
+
+  // ------------------------------------------------------------ settings
+
+  settingsOpen(): boolean {
+    return findAll(this.doc, '[role="radio"]', this.labels.mode.image).length > 0;
+  }
+
+  async openSettings(): Promise<void> {
+    if (this.settingsOpen()) return;
+    press(this.one(CONTROL_SELECTOR, this.labels.settingsTrigger, 'Settings button'));
+    if (!(await this.waitFor(() => this.settingsOpen(), 3000))) throw new FlowUiError('Settings panel did not open');
+  }
+
+  async closeSettings(): Promise<void> {
+    if (!this.settingsOpen()) return;
+    this.doc.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
+    if (await this.waitFor(() => !this.settingsOpen(), 1000)) return;
+    press(this.one(CONTROL_SELECTOR, this.labels.settingsTrigger, 'Settings button'));
+    if (!(await this.waitFor(() => !this.settingsOpen(), 2000))) throw new FlowUiError('Settings panel stayed open');
+  }
+
+  /** Select a settings radio and confirm it is checked. */
+  async choose(pattern: RegExp, what: string): Promise<void> {
+    const radio = this.one('[role="radio"]', pattern, what);
+    if (!isChecked(radio)) {
+      press(radio);
+      await this.sleep(500);
+    }
+    if (!isChecked(this.one('[role="radio"]', pattern, what))) throw new FlowUiError(`${what} did not get selected`);
+  }
+
+  async setLength(seconds: number): Promise<void> {
+    const input = this.one('input', this.labels.lengthInput, 'Length') as HTMLInputElement;
+    typeInto(input, String(seconds));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    await this.sleep(300);
+    if (Number(input.value) !== seconds) throw new FlowUiError(`Length did not change to ${seconds}`);
+  }
+
+  modelLabel(): string {
+    return textOf(this.one(CONTROL_SELECTOR, this.labels.settingsTrigger, 'Settings button'));
+  }
+
+  async chooseModel(label: string): Promise<void> {
+    const family = findAll(this.doc, CONTROL_SELECTOR, this.labels.modelFamily)[0];
+    if (!family) throw new FlowUiError('Model picker not found');
+    if (textOf(family).includes(label)) return;
+    press(family);
+    const option = await this.waitFor(
+      () => findAll(this.doc, MENU_ITEM_SELECTOR, new RegExp(`(^|\\s)${escapeRegExp(label)}(\\s|$)`)).filter((el) => el !== family)[0],
+      3000,
+    );
+    if (!option) throw new FlowUiError(`Model "${label}" not offered`);
+    press(option);
+    await this.sleep(500);
+  }
+
+  /** Credit cost Flow shows for the current settings, or null if it shows none. */
+  visibleCost(): number | null {
+    const match = this.labels.creditCost.exec(this.bodyText());
+    return match ? Number(match[1]) : null;
+  }
+
+  // ------------------------------------------------------------ attachments
+
+  private pickerOpen(): boolean {
+    return [...this.doc.querySelectorAll('h1, h2, h3, [role="heading"]')].some(
+      (el) => isVisible(el) && this.labels.assetPickerHeading.test(textOf(el)),
+    );
+  }
+
+  /**
+   * Attach an existing project asset by its Flow title through a picker
+   * (ingredients or a frame slot), as Flow Kit's browser.js did: pick the
+   * option, confirm with "Add to prompt" if Flow asks, wait for the picker to close.
+   */
+  async attachAsset(opener: HTMLElement, title: string): Promise<void> {
+    press(opener);
+    if (!(await this.waitFor(() => this.pickerOpen(), 5000))) throw new FlowUiError('Asset picker did not open');
+    const exact = new RegExp(`^${escapeRegExp(title)}$`);
+    const options = findAll(this.doc, '[role="option"], [role="button"], button', exact);
+    if (options.length !== 1) throw new FlowUiError(`Asset "${title}": expected 1 match, found ${options.length}`);
+    press(options[0] as HTMLElement);
+    await this.sleep(500);
+    if (this.pickerOpen()) {
+      const confirm = await this.waitFor(() => findAll(this.doc, CONTROL_SELECTOR, this.labels.addToPrompt)[0], 5000);
+      if (!confirm) throw new FlowUiError(`Asset "${title}" was not confirmed`);
+      press(confirm);
+    }
+    if (!(await this.waitFor(() => !this.pickerOpen(), 5000))) throw new FlowUiError('Asset picker stayed open');
+  }
+
+  async attachIngredient(title: string): Promise<void> {
+    await this.attachAsset(this.one(CONTROL_SELECTOR, this.labels.addIngredients, 'Add ingredients button'), title);
+  }
+
+  async attachFrame(slot: 'start' | 'end', title: string): Promise<void> {
+    const pattern = slot === 'start' ? this.labels.frameStart : this.labels.frameEnd;
+    await this.attachAsset(this.one(CONTROL_SELECTOR, pattern, `${slot} frame slot`), title);
+    if (findAll(this.doc, CONTROL_SELECTOR, pattern).length) throw new FlowUiError(`Frame did not attach: ${slot}`);
+  }
+
+  // ------------------------------------------------------------ results grid
+
+  /** Media ids of result links in document order (newest first in Flow's grid). */
+  resultIds(): string[] {
+    const ids: string[] = [];
+    for (const link of this.doc.querySelectorAll<HTMLAnchorElement>('a[href*="/edit/"]')) {
+      const id = this.labels.editLink.exec(link.getAttribute('href') ?? '')?.[1];
+      if (id && !ids.includes(id)) ids.push(id);
+    }
+    return ids;
+  }
+
+  newResultIds(known: readonly string[]): string[] {
+    const seen = new Set(known);
+    return this.resultIds().filter((id) => !seen.has(id));
+  }
+
+  failureTexts(): string[] {
+    const texts: string[] = [];
+    const walker = this.doc.createTreeWalker(this.doc.body, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const text = (node.textContent ?? '').trim();
+      if (text && this.labels.failure.test(text) && node.parentElement && isVisible(node.parentElement)) texts.push(text);
+    }
+    return texts;
+  }
+
+  progressPercent(): number | null {
+    const match = this.labels.percent.exec(this.bodyText());
+    return match ? Math.min(100, Number(match[1])) : null;
+  }
+
+  private linkFor(mediaId: string): HTMLAnchorElement | null {
+    return this.doc.querySelector<HTMLAnchorElement>(`a[href*="/edit/${mediaId}"]`);
+  }
+
+  /** The grid card holding a result: the nearest ancestor of its link that has a "More options" button. */
+  cardFor(mediaId: string): HTMLElement | null {
+    let node: HTMLElement | null = this.linkFor(mediaId);
+    for (let depth = 0; node && depth < 8; depth += 1, node = node.parentElement) {
+      if (findAll(node, CONTROL_SELECTOR, this.labels.moreOptions).length) return node;
+    }
+    return null;
+  }
+
+  // ------------------------------------------------------------ detail page
+
+  /** Open a result's /edit/<uuid> page through its link (navigation, not generation). */
+  async openDetail(mediaId: string): Promise<void> {
+    if (this.onDetailPage() === mediaId) return;
+    const link = this.linkFor(mediaId);
+    if (!link) throw new FlowUiError(`Result ${mediaId} is not on the page`);
+    press(link);
+    if (!(await this.waitFor(() => this.onDetailPage() === mediaId, 8000))) {
+      throw new FlowUiError(`Detail page of ${mediaId} did not open`);
+    }
+    await this.sleep(800);
+  }
+
+  async backToGrid(projectUrl: string): Promise<void> {
+    if (!this.onDetailPage()) return;
+    this.doc.defaultView?.history.back();
+    if (!(await this.waitFor(() => !this.onDetailPage() && this.onProject(projectUrl), 8000))) {
+      throw new FlowUiError('Could not return to the project grid');
+    }
+    await this.sleep(500);
+  }
+
+  /**
+   * Read the open detail page: media id from the URL, title, which of the
+   * expected prompts it shows verbatim, ingredient count and image size.
+   */
+  readDetail(expectedPrompts: readonly string[]): ObservedMedia {
+    const mediaId = this.onDetailPage();
+    if (!mediaId) throw new FlowUiError('Not on a result detail page');
+    const text = this.bodyText();
+    const normalized = normalizePrompt(text);
+    const prompt =
+      expectedPrompts
+        .map(normalizePrompt)
+        .filter((p) => p && normalized.includes(p))
+        .sort((a, b) => b.length - a.length)[0] ?? null;
+    const images = [...this.doc.querySelectorAll<HTMLImageElement>("img")].filter((img) => isVisible(img));
+    const ingredients = images.filter((img) => img.alt === this.labels.ingredientImageAlt).length;
+    const sizeOf = (img: HTMLImageElement) => ({
+      w: img.naturalWidth || Number(img.getAttribute('width')) || 0,
+      h: img.naturalHeight || Number(img.getAttribute('height')) || 0,
+    });
+    const main = images
+      .filter((img) => img.alt !== this.labels.ingredientImageAlt)
+      .map(sizeOf)
+      .sort((a, b) => b.w * b.h - a.w * a.h)[0];
+    const failure = this.failureTexts()[0] ?? null;
+    const title =
+      [...this.doc.querySelectorAll(this.labels.detailTitleSelector)].filter((el) => isVisible(el)).map(textOf).find(Boolean) ?? null;
+    return {
+      media_id: mediaId,
+      title,
+      prompt,
+      ingredient_count: ingredients,
+      width: main?.w || null,
+      height: main?.h || null,
+      status: failure ? 'failed' : 'ready',
+      failure_text: failure,
+    };
+  }
+
+  // ------------------------------------------------------------ download and upload
+
+  /** Flow's own menu on the result card: More options > Download > size. */
+  async startDownload(mediaId: string, kind: 'image' | 'video'): Promise<void> {
+    const card = this.cardFor(mediaId);
+    if (!card) throw new FlowUiError(`Card of ${mediaId} not found`);
+    press(findAll(card, CONTROL_SELECTOR, this.labels.moreOptions)[0] as HTMLElement);
+    const download = await this.waitFor(() => findAll(this.doc, MENU_ITEM_SELECTOR, this.labels.download)[0], 3000);
+    if (!download) throw new FlowUiError('Download menu item not found');
+    press(download);
+    const sizePattern = kind === 'video' ? this.labels.downloadVideo : this.labels.downloadImage;
+    const size = await this.waitFor(() => findAll(this.doc, MENU_ITEM_SELECTOR, sizePattern)[0], 3000);
+    if (!size) throw new FlowUiError('Download size option not found');
+    press(size);
+  }
+
+  /** Put a file into Flow's upload input (opened from the "Add media" menu). */
+  async uploadFile(file: File): Promise<void> {
+    const findInput = () => [...this.doc.querySelectorAll<HTMLInputElement>('input[type="file"]')][0];
+    let input = findInput();
+    if (!input) {
+      press(this.one(CONTROL_SELECTOR, this.labels.addMedia, 'Add media button'));
+      const item = await this.waitFor(() => findAll(this.doc, MENU_ITEM_SELECTOR, this.labels.uploadItem)[0], 3000);
+      input = findInput();
+      if (!input && item) {
+        press(item);
+        input = (await this.waitFor(findInput, 3000)) ?? undefined;
+      }
+    }
+    if (!input) throw new FlowUiError('Upload input not found');
+    const transfer = new DataTransfer();
+    transfer.items.add(file);
+    input.files = transfer.files;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+}
+
+export function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
