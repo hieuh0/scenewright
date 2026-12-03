@@ -1,0 +1,18 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>
+body{font:13px system-ui;width:340px;padding:8px}textarea,input{width:100%;box-sizing:border-box;margin:2px 0 8px}
+button{margin-right:6px}pre{white-space:pre-wrap;background:#f3f3f3;padding:6px;max-height:180px;overflow:auto}
+</style></head><body>
+<b>Scenewright Spike</b>
+<p>1. Probe: chỉ đọc giao diện, không bấm gì.</p>
+<button id="probe">Probe</button><button id="probeSettings">Probe settings</button>
+<p>2. Generate: bấm Tạo đúng một lần.</p>
+<label>Prompt</label><textarea id="prompt" rows="4"></textarea>
+<label>Mẫu tên ô nhập (regex)</label><input id="textbox">
+<label>Mẫu tên nút Tạo (regex)</label><input id="submit">
+<label>Cài đặt cần bấm, mỗi dòng một regex (để trống = giữ nguyên)</label><textarea id="settings" rows="3"></textarea>
+<label>Nhãn lần chạy</label><input id="runLabel" value="run">
+<button id="generate">Generate once</button>
+<pre id="out"></pre>
+<script src="popup.js"></script>
+</body></html>

@@ -1,0 +1,35 @@
+{
+  "manifest_version": 3,
+  "name": "Scenewright Spike",
+  "version": "0.0.3",
+  "description": "Spike: drive the visible Flow UI like a user (read controls, type a prompt, click Generate once).",
+  "permissions": [
+    "debugger",
+    "storage"
+  ],
+  "host_permissions": [
+    "https://flow.google.com/*",
+    "https://flow-content.google/*",
+    "https://*.googleusercontent.com/*",
+    "https://storage.googleapis.com/*",
+    "http://127.0.0.1:8200/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://flow.google.com/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Scenewright Spike"
+  }
+}
