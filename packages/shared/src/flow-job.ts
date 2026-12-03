@@ -253,15 +253,15 @@ export const ExtensionMessageSchema = z.discriminatedUnion('type', [
   /** Extends the lease of the work in flight. */
   z.object({ type: z.literal('heartbeat'), job_id: z.string().nullable(), batch_id: z.string().nullable() }),
   /**
-   * The Flow tab running the named work was closed, reloaded or navigated
-   * away, so its run is gone. The server gives the unit back: work without a
+   * The Flow tab running the named work was closed, reloaded, navigated
+   * away, replaced by Chrome or discarded, so its run is gone. The server gives the unit back: work without a
    * recorded intent returns to the queue, work with one is only reconciled.
    */
   z.object({
     type: z.literal('work.lost'),
     job_id: z.string().nullable(),
     batch_id: z.string().nullable(),
-    reason: z.enum(['tab_closed', 'tab_reloaded', 'tab_navigated_away']),
+    reason: z.enum(['tab_closed', 'tab_reloaded', 'tab_navigated_away', 'tab_replaced', 'tab_discarded']),
   }),
   /**
    * Sent after prepare, right before the real click. The server records the

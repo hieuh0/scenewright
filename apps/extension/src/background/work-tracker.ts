@@ -29,6 +29,12 @@ interface Work {
   /** The content script document that accepted the work, once known. */
   doc: string | null;
   delivering: boolean;
+  /**
+   * The latest document that started in the bound tab while the work was
+   * being handed over. If it is not the one that took the work, the tab
+   * reloaded under the hand-over and the run is already gone.
+   */
+  announced: string | null;
 }
 
 export function workIds(message: RunnableMessage): WorkIds {
@@ -80,7 +86,7 @@ export class WorkTracker {
 
   /** New work from the server replaces whatever was held, and goes to the Flow tab. */
   assign(message: RunnableMessage): Promise<void> {
-    this.work = { message, tabId: null, doc: null, delivering: false };
+    this.work = { message, tabId: null, doc: null, delivering: false, announced: null };
     return this.deliver();
   }
 
@@ -115,6 +121,7 @@ export class WorkTracker {
         return;
       }
       work.tabId = tab.id;
+      work.announced = null;
       let response: unknown;
       try {
         response = await this.deps.sendToTab(tab.id, { kind: 'run', message: work.message });
@@ -127,6 +134,10 @@ export class WorkTracker {
       }
       if (this.work !== work || work.tabId !== tab.id) return;
       work.doc = isRunResponse(response) ? response.doc : null;
+      if (work.announced !== null && work.announced !== work.doc) {
+        this.lost('tab_reloaded');
+        return;
+      }
       await this.deps.setBadge('RUN', '#1a73e8', 'Scenewright is working in the Flow tab');
     } finally {
       work.delivering = false;
@@ -138,13 +149,24 @@ export class WorkTracker {
     if (this.work?.tabId === tabId) this.lost('tab_closed');
   }
 
+  /**
+   * chrome.tabs.onReplaced: Chrome swapped the bound tab for another one (a
+   * prerendered or instant page). The run lived in the replaced tab's
+   * document, so it is gone; the new tab gets work only through the server.
+   */
+  onTabReplaced(_addedTabId: number, removedTabId: number): void {
+    if (this.work?.tabId === removedTabId) this.lost('tab_replaced');
+  }
+
   /** chrome.tabs.onUpdated */
-  onTabUpdated(tabId: number, info: { status?: string; url?: string }, tab: TrackedTab): void {
+  onTabUpdated(tabId: number, info: { status?: string; url?: string; discarded?: boolean }, tab: TrackedTab): void {
     const work = this.work;
     if (!work) return;
     if (work.tabId === tabId) {
+      // Discarded to save memory: the page, its content script and the run are gone.
+      if (info.discarded === true) this.lost('tab_discarded');
       // The tab left Flow: its content script, and the run, are gone.
-      if (info.url !== undefined && !info.url.startsWith(FLOW_ORIGIN)) this.lost('tab_navigated_away');
+      else if (info.url !== undefined && !info.url.startsWith(FLOW_ORIGIN)) this.lost('tab_navigated_away');
       return;
     }
     // A Flow tab finished loading: retry handing over work that was waiting for one.
@@ -160,8 +182,12 @@ export class WorkTracker {
     const work = this.work;
     if (!work) return;
     if (work.tabId === tabId) {
-      // Still handing the work over: the answer tells which document took it.
-      if (work.delivering || work.doc === doc) return;
+      // Still handing the work over: compare with the document that takes it once the answer is in.
+      if (work.delivering) {
+        work.announced = doc;
+        return;
+      }
+      if (work.doc === doc) return;
       this.lost('tab_reloaded');
       return;
     }
@@ -173,6 +199,6 @@ export class WorkTracker {
     if (!work) return;
     this.work = null;
     this.deps.sendToServer({ type: 'work.lost', ...workIds(work.message), reason });
-    void this.deps.setBadge('OPEN', '#e37400', 'The Flow tab was closed or reloaded; Scenewright continues in the next Flow project tab');
+    void this.deps.setBadge('OPEN', '#e37400', 'The Flow tab was closed, reloaded or discarded; Scenewright continues in the next Flow project tab');
   }
 }

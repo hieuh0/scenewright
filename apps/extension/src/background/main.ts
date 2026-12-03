@@ -216,10 +216,12 @@ chrome.runtime.onMessage.addListener((request: ContentRequest, sender, sendRespo
   return true;
 });
 
-// A Flow tab finished loading (hand over waiting work) or the work's tab left Flow.
+// A Flow tab finished loading (hand over waiting work), or the work's tab left Flow or was discarded.
 chrome.tabs.onUpdated.addListener((tabId, info, tab) => work.onTabUpdated(tabId, info, tab));
 // The work's tab was closed: its run is gone, so the server gives the unit back.
 chrome.tabs.onRemoved.addListener((tabId) => work.onTabRemoved(tabId));
+// Chrome swapped the work's tab for another (prerender, instant page): the run went with the old one.
+chrome.tabs.onReplaced.addListener((addedTabId, removedTabId) => work.onTabReplaced(addedTabId, removedTabId));
 
 const selfCheckTabs: TabsApi = {
   query: (info) => chrome.tabs.query(info),

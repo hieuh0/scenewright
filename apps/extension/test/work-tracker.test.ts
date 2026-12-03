@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { ExtensionMessage } from '@scenewright/shared';
 import type { BackgroundRequest, RunnableMessage } from '../src/runtime-messages.js';
 import { WorkTracker, type TrackedTab } from '../src/background/work-tracker.js';
@@ -25,13 +25,15 @@ const assign: RunnableMessage = {
 };
 
 /** Chrome and the server link in memory: one Flow tab whose content script answers with a document id. */
-function harness(options: { tab?: TrackedTab | undefined; failSends?: number } = {}) {
+function harness(options: { tab?: TrackedTab | undefined; failSends?: number; holdAnswers?: boolean } = {}) {
   const server: ExtensionMessage[] = [];
   const delivered: { tabId: number; request: BackgroundRequest }[] = [];
   const badges: string[] = [];
   let tab: TrackedTab | undefined = 'tab' in options ? options.tab : { id: TAB, status: 'complete', url: `${PROJECT}/` };
   let failSends = options.failSends ?? 0;
   let doc = 'doc-1';
+  /** With `holdAnswers`, the content script's answers wait here until `answer()`. */
+  const held: (() => void)[] = [];
   const tracker = new WorkTracker({
     findTab: () => Promise.resolve(tab),
     sendToTab: (tabId, request) => {
@@ -40,7 +42,9 @@ function harness(options: { tab?: TrackedTab | undefined; failSends?: number } =
         return Promise.reject(new Error('Could not establish connection. Receiving end does not exist.'));
       }
       delivered.push({ tabId, request });
-      return Promise.resolve({ ok: true, doc });
+      const answer = { ok: true, doc };
+      if (!options.holdAnswers) return Promise.resolve(answer);
+      return new Promise((resolve) => held.push(() => resolve(answer)));
     },
     sendToServer: (message) => {
       server.push(message);
@@ -58,6 +62,7 @@ function harness(options: { tab?: TrackedTab | undefined; failSends?: number } =
     badges,
     setTab: (next: TrackedTab | undefined) => (tab = next),
     newDocument: (next: string) => (doc = next),
+    answer: () => held.shift()?.(),
   };
 }
 
@@ -93,6 +98,48 @@ describe('the work held by the background', () => {
     h.tracker.onContentReady(TAB, 'doc-2');
     expect(h.server).toEqual([{ type: 'work.lost', job_id: 'job-1', batch_id: null, reason: 'tab_reloaded' }]);
     expect(h.tracker.heartbeat()).toBeNull();
+  });
+
+  it('reports the work lost when the tab reloads while the work is being handed over', async () => {
+    const h = harness({ holdAnswers: true });
+    const assigned = h.tracker.assign(assign);
+    await vi.waitFor(() => expect(h.delivered).toHaveLength(1)); // doc-1 took the work; its answer is still on the way
+    h.tracker.onContentReady(TAB, 'doc-2'); // the tab reloaded before the answer was processed
+    h.answer();
+    await assigned;
+    expect(h.server).toEqual([{ type: 'work.lost', job_id: 'job-1', batch_id: null, reason: 'tab_reloaded' }]);
+    expect(h.tracker.heartbeat()).toBeNull();
+  });
+
+  it('keeps the work when the document announced during the hand-over is the one that took it', async () => {
+    const h = harness({ holdAnswers: true });
+    const assigned = h.tracker.assign(assign);
+    await vi.waitFor(() => expect(h.delivered).toHaveLength(1));
+    h.tracker.onContentReady(TAB, 'doc-1'); // the page that took the work announcing itself late
+    h.answer();
+    await assigned;
+    expect(h.server).toEqual([]);
+    expect(h.tracker.heartbeat()).not.toBeNull();
+    expect(h.badges.at(-1)).toMatch(/^RUN/);
+  });
+
+  it('reports the work lost when Chrome replaces or discards its tab', async () => {
+    const replaced = harness();
+    await replaced.tracker.assign(assign);
+    replaced.tracker.onTabReplaced(TAB, 99); // another tab swapped: nothing happens
+    expect(replaced.server).toEqual([]);
+    replaced.tracker.onTabReplaced(42, TAB);
+    expect(replaced.server).toEqual([{ type: 'work.lost', job_id: 'job-1', batch_id: null, reason: 'tab_replaced' }]);
+    expect(replaced.tracker.heartbeat()).toBeNull();
+
+    const discarded = harness();
+    await discarded.tracker.assign(assign);
+    discarded.tracker.onTabUpdated(99, { discarded: true }, { id: 99, url: PROJECT });
+    discarded.tracker.onTabUpdated(TAB, { discarded: false }, { id: TAB, url: PROJECT });
+    expect(discarded.server).toEqual([]);
+    discarded.tracker.onTabUpdated(TAB, { discarded: true }, { id: TAB, url: PROJECT });
+    expect(discarded.server).toEqual([{ type: 'work.lost', job_id: 'job-1', batch_id: null, reason: 'tab_discarded' }]);
+    expect(discarded.tracker.heartbeat()).toBeNull();
   });
 
   it('reports the work lost when its tab leaves Flow, but not on a page change inside Flow', async () => {
