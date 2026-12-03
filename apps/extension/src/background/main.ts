@@ -103,12 +103,15 @@ function endRefused(ids: { job_id: string | null; batch_id: string | null }): vo
 
 /**
  * Stop the named unit: forget it (so no intent or real input for it is
- * accepted from here on) and tell its tab to abandon the run. An abort for
- * any other unit changes nothing.
+ * accepted from here on), end its download wait, and tell its tab to stop
+ * the run. An abort for any other unit changes nothing.
  */
 async function abortUnit(ids: UnitIds): Promise<void> {
   const tabId = work.tabId;
-  if (!work.clearIf(ids) || tabId === null) return;
+  if (!work.clearIf(ids)) return;
+  // Only the held unit's run can have begun a download: end its wait now, so the run stops promptly.
+  downloads.cancel('the run was aborted');
+  if (tabId === null) return;
   await chrome.tabs.sendMessage(tabId, { kind: 'abort', ids } satisfies BackgroundRequest).catch(() => undefined);
 }
 
@@ -151,7 +154,7 @@ const NOT_RUNNING = 'not the tab and page running this work (it was aborted, los
  * again before every input event: once the unit is aborted, lost or ended,
  * nothing more is pressed.
  */
-async function realInput(tab: chrome.tabs.Tab | undefined, kind: 'click' | 'key', doc: string, ids: UnitIds) {
+async function realInput(tab: chrome.tabs.Tab | undefined, kind: 'click' | 'key', doc: string, ids: UnitIds, run: string) {
   if (!tab?.id || !tab.url) return { ok: false as const, code: 'DEBUGGER_FAILED' as const, message: 'no Flow tab' };
   const tabId = tab.id;
   if (!work.runs(tabId, doc, ids)) return { ok: false as const, code: 'DEBUGGER_FAILED' as const, message: NOT_RUNNING };
@@ -166,7 +169,7 @@ async function realInput(tab: chrome.tabs.Tab | undefined, kind: 'click' | 'key'
     }
     // Positions are computed only now, with the debugger attached: Chrome's bar moves the page.
     await sleep(400);
-    const located = await chrome.tabs.sendMessage<BackgroundRequest, LocateResponse>(tabId, { kind: 'locate', target: 'submit', ids });
+    const located = await chrome.tabs.sendMessage<BackgroundRequest, LocateResponse>(tabId, { kind: 'locate', target: 'submit', ids, run });
     if (!located.ok) throw new Error(located.error);
     const plan = planHumanClick(located.rect, located.viewport, lastPointer);
     await runClickPlan(send, plan, sleep);
@@ -210,14 +213,18 @@ async function handleContent(request: ContentRequest, sender: chrome.runtime.Mes
       return awaitDecision(`batch:${request.message.batch_id}`, request.message);
     }
     case 'real-click':
-      return realInput(tab, 'click', request.doc, request.ids);
+      return realInput(tab, 'click', request.doc, request.ids, request.run);
     case 'real-key':
-      return realInput(tab, 'key', request.doc, request.ids);
+      return realInput(tab, 'key', request.doc, request.ids, request.run);
     case 'download-begin':
-      downloads.begin(request.media);
+    case 'download-wait': {
+      // Only the run holding the unit downloads, and each run waits only on the download it began.
+      if (tab.id === undefined || !work.runs(tab.id, request.doc, request.ids)) return { ok: false, error: NOT_RUNNING };
+      const owner = `${request.doc}/${request.run}`;
+      if (request.kind === 'download-wait') return downloads.wait(owner, request.timeout_ms);
+      downloads.begin(request.media, owner);
       return { ok: true };
-    case 'download-wait':
-      return downloads.wait(request.timeout_ms);
+    }
     case 'fetch-upload':
       return fetchUpload(request.url);
     case 'content-ready':

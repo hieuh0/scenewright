@@ -51,20 +51,34 @@ export function isFlowDownload(item: DownloadItemInfo, kind: DownloadKind, start
   return mime === '' || mime === 'application/octet-stream' || mime.startsWith(`${kind}/`);
 }
 
+interface Session {
+  /** The run that expects the download. */
+  owner: string;
+  kind: DownloadKind;
+  startedAfter: number;
+  candidates: number[];
+  /** Why the session ended before its download did (superseded or canceled), or null while it is live. */
+  ended: string | null;
+}
+
 /**
- * One expected download at a time (the queue runs one job at a time).
- * `begin` starts listening right before the Download menu is pressed; `wait`
- * resolves with the absolute path of the first download that matches: started
- * after `begin`, from Flow, of the expected media kind. Other downloads (the
- * user saving something meanwhile) are ignored.
+ * One expected download at a time, owned by one run. `begin` starts
+ * listening right before the Download menu is pressed; `wait` resolves with
+ * the absolute path of the first download that matches: started after
+ * `begin`, from Flow, of the expected media kind. Other downloads (the user
+ * saving something meanwhile) are ignored.
+ *
+ * Each `begin` opens a session for its owner and ends any older one, and
+ * `wait` only waits on its owner's session, so a run that was aborted can
+ * neither reset nor take the download of the run after it. `cancel` ends the
+ * live session at once, so an aborted run's wait returns promptly.
  */
 export class DownloadWatcher {
-  private candidates: number[] = [];
+  private session: Session | null = null;
   private listening = false;
-  private kind: DownloadKind = 'image';
-  private startedAfter = 0;
   private readonly onCreated = (item: DownloadItemInfo) => {
-    if (isFlowDownload(item, this.kind, this.startedAfter)) this.candidates.push(item.id);
+    const session = this.session;
+    if (session && isFlowDownload(item, session.kind, session.startedAfter)) session.candidates.push(item.id);
   };
 
   constructor(
@@ -72,27 +86,38 @@ export class DownloadWatcher {
     private readonly now: () => number = Date.now,
   ) {}
 
-  begin(kind: DownloadKind): void {
-    this.candidates = [];
-    this.kind = kind;
-    this.startedAfter = this.now();
+  begin(kind: DownloadKind, owner: string): void {
+    if (this.session) this.session.ended = 'a newer download superseded this one';
+    this.session = { owner, kind, startedAfter: this.now(), candidates: [], ended: null };
     if (!this.listening) {
       this.api.onCreated.addListener(this.onCreated);
       this.listening = true;
     }
   }
 
-  private stop(): void {
+  /** End the live session (its run was aborted); its wait returns `reason`. */
+  cancel(reason: string): void {
+    if (!this.session) return;
+    this.session.ended = reason;
+    this.end(this.session);
+  }
+
+  private end(session: Session): void {
+    if (this.session !== session) return;
+    this.session = null;
     if (this.listening) this.api.onCreated.removeListener(this.onCreated);
     this.listening = false;
   }
 
-  async wait(timeoutMs: number): Promise<DownloadOutcome> {
+  async wait(owner: string, timeoutMs: number): Promise<DownloadOutcome> {
+    const session = this.session;
+    if (!session || session.owner !== owner) return { ok: false, error: 'no download was started for this run' };
     const deadline = Date.now() + timeoutMs;
     let skipped = 0;
     try {
       for (;;) {
-        const id = this.candidates.shift();
+        if (session.ended) return { ok: false, error: session.ended };
+        const id = session.candidates.shift();
         if (id === undefined) {
           if (Date.now() >= deadline) {
             return { ok: false, error: skipped ? 'Chrome saved no file of the expected type from Flow' : 'Chrome started no download from Flow' };
@@ -100,21 +125,22 @@ export class DownloadWatcher {
           await new Promise((resolve) => setTimeout(resolve, 200));
           continue;
         }
-        const outcome = await this.follow(id, deadline);
+        const outcome = await this.follow(session, id, deadline);
         if (outcome !== 'wrong-type') return outcome;
         skipped += 1;
       }
     } finally {
-      this.stop();
+      this.end(session);
     }
   }
 
   /** Wait for one candidate to finish; a finished file of the wrong type is skipped. */
-  private async follow(id: number, deadline: number): Promise<DownloadOutcome | 'wrong-type'> {
+  private async follow(session: Session, id: number, deadline: number): Promise<DownloadOutcome | 'wrong-type'> {
     for (;;) {
+      if (session.ended) return { ok: false, error: session.ended };
       const [item] = await this.api.search({ id });
       if (!item) return { ok: false, error: 'download disappeared' };
-      if (item.state === 'complete') return EXTENSIONS[this.kind].test(item.filename) ? { ok: true, path: item.filename } : 'wrong-type';
+      if (item.state === 'complete') return EXTENSIONS[session.kind].test(item.filename) ? { ok: true, path: item.filename } : 'wrong-type';
       if (item.state === 'interrupted') return { ok: false, error: `download interrupted: ${item.error ?? 'unknown'}` };
       if (Date.now() >= deadline) return { ok: false, error: 'download did not finish in time' };
       await new Promise((resolve) => setTimeout(resolve, 300));

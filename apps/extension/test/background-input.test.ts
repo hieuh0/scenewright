@@ -137,9 +137,9 @@ describe('DownloadWatcher', () => {
   it('returns the path of the Flow download started after begin()', async () => {
     const fake = fakeDownloads({ 5: { filename: '/Users/me/Downloads/Owl_573dbed7.png', state: 'complete' } });
     const watcher = new DownloadWatcher(fake.api, now);
-    watcher.begin('image');
+    watcher.begin('image', 'doc-1/run-1');
     fake.create({ id: 5, ...FLOW_BLOB });
-    expect(await watcher.wait(2000)).toEqual({ ok: true, path: '/Users/me/Downloads/Owl_573dbed7.png' });
+    expect(await watcher.wait('doc-1/run-1', 2000)).toEqual({ ok: true, path: '/Users/me/Downloads/Owl_573dbed7.png' });
   });
 
   it('ignores downloads the user starts meanwhile and takes the Flow file', async () => {
@@ -152,27 +152,45 @@ describe('DownloadWatcher', () => {
       9: { filename: '/Users/me/Downloads/Owl.png', state: 'complete' },
     });
     const watcher = new DownloadWatcher(fake.api, now);
-    watcher.begin('image');
+    watcher.begin('image', 'doc-1/run-1');
     fake.create({ id: 1, url: 'https://example.com/cat.png', referrer: 'https://example.com/', mime: 'image/png', startTime: '2026-12-04T01:00:01Z' });
     fake.create({ id: 2, ...FLOW_BLOB, startTime: '2026-12-04T00:50:00Z' }); // started before the click
     fake.create({ id: 3, ...FLOW_BLOB, byExtensionId: 'b'.repeat(32) });
     fake.create({ id: 4, ...FLOW_BLOB, mime: 'video/mp4' }); // not the kind asked for
     fake.create({ id: 5, ...FLOW_BLOB, mime: 'application/octet-stream' }); // generic type, wrong extension: skipped at completion
     fake.create({ id: 9, url: 'https://lh3.googleusercontent.com/abc', referrer: 'https://flow.google.com/project/x', mime: 'image/png', startTime: '2026-12-04T01:00:02Z' });
-    expect(await watcher.wait(2000)).toEqual({ ok: true, path: '/Users/me/Downloads/Owl.png' });
+    expect(await watcher.wait('doc-1/run-1', 2000)).toEqual({ ok: true, path: '/Users/me/Downloads/Owl.png' });
   });
 
   it('times out when Flow starts nothing and reports interruptions', async () => {
     const fake = fakeDownloads({ 1: { filename: '/Users/me/Downloads/cat.png', state: 'complete' } });
     const none = new DownloadWatcher(fake.api, now);
-    none.begin('image');
+    none.begin('image', 'doc-1/run-1');
     fake.create({ id: 1, url: 'https://example.com/cat.png', mime: 'image/png' });
-    expect(await none.wait(300)).toEqual({ ok: false, error: 'Chrome started no download from Flow' });
+    expect(await none.wait('doc-1/run-1', 300)).toEqual({ ok: false, error: 'Chrome started no download from Flow' });
     const broken = fakeDownloads({ 6: { filename: '', state: 'interrupted' } });
     const watcher = new DownloadWatcher(broken.api, now);
-    watcher.begin('video');
+    watcher.begin('video', 'doc-1/run-1');
     broken.create({ id: 6, ...FLOW_BLOB, mime: 'video/mp4' });
-    expect(await watcher.wait(2000)).toMatchObject({ ok: false });
+    expect(await watcher.wait('doc-1/run-1', 2000)).toMatchObject({ ok: false });
+  });
+
+  it('waits only on the download its own run began: a newer run supersedes it, and a cancel ends it at once', async () => {
+    const fake = fakeDownloads({ 5: { filename: '/Users/me/Downloads/Owl.png', state: 'complete' } });
+    const watcher = new DownloadWatcher(fake.api, now);
+    watcher.begin('image', 'doc-1/run-1');
+    const old = watcher.wait('doc-1/run-1', 5000);
+    watcher.begin('image', 'doc-1/run-2'); // the next run of the same unit in the same page
+    expect(await old).toEqual({ ok: false, error: 'a newer download superseded this one' });
+    // The superseded run neither resets nor takes the newer run's download.
+    expect(await watcher.wait('doc-1/run-1', 5000)).toEqual({ ok: false, error: 'no download was started for this run' });
+    fake.create({ id: 5, ...FLOW_BLOB });
+    expect(await watcher.wait('doc-1/run-2', 2000)).toEqual({ ok: true, path: '/Users/me/Downloads/Owl.png' });
+
+    watcher.begin('video', 'doc-1/run-3');
+    const aborted = watcher.wait('doc-1/run-3', 60_000);
+    watcher.cancel('the run was aborted');
+    expect(await aborted).toEqual({ ok: false, error: 'the run was aborted' });
   });
 });
 

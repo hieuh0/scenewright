@@ -7,16 +7,18 @@ export type UnitIds = { job_id: string | null; batch_id: string | null };
 /**
  * Content script -> background. `doc` names the sending document: the
  * background acts on a run's intents, real input and end only when that
- * document is the one running the unit (see WorkTracker.runs).
+ * document is the one running the unit (see WorkTracker.runs). `run` names
+ * one run inside that document, so a run that was aborted cannot act for a
+ * later run of the same unit in the same document.
  */
 export type ContentRequest =
   | { kind: 'to-server'; doc: string; message: ExtensionMessage }
   | { kind: 'submit-intent'; doc: string; message: Extract<ExtensionMessage, { type: 'job.submit_intent' }> }
   | { kind: 'send-intent'; doc: string; message: Extract<ExtensionMessage, { type: 'batch.send_intent' }> }
-  | { kind: 'real-click'; target: 'submit'; doc: string; ids: UnitIds }
-  | { kind: 'real-key'; key: 'Enter'; doc: string; ids: UnitIds }
-  | { kind: 'download-begin'; media: 'image' | 'video' }
-  | { kind: 'download-wait'; timeout_ms: number }
+  | { kind: 'real-click'; target: 'submit'; doc: string; ids: UnitIds; run: string }
+  | { kind: 'real-key'; key: 'Enter'; doc: string; ids: UnitIds; run: string }
+  | { kind: 'download-begin'; media: 'image' | 'video'; doc: string; ids: UnitIds; run: string }
+  | { kind: 'download-wait'; timeout_ms: number; doc: string; ids: UnitIds; run: string }
   | { kind: 'fetch-upload'; url: string }
   /** Sent once when the content script starts, i.e. for every new Flow document. `doc` names that document. */
   | { kind: 'content-ready'; doc: string };
@@ -30,8 +32,8 @@ export type RunnableMessage = Extract<
 /** Background -> content script. */
 export type BackgroundRequest =
   | { kind: 'run'; message: RunnableMessage }
-  /** Where to click for the named unit's run; refused unless that run is current and not aborted. */
-  | { kind: 'locate'; target: 'submit'; ids: UnitIds }
+  /** Where to click for run `run` of the named unit; refused unless that run is current and not aborted. */
+  | { kind: 'locate'; target: 'submit'; ids: UnitIds; run: string }
   | { kind: 'selfcheck'; expected_project_url: string | null }
   /** Stop the named unit's run; any later result from it is dropped. */
   | { kind: 'abort'; ids: UnitIds };

@@ -36,8 +36,9 @@ function ask<T>(request: ContentRequest): Promise<T> {
 
 const hostFor = (run: Run): DriverHost => hostForRun(run, { clock, doc: DOC, ask });
 
-function pageFor(language: 'en'): FlowPage {
-  return new FlowPage(document, labelsFor(language), clock);
+/** A FlowPage on `pageClock`: a run's own clock, so its waits end once the run is aborted. */
+function pageFor(language: 'en', pageClock: Clock = clock): FlowPage {
+  return new FlowPage(document, labelsFor(language), pageClock);
 }
 
 function projectUrlFromLocation(): string | null {
@@ -48,30 +49,30 @@ async function execute(message: RunnableMessage, host: DriverHost): Promise<void
   switch (message.type) {
     case 'job.assign':
       lastProjectUrl = message.job.flow_project_url;
-      return runClickJob(pageFor(message.job.ui_language), host, message.job);
+      return runClickJob(pageFor(message.job.ui_language, host.clock), host, message.job);
     case 'job.reconcile':
       lastProjectUrl = message.job.flow_project_url;
-      return reconcileClickJob(pageFor(message.job.ui_language), host, message.job, message.known_media_ids);
+      return reconcileClickJob(pageFor(message.job.ui_language, host.clock), host, message.job, message.known_media_ids);
     case 'batch.assign':
       lastProjectUrl = message.batch.flow_project_url;
-      return runAgentBatch(pageFor(message.batch.ui_language), host, message.batch);
+      return runAgentBatch(pageFor(message.batch.ui_language, host.clock), host, message.batch);
     case 'batch.reconcile':
       lastProjectUrl = message.batch.flow_project_url;
-      return reconcileAgentBatch(pageFor(message.batch.ui_language), host, message.batch, message.known_media_ids);
+      return reconcileAgentBatch(pageFor(message.batch.ui_language, host.clock), host, message.batch, message.known_media_ids);
     case 'batch.download': {
       const projectUrl = lastProjectUrl ?? projectUrlFromLocation();
       if (!projectUrl) {
         host.send({ type: 'batch.failed', batch_id: message.batch_id, code: 'WRONG_PROJECT', message: 'Flow project tab not open' });
         return;
       }
-      return downloadBatchItems(pageFor('en'), host, { batch_id: message.batch_id, flow_project_url: projectUrl }, message.items);
+      return downloadBatchItems(pageFor('en', host.clock), host, { batch_id: message.batch_id, flow_project_url: projectUrl }, message.items);
     }
   }
 }
 
 chrome.runtime.onMessage.addListener((request: BackgroundRequest, _sender, sendResponse) => {
   if (request.kind === 'abort') {
-    // Only the named unit's run stops; it is abandoned, so a hung run no longer blocks the next one.
+    // Only the named unit's run stops, at its next wait or request; the next unit starts once it has.
     runs.abort(request.ids);
     sendResponse({ ok: true });
     return false;
@@ -79,9 +80,9 @@ chrome.runtime.onMessage.addListener((request: BackgroundRequest, _sender, sendR
   if (request.kind === 'locate') {
     let response: LocateResponse;
     try {
-      // Last checks before the real click lands: only for the unit running here, never after an abort.
+      // Last checks before the real click lands: only for the run that asked, never after an abort.
       const run = runs.current;
-      if (!run || run.aborted || !sameUnit(run.ids, request.ids)) throw new Error('No run for this unit here (aborted or ended); not clicking');
+      if (!run || run.aborted || run.id !== request.run || !sameUnit(run.ids, request.ids)) throw new Error('No run for this unit here (aborted or ended); not clicking');
       // Never click while Flow shows a warning.
       const page = pageFor('en');
       const restriction = page.restriction();
