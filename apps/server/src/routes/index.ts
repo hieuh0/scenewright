@@ -1,3 +1,4 @@
+import { dashboardRoutes } from '../dashboard/index.js';
 import { activeProjectRoutes } from './active-project.js';
 import { entityRoutes } from './entities.js';
 import { flowPipelineRoutes } from './flow-pipelines.js';
@@ -32,4 +33,5 @@ export const routeModules: readonly RouteModule[] = [
   publishingRoutes,
   queueRoutes,
   flowPipelineRoutes,
+  dashboardRoutes,
 ];
