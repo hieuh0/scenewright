@@ -42,3 +42,12 @@ Chrome Profile 6, extension nạp unpacked từ `apps/extension/dist`.
 | 09:43 | Kết quả đối soát | **Hải đăng xong trọn quy trình** (agent): đối chiếu, tải về, gắn vào thực thể, 1376x768. File Flow đặt tên `<tiêu đề>_<8 ký tự đầu mã media>.png` (trả lời câu hỏi checklist: tên file tải về có mã media). Mai và Bim (`click`) đối soát đúng ảnh nhưng "Chrome started no download from Flow" |
 | 09:47 | Sửa: chờ 500 ms trước khi bấm Download media | Mai tải được: `ref-a91e6e50-f38abccf.png`, 768x1376 (driver `click` đặt đúng 9:16). Bim vẫn lỗi tải (lặp lại 3 lần) |
 | 09:50 | Sửa: chờ nút sẵn sàng; nếu Flow bỏ qua lần bấm đầu thì bấm lại một lần | **Bim tải được**: `ref-ed89f1de-149278bf.png`. Cả 3 ảnh tham chiếu xong. Extension tự nạp lại 3 lần (09:38, 09:46, 09:50), không cần người dùng |
+| 09:51 | Ảnh 2 scene (dọc, `agent`, Nano Banana 2.1, có tham chiếu Mai, Bim, hải đăng) | Đã xếp hàng |
+| 09:53 | Kết quả ảnh scene (`agent`) | Flow Agent lại tạo **khổ ngang** (1376x768) dù tin nhắn ghi "Aspect ratio: 9:16" và có ảnh tham chiếu ("Mai wraps shivering fox", "Mai turns on lighthouse lamp"). Kết luận: Flow Agent không làm theo khổ trong tin nhắn; cần tìm cách đặt khổ (có thể qua "Agent settings") trước khi dùng `agent` cho ảnh dọc. Server tự xếp lại cho `click` |
+| 09:54 | Ảnh scene bằng `click` | "Asset picker did not open". Hộp chọn mới không có tiêu đề: danh sách `listbox` "Asset list", ô "Search assets", thẻ tab (All, Images, Videos, Voices, Characters, Avatars, Uploads), lựa chọn tên "<tiêu đề> Image". Sửa: nhận hộp qua danh sách, khớp tiêu đề kèm hậu tố loại, tìm qua ô search nếu chưa thấy. Lỗi chưa gửi gì lên Flow nên chạy lại an toàn |
+| 09:58 | Ảnh 2 scene bằng `click` | **Đạt.** Hai ảnh dọc 768x1376 (`image-48c4ec0d-db95910f.png`, `image-2fb2d93d-c56b3835.png`), đã gắn 3 ảnh tham chiếu qua hộp chọn mới, đặt khổ 9:16 qua bảng settings. Xem ảnh: Mai (tóc bob, áo mưa vàng, ủng đỏ), Bim (cáo đỏ đuôi trắng) và hải đăng sọc đỏ trắng nhất quán giữa ảnh tham chiếu và 2 scene. Không có cảnh báo Flow |
+
+## Phase 05: video (tốn credit)
+
+| Giờ | Bước | Kết quả |
+|---|---|---|
