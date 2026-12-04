@@ -14,6 +14,11 @@ import {
 } from './dom.js';
 import type { FlowLabels } from './labels.js';
 
+/** A Flow media id. */
+const MEDIA_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** One result in Flow's grid (seen 04/12); its aria-label is Flow's title for the result. */
+const TILE_SELECTOR = 'flow-grid-tile-container';
+
 export class FlowUiError extends Error {
   override name = 'FlowUiError';
 }
@@ -284,11 +289,17 @@ export class FlowPage {
 
   // ------------------------------------------------------------ results grid
 
-  /** Media ids of result links in document order (newest first in Flow's grid). */
+  /**
+   * Media ids of results in document order (newest first in Flow's grid): from
+   * the tile image's `data-media-id` (grid seen 04/12) or an `/edit/<uuid>` link
+   * (grid seen 03/12).
+   */
   resultIds(): string[] {
     const ids: string[] = [];
-    for (const link of this.doc.querySelectorAll<HTMLAnchorElement>('a[href*="/edit/"]')) {
-      const id = this.labels.editLink.exec(link.getAttribute('href') ?? '')?.[1];
+    for (const el of this.doc.querySelectorAll<HTMLElement>('[data-media-id], a[href*="/edit/"]')) {
+      const id = el.hasAttribute('data-media-id')
+        ? MEDIA_ID.exec(el.getAttribute('data-media-id') ?? '')?.[0]
+        : this.labels.editLink.exec(el.getAttribute('href') ?? '')?.[1];
       if (id && !ids.includes(id)) ids.push(id);
     }
     return ids;
@@ -314,13 +325,25 @@ export class FlowPage {
     return match ? Math.min(100, Number(match[1])) : null;
   }
 
-  private linkFor(mediaId: string): HTMLAnchorElement | null {
-    return this.doc.querySelector<HTMLAnchorElement>(`a[href*="/edit/${mediaId}"]`);
+  /** The element that opens a result: its tile image, or its `/edit/<uuid>` link. */
+  private resultElement(mediaId: string): HTMLElement | null {
+    if (!MEDIA_ID.test(mediaId)) return null;
+    return (
+      this.doc.querySelector<HTMLElement>(`[data-media-id="${mediaId}"]`) ?? this.doc.querySelector<HTMLAnchorElement>(`a[href*="/edit/${mediaId}"]`)
+    );
   }
 
-  /** The grid card holding a result: the nearest ancestor of its link that has a "More options" button. */
+  /** Flow's title for a result, from its grid tile's label; null when the tile has none. */
+  tileTitle(mediaId: string): string | null {
+    return this.resultElement(mediaId)?.closest(TILE_SELECTOR)?.getAttribute('aria-label')?.trim() || null;
+  }
+
+  /** The grid card holding a result: its tile, else the nearest ancestor of its link that has a "More options" button. */
   cardFor(mediaId: string): HTMLElement | null {
-    let node: HTMLElement | null = this.linkFor(mediaId);
+    const element = this.resultElement(mediaId);
+    const tile = element?.closest<HTMLElement>(TILE_SELECTOR);
+    if (tile) return tile;
+    let node: HTMLElement | null = element;
     for (let depth = 0; node && depth < 8; depth += 1, node = node.parentElement) {
       if (findAll(node, CONTROL_SELECTOR, this.labels.moreOptions).length) return node;
     }
@@ -332,9 +355,9 @@ export class FlowPage {
   /** Open a result's /edit/<uuid> page through its link (navigation, not generation). */
   async openDetail(mediaId: string): Promise<void> {
     if (this.onDetailPage() === mediaId) return;
-    const link = this.linkFor(mediaId);
-    if (!link) throw new FlowUiError(`Result ${mediaId} is not on the page`);
-    press(link);
+    const element = this.resultElement(mediaId);
+    if (!element) throw new FlowUiError(`Result ${mediaId} is not on the page`);
+    press(element);
     if (!(await this.waitFor(() => this.onDetailPage() === mediaId, 8000))) {
       throw new FlowUiError(`Detail page of ${mediaId} did not open`);
     }

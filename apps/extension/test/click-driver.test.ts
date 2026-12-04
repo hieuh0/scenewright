@@ -191,6 +191,19 @@ describe('FlowPage', () => {
     expect(page.resultIds()).toEqual([PIP.id, MIRA.id]);
   });
 
+  it('reads results from grid tiles that carry the media id on their image (grid seen 04/12)', () => {
+    const tileId = '8a9ad19e-7e29-45b1-b6df-ae81f8e15f70';
+    document.body.insertAdjacentHTML(
+      'afterbegin',
+      `<flow-grid-tile-container role="group" aria-label="Girl in yellow raincoat"><div><img alt="Tile displaying a user's image" data-media-id="${tileId}"></div></flow-grid-tile-container>` +
+        '<img data-media-id="not-a-uuid">',
+    );
+    expect(page.resultIds()).toEqual([tileId, PIP.id, MIRA.id]);
+    expect(page.tileTitle(tileId)).toBe('Girl in yellow raincoat');
+    expect(page.cardFor(tileId)?.tagName.toLowerCase()).toBe('flow-grid-tile-container');
+    expect(page.tileTitle(PIP.id)).toBeNull();
+  });
+
   it('refuses to locate Generate while covered or disabled', () => {
     flow.$('#box').textContent = 'x';
     flow.$('#box').dispatchEvent(new Event('input'));

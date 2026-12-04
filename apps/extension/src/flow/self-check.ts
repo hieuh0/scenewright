@@ -233,12 +233,7 @@ export function inspectFlowPage(page: FlowPage, expectedProjectUrl: string | nul
   const href = page.href;
   const onProject = expectedProjectUrl ? page.onProject(expectedProjectUrl) : /^https:\/\/flow\.google\.com\/project\/[0-9a-f-]{36}/.test(href);
   const onDetail = page.onDetailPage() !== null;
-  const results = new Set(
-    [...page.doc.querySelectorAll<HTMLAnchorElement>('a[href]')].flatMap((a) => {
-      const id = page.labels.editLink.exec(a.getAttribute('href') ?? '')?.[1];
-      return id ? [id] : [];
-    }),
-  ).size;
+  const results = page.resultIds().length;
   const settingsOpen = page.settingsOpen();
   const agentOpen = page.agentPanelOpen();
   const controls = specs(page, { settingsOpen, agentOpen, onDetail, results }).map((spec) => check(page.doc, spec));
