@@ -51,3 +51,7 @@ Chrome Profile 6, extension nạp unpacked từ `apps/extension/dist`.
 
 | Giờ | Bước | Kết quả |
 |---|---|---|
+| 09:58 | Video thử scene 1 (Omni 1.2 Flash, 6 giây, khung đầu) | `PREPARE_FAILED`, chưa tốn credit: nút settings giờ tóm tắt "Video · 720p · 9s crop_9_16 x1", không ghi tên model. Sửa: xác nhận model trên nút chọn model; trước khi bấm tạo, bảng tóm tắt phải ghi đúng độ dài |
+| 10:00 | Lần 2 | Chặn đúng trước khi tốn credit: Flow vẫn 9s dù ô Length = 6 |
+| 10:02 | Lần 3 | Job chạy khi tab Flow còn đang tải lại sau lần extension tự nạp lại (extension kết nối lại 0,1 giây sau). Sửa: driver chờ (chỉ nhìn) tối đa 20 giây cho ô prompt hiện ra |
+| 10:07 | Lần 4 | Mô tả ô Length: `input type=range min=0 max=12 step=1`, giá trị là vị trí thanh trượt chứ không phải giây (vị trí 6 = 9s với Omni 3-15 giây). Sửa: đặt vị trí rồi đọc số giây trên bảng tóm tắt để chỉnh lại; chọn model trước độ dài |
