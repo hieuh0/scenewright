@@ -83,3 +83,9 @@ Chrome Profile 6, extension nạp unpacked từ `apps/extension/dist`.
 |---|---|---|
 | 10:44 | Lô 10 ảnh ngang (`agent`, video "Ep 2", 10 scene) | Gửi một lần lúc 10:44:37. Lỗi 1: extension đếm cả 10 ô đang chờ tạo nên coi như xong ngay và không mở được ô chờ. Sửa: lô `agent` chỉ đếm và mở ô đã có `data-media-id`. Đối soát lô (10:46): **đối chiếu khớp đủ, tải ảnh đầu được**, 9 ảnh sau "Chrome started no download" |
 | 11:02 | Nguyên nhân lỗi tải | Chrome chặn "tải nhiều file tự động": mỗi trang chỉ được tải một file mà không cần cú bấm thật (giải thích luôn lỗi tải chập chờn của Bim). Đúng tình huống checklist đã lường: chuyển nút Download sang cú bấm thật qua debugger (`Input.dispatchMouseEvent`, như Generate), kiểm nút không bị che, không vô hiệu, không có cảnh báo |
+| 11:09 | Đối soát lô với cú bấm thật cho Download | **Đạt: 10/10** (đối chiếu khớp 10, không thiếu, không thừa, không sai khổ; tải đủ 10 file). Một tin nhắn, một lần Enter. Không có cảnh báo Flow |
+
+## Phase 04: sửa ảnh và upload
+
+| Giờ | Bước | Kết quả |
+|---|---|---|
