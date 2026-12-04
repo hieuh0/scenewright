@@ -237,7 +237,23 @@ function inventory(doc: Document): NonNullable<SelfCheckReport['inventory']> {
     .filter(isVisible)
     .slice(0, 5)
     .map((el) => textOf(el).replace(email, '[email]').replace(/\s+/g, ' ').trim().slice(0, 3000));
-  return { textboxes, controls: [...names], project_links: [...links], media, media_items: mediaItems, tile_outlines: tileOutlines, headings: [...headings], dialogs };
+  // Structure around the first image of the first open dialog (a picker's item), so a
+  // picker or form that changed can be read off the report.
+  const firstDialog = [...doc.querySelectorAll('[role="dialog"], dialog[open]')].find(isVisible);
+  let around: Element | null | undefined = firstDialog?.querySelector('img') ?? firstDialog;
+  for (let up = 0; around && around !== firstDialog && up < 4; up += 1) around = around.parentElement;
+  const dialogOutlines = around ? [outline(around, 0).slice(0, 6000)] : [];
+  return {
+    textboxes,
+    controls: [...names],
+    project_links: [...links],
+    media,
+    media_items: mediaItems,
+    tile_outlines: tileOutlines,
+    headings: [...headings],
+    dialogs,
+    dialog_outlines: dialogOutlines,
+  };
 }
 
 export function inspectFlowPage(page: FlowPage, expectedProjectUrl: string | null, now: Date, opened: string[] = []): SelfCheckReport {

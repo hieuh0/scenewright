@@ -78,6 +78,8 @@ export const SelfCheckReportSchema = z.object({
       headings: z.array(z.string().max(200)).max(50).optional(),
       /** Text of each visible dialog or popover, email addresses redacted. */
       dialogs: z.array(z.string().max(3000)).max(5).optional(),
+      /** Structure of the first open dialog: tags and attributes only, long values redacted. */
+      dialog_outlines: z.array(z.string().max(6000)).max(1).optional(),
       /** Controls pressed, in order, before the page was read (a survey); empty for a plain check. */
       opened: z.array(z.string().max(120)).max(4).optional(),
     })
