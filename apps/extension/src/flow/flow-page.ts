@@ -145,6 +145,11 @@ export class FlowPage {
 
   // ------------------------------------------------------------ composer
 
+  /** Whether a prompt box is on the page (it renders a moment after the tab loads). */
+  hasComposer(): boolean {
+    return findAll(this.doc, TEXTBOX_SELECTOR, this.labels.composerTextbox).length > 0;
+  }
+
   composer(): HTMLElement {
     return this.one(TEXTBOX_SELECTOR, this.labels.composerTextbox, 'Prompt box');
   }
@@ -233,6 +238,15 @@ export class FlowPage {
     input.blur();
     await this.sleep(300);
     if (Number(input.value) !== seconds) throw new FlowUiError(`Length did not change to ${seconds}`);
+    const summary = findAll(this.doc, CONTROL_SELECTOR, this.labels.settingsTrigger)[0];
+    if (summary && /\d+s\b/.test(textOf(summary)) && !(await this.waitFor(() => new RegExp(`(^|\\D)${seconds}s\\b`).test(textOf(summary)), 2000))) {
+      // Describe the control so the way Flow takes a length can be read off the job's error.
+      const attrs = ['type', 'min', 'max', 'step', 'role', 'aria-valuenow', 'aria-valuetext']
+        .map((name) => `${name}=${input.getAttribute(name) ?? ''}`)
+        .join(' ');
+      const nearby = this.visibleNames().filter((name) => /\d+\s?s(ec)?\b|length|duration/i.test(name)).slice(0, 12);
+      throw new FlowUiError(`Flow kept "${textOf(summary)}" after Length=${seconds} (input ${attrs}; nearby: ${nearby.join(', ') || 'none'})`);
+    }
   }
 
   modelLabel(): string {

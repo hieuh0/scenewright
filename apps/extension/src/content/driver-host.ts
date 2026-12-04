@@ -56,6 +56,8 @@ export function guard(page: FlowPage, host: DriverHost, ids: { job_id: string | 
 
 export async function ensureProjectGrid(page: FlowPage, projectUrl: string): Promise<void> {
   if (!page.onProject(projectUrl)) throw new WrongProject(`Open ${projectUrl} in the Flow tab (now on ${page.href})`);
+  // A tab that was just (re)loaded may not have rendered yet: wait, by looking only, for the prompt box.
+  await page.waitFor(() => page.restriction() !== null || page.hasComposer(), 20_000, 500);
   await page.backToGrid(projectUrl);
 }
 
