@@ -176,7 +176,48 @@ function inventory(doc: Document): NonNullable<SelfCheckReport['inventory']> {
     img: [...doc.querySelectorAll('img')].filter(isVisible).length,
     video: [...doc.querySelectorAll('video')].filter(isVisible).length,
   };
-  return { textboxes, controls: [...names], project_links: [...links], media };
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  // Keep the shape of a media URL and any id in it, never a token or signature.
+  const safeSrc = (raw: string): string => {
+    if (raw.startsWith('blob:') || raw.startsWith('data:')) return raw.slice(0, 5);
+    try {
+      const url = new URL(raw, doc.location?.href);
+      const path = url.pathname.split('/').map((part) => (part.length > 40 && !uuid.test(part) ? '…' : part)).join('/');
+      const query = [...url.searchParams].map(([key, value]) => `${key}=${uuid.test(value) ? value : '…'}`).join('&');
+      return `${url.host}${path}${query ? `?${query}` : ''}`.slice(0, 300);
+    } catch {
+      return '…';
+    }
+  };
+  const describe = (el: Element): string => {
+    const attrs = [...el.attributes]
+      .filter((a) => a.name === 'role' || a.name === 'aria-label' || a.name === 'id' || a.name.startsWith('data-'))
+      .map((a) => `${a.name}=${JSON.stringify(uuid.test(a.value) || a.value.length <= 60 ? a.value : `${a.value.slice(0, 40)}…`)}`);
+    return `${el.tagName.toLowerCase()}${attrs.length ? ` ${attrs.join(' ')}` : ''}`.slice(0, 300);
+  };
+  const mediaItems = [...doc.querySelectorAll<HTMLImageElement | HTMLVideoElement>('img, video')]
+    .filter((el) => {
+      const r = el.getBoundingClientRect();
+      return isVisible(el) && r.width >= 80 && r.height >= 80;
+    })
+    .slice(0, 30)
+    .map((el) => {
+      const r = el.getBoundingClientRect();
+      const ancestors: string[] = [];
+      for (let p = el.parentElement; p && ancestors.length < 6; p = p.parentElement) {
+        const d = describe(p);
+        if (d.includes(' ')) ancestors.push(d);
+      }
+      return {
+        tag: el.tagName.toLowerCase(),
+        src: safeSrc(el.getAttribute('src') ?? (el as HTMLVideoElement).currentSrc ?? ''),
+        alt: (el.getAttribute('alt') ?? '').slice(0, 200),
+        width: Math.round(r.width),
+        height: Math.round(r.height),
+        ancestors,
+      };
+    });
+  return { textboxes, controls: [...names], project_links: [...links], media, media_items: mediaItems };
 }
 
 export function inspectFlowPage(page: FlowPage, expectedProjectUrl: string | null, now: Date): SelfCheckReport {

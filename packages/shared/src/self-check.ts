@@ -58,6 +58,20 @@ export const SelfCheckReportSchema = z.object({
       project_links: z.array(z.string().max(200)).max(50).optional(),
       /** Visible images and videos on the page, by tag. */
       media: z.object({ img: z.number().int().min(0), video: z.number().int().min(0) }).optional(),
+      /** Large visible images and videos: source (values that are not ids redacted), alt text and the nearest labelled or clickable ancestor. */
+      media_items: z
+        .array(
+          z.object({
+            tag: z.string().max(10),
+            src: z.string().max(300),
+            alt: z.string().max(200),
+            width: z.number(),
+            height: z.number(),
+            ancestors: z.array(z.string().max(300)).max(6),
+          }),
+        )
+        .max(30)
+        .optional(),
     })
     .optional(),
   /** True when every required control was found and Flow shows no warning. */
