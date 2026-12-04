@@ -12,7 +12,7 @@ import {
   type VideoMode,
 } from '@scenewright/shared';
 import { HttpError, notFound } from '../http/errors.js';
-import { sceneAssetFor } from '../repositories/flow-asset-repository.js';
+import { assetSharingTitle, sceneAssetFor } from '../repositories/flow-asset-repository.js';
 import { listScenes } from '../repositories/scene-repository.js';
 import { getVideo } from '../repositories/video-repository.js';
 import { VIDEO_MODELS } from '../services/model-catalog.js';
@@ -144,6 +144,18 @@ export function queueSceneVideos(
         skipped.push({ id: scene.id, reason: 'reference mode needs at least one reference image' });
         continue;
       }
+    }
+    // A frame or ingredient is attached by its Flow title: a shared title could attach another image.
+    const ambiguous = [start, end, ...ingredients].find(
+      (ref): ref is FlowAssetRef => ref !== null && assetSharingTitle(db, video.project_id, ref.title, ref.media_id ?? '') !== undefined,
+    );
+    if (ambiguous) {
+      const other = assetSharingTitle(db, video.project_id, ambiguous.title, ambiguous.media_id ?? '');
+      skipped.push({
+        id: scene.id,
+        reason: `the Flow title "${ambiguous.title}" (${ambiguous.name}) is shared with another image in the project; rename one in Flow, then PATCH /flow-assets/${other?.id ?? '<id>'} with its new title`,
+      });
+      continue;
     }
     const basePrompt = scene.video_prompt ?? scene.prompt ?? '';
     const prompt = (sceneMode === 'first_last' ? scene.transition_prompt ?? basePrompt : basePrompt).trim();

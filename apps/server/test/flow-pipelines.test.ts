@@ -149,6 +149,19 @@ describe('scene images and videos', () => {
     expect((b!.extra as V).video.mode).toBe('first_last');
     // The last scene of the chain has nothing to run into: first frame only.
     expect((c!.extra as V).video).toMatchObject({ mode: 'first_frame', end: null });
+
+    // An edited image keeps its source's Flow title: a frame whose title is shared is refused before anything is paid for.
+    const assets = json<{ id: string; media_id: string; title: string }[]>(await env.app.inject({ method: 'GET', url: `/projects/${project.id}/flow-assets` }), 200);
+    const startAsset = assets.find((x) => x.media_id === (a!.extra as V).video.start.media_id)!;
+    const endAsset = assets.find((x) => x.media_id === (a!.extra as V).video.end!.media_id)!;
+    json(await env.app.inject({ method: 'PATCH', url: `/flow-assets/${endAsset.id}`, payload: { title: startAsset.title } }), 200);
+    json(await env.app.inject({ method: 'POST', url: `/jobs/${a!.id}/cancel` }), 200);
+    const shared = json<Queued>(
+      await env.app.inject({ method: 'POST', url: `/videos/${videoId}/scene-videos`, payload: { ...payload, force: true, scene_ids: [scenes[0]!.id] } }),
+      202,
+    );
+    expect(shared.queued).toHaveLength(0);
+    expect(shared.skipped[0]!.reason).toMatch(/is shared with another image in the project/);
   });
 
   it('supports Omni reference and text modes, and reports unsupported features', async () => {

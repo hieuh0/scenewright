@@ -187,6 +187,7 @@ made more than one).
 | Symptom | Check | Fix |
 |---|---|---|
 | Scene skipped: "the Flow title of "<name>"'s reference is not unique; rename it in Flow and PATCH /flow-assets/<id>" | `curl -s http://127.0.0.1:8787/projects/<PID>/flow-assets` shows two references flagged `duplicate_title` | **Duplicate reference titles.** Flow auto-titles results, and attachments are picked by title. Rename one of the two in Flow (open the image, edit its title), record it with `PATCH /flow-assets/<ASSET_ID>` `{"title": "<new title>"}`, then queue the skipped scenes again |
+| Video skipped: "the Flow title "<title>" (scene N) is shared with another image in the project" | `GET /projects/<PID>/flow-assets` lists two images with that title (an edited image keeps its source's title) | Rename one in Flow, record it with `PATCH /flow-assets/<ASSET_ID>` `{"title": "<new title>"}`, then queue the video again. Without this the frame picker could attach the other image |
 | Skipped: `"<name>" has no reference image in Flow yet` | `GET /projects/<PID>/entities` (`media_id` null) | Run `/sw-gen-refs` first, or upload an existing image with `/sw-upload-image` |
 | Skipped: `unknown entity "<name>"` | `character_names` of the scene vs `GET /projects/<PID>/entities` | Fix the spelling with `PATCH /scenes/<SID>`, or add the entity |
 | Skipped: "parent scene image is not in Flow yet; generate the parent first" | The CONTINUATION scene's parent | Generate the parent's image, then this scene |
