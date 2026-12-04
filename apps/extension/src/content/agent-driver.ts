@@ -1,5 +1,5 @@
 import type { AgentBatchSpec, JobErrorCode, ObservedMedia, ProviderJobKind } from '@scenewright/shared';
-import type { FlowPage } from '../flow/flow-page.js';
+import { ResultGoneError, type FlowPage } from '../flow/flow-page.js';
 import { ensureProjectGrid, failureFor, guard, Stopped, type DriverHost } from './driver-host.js';
 
 const ACCEPT_TIMEOUT_MS = 8000;
@@ -54,7 +54,8 @@ async function waitAndObserve(run: BatchRun, known: readonly string[], panelBefo
       host.send({ type: 'warning', kind: 'agent_error', text: reply.slice(-1000), job_id: null, batch_id: spec.batch_id });
       throw new Stopped('Flow Agent reported an error');
     }
-    const count = page.newResultIds(known).length;
+    // Only finished images count: Flow shows a tile for each image as soon as it starts.
+    const count = page.newMediaIds(known).length;
     if (count !== lastCount) {
       lastCount = count;
       changedAt = clock.now();
@@ -75,9 +76,14 @@ async function waitAndObserve(run: BatchRun, known: readonly string[], panelBefo
   const prompts = spec.items.map((item) => item.prompt);
   const items: ObservedMedia[] = [];
   // Extras are reported too (and flagged by the server), up to a sane bound.
-  for (const id of page.newResultIds(known).slice(0, expected * 3)) {
+  for (const id of page.newMediaIds(known).slice(0, expected * 3)) {
     run.guard();
-    await page.openDetail(id);
+    try {
+      await page.openDetail(id);
+    } catch (error) {
+      if (error instanceof ResultGoneError) continue;
+      throw error;
+    }
     const media = page.readDetail(prompts);
     observedById.set(id, media);
     items.push(media);
@@ -96,7 +102,7 @@ export async function runAgentBatch(page: FlowPage, host: DriverHost, spec: Agen
   try {
     await ensureProjectGrid(page, spec.flow_project_url);
     run.guard();
-    const known = page.resultIds();
+    const known = page.mediaIds();
     await page.setAgentPanel(true);
     await page.clearComposer();
     const panelBefore = page.agentPanelText();

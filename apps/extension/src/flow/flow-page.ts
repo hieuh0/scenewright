@@ -413,6 +413,28 @@ export class FlowPage {
     return ids;
   }
 
+  /**
+   * Results that carry a Flow media id: finished images (an image tile shows
+   * no id while it is still generating) and older link results. Tiles keyed by
+   * title (videos, pending tiles) are left out.
+   */
+  mediaIds(): string[] {
+    const ids: string[] = [];
+    for (const el of this.doc.querySelectorAll<HTMLElement>('[data-media-id], a[href*="/edit/"]')) {
+      if (el.matches('a') && this.doc.querySelector(TILE_SELECTOR)) continue; // a detail page's strip
+      const id = el.hasAttribute('data-media-id')
+        ? MEDIA_ID.exec(el.getAttribute('data-media-id') ?? '')?.[0]
+        : this.labels.editLink.exec(el.getAttribute('href') ?? '')?.[1];
+      if (id && !ids.includes(id)) ids.push(id);
+    }
+    return ids;
+  }
+
+  newMediaIds(known: readonly string[]): string[] {
+    const seen = new Set(known);
+    return this.mediaIds().filter((id) => !seen.has(id));
+  }
+
   newResultIds(known: readonly string[]): string[] {
     const seen = new Set(known);
     return this.resultIds().filter((id) => !seen.has(id));
