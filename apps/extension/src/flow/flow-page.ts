@@ -21,9 +21,9 @@ import type { FlowLabels } from './labels.js';
  */
 const PROTECTION_NOTICE = /This site is protected by \S+ and the Google Privacy Policy and Terms of Service apply\.?/gi;
 /**
- * A stable UUID-shaped key for a grid tile that shows no media id (video tiles,
- * seen 04/12), from its image source. It only has to tell tiles apart within
- * one page; once opened, the tile is known by its detail page's edit id.
+ * A UUID-shaped key for a grid tile that shows no media id (video tiles, seen
+ * 04/12). It only has to tell tiles apart on one page; once opened, the tile
+ * is known by its detail page's edit id.
  */
 function tileKey(src: string): string {
   const parts = [0x811c9dc5, 0x01000193, 0x9e3779b9, 0x85ebca6b].map((seed) => {
@@ -392,10 +392,9 @@ export class FlowPage {
     const ids: string[] = [];
     const tiles = [...this.doc.querySelectorAll(TILE_SELECTOR)];
     if (tiles.length) {
-      // Image tiles carry the media id; video tiles do not (seen 04/12) and get a key from their image.
+      // Image tiles carry the media id; video tiles do not (seen 04/12) and get a key from their title.
       for (const tile of tiles) {
-        const img = tile.querySelector('img');
-        const id = MEDIA_ID.exec(img?.getAttribute('data-media-id') ?? '')?.[0] ?? (img?.getAttribute('src') ? tileKey(img.getAttribute('src') ?? '') : null);
+        const id = MEDIA_ID.exec(tile.querySelector('img')?.getAttribute('data-media-id') ?? '')?.[0] ?? this.keyOfTile(tile);
         if (id && !ids.includes(id)) ids.push(id);
       }
       return ids;
@@ -435,11 +434,23 @@ export class FlowPage {
     return (
       this.doc.querySelector<HTMLElement>(`[data-media-id="${mediaId}"]`) ??
       this.doc.querySelector<HTMLAnchorElement>(`a[href*="/edit/${mediaId}"]`) ??
-      [...this.doc.querySelectorAll<HTMLImageElement>(`${TILE_SELECTOR} img:not([data-media-id])`)].find(
-        (img) => tileKey(img.getAttribute('src') ?? '') === mediaId,
-      ) ??
+      [...this.doc.querySelectorAll(TILE_SELECTOR)]
+        .find((tile) => !tile.querySelector('img[data-media-id]') && this.keyOfTile(tile) === mediaId)
+        ?.querySelector<HTMLElement>('img, video') ??
       null
     );
+  }
+
+  /**
+   * Key of a tile that shows no media id: its title and its place among tiles
+   * with the same title. Flow re-signs tile image URLs when the grid is shown
+   * again, so the image cannot name the tile; the title stays.
+   */
+  private keyOfTile(tile: Element): string | null {
+    const title = tile.getAttribute('aria-label')?.trim();
+    if (!title) return null;
+    const same = [...this.doc.querySelectorAll(TILE_SELECTOR)].filter((t) => t.getAttribute('aria-label')?.trim() === title);
+    return tileKey(`${title}#${same.indexOf(tile)}`);
   }
 
   /** Flow's title for a result, from its grid tile's label; null when the tile has none. */

@@ -276,6 +276,8 @@ describe('FlowPage', () => {
     const videoKey = ids.find((id) => id !== '8a9ad19e-7e29-45b1-b6df-ae81f8e15f70');
     expect(videoKey).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
     expect(page.resultIds()).toEqual(ids); // stable while the page shows the same tiles
+    flow.$('#np-video').setAttribute('src', 'https://flow.google.com/asb/re-signed');
+    expect(page.resultIds()).toEqual(ids); // and when Flow re-signs the tile's image URL
     await page.openDetail(videoKey!);
     expect(page.detailMediaId()).toBe(editId);
     expect(page.readDetail([]).media_id).toBe(editId);
