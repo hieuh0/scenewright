@@ -78,12 +78,19 @@ const STYLE_COLORS: Record<SubtitleStyle, { fill: string; outline: string }> = {
   emerald_hud: { fill: '#C0FFC0', outline: '#002000' },
 };
 
+/** Average glyph width of the subtitle font, in em. */
+const AVERAGE_GLYPH_EM = 0.55;
+
 /** Bottom-centred lines for one cue. */
 export function subtitleLines(cue: SubtitleCue, style: SubtitleStyle, frame: FrameSize): TextLine[] {
   const colors = STYLE_COLORS[style];
-  const fontSize = Math.max(12, Math.round(Math.min(frame.width, frame.height) * 0.055));
-  const lineHeight = fontSize * 1.25;
   const lines = cue.text.split('\n');
+  // Shrink to fit the longest line in 90% of the width (a vertical frame is narrow: a 42-character
+  // line at the usual size overflowed 720 px). An average glyph is about 0.55 em wide.
+  const longest = Math.max(1, ...lines.map((line) => [...line].length));
+  const fitting = (frame.width * 0.9) / (longest * AVERAGE_GLYPH_EM);
+  const fontSize = Math.max(12, Math.round(Math.min(Math.min(frame.width, frame.height) * 0.055, fitting)));
+  const lineHeight = fontSize * 1.25;
   const bottom = frame.height - frame.height * 0.1;
   return lines.map((text, index) => ({
     text,

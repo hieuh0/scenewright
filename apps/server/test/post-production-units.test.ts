@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { buildCrossfadeFilter, computeCut, concatListLine, groupChainSegments } from '../src/post-production/clip-ops.js';
-import { buildCues, toSrt, toVtt, wrapSubtitleText } from '../src/post-production/subtitles.js';
+import { buildCues, subtitleLines, toSrt, toVtt, wrapSubtitleText } from '../src/post-production/subtitles.js';
 import { overlayLines, overlayWindow } from '../src/post-production/text-overlays.js';
 import { buildTtsInvocation, TtsEngine, TtsUnavailableError, type TtsConfig } from '../src/post-production/tts.js';
 import { VoiceService, VoiceTemplateStore } from '../src/post-production/voice.js';
@@ -165,5 +165,15 @@ describe('TTS routes without the external tools', () => {
   it('validates voice template names and lists none initially', async () => {
     expect(json<unknown[]>(await app.inject({ method: 'GET', url: '/tts/templates' }), 200)).toEqual([]);
     expect((await app.inject({ method: 'GET', url: '/tts/templates/..%2Fetc' })).statusCode).toBe(400);
+  });
+});
+
+describe('burned subtitles', () => {
+  it('shrink a long line to fit a vertical frame and keep the usual size where it fits', () => {
+    const cue = { index: 1, start: 0, end: 2, text: 'On the stormiest night of the year, Mai\nfound a tiny fox alone on the rocks.' };
+    const [vertical] = subtitleLines(cue, 'cinematic_gold', { width: 720, height: 1280 });
+    expect(vertical!.fontSize * 0.55 * 39).toBeLessThanOrEqual(720 * 0.9 + 1);
+    const [wide] = subtitleLines({ ...cue, text: 'Short line' }, 'cinematic_gold', { width: 1280, height: 720 });
+    expect(wide!.fontSize).toBe(Math.round(720 * 0.055));
   });
 });
