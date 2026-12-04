@@ -90,6 +90,27 @@ export function typeInto(el: HTMLElement, text: string): void {
   }
 }
 
+/** Type text at the end of an editable box, keeping what it holds (mention chips included). */
+export function appendInto(el: HTMLElement, text: string): void {
+  el.focus();
+  const doc = el.ownerDocument;
+  const selection = doc.getSelection();
+  if (selection) {
+    const range = doc.createRange();
+    range.selectNodeContents(el);
+    range.collapse(false);
+    selection.removeAllRanges();
+    selection.addRange(range);
+  }
+  const inserted = typeof doc.execCommand === 'function' && doc.execCommand('insertText', false, text);
+  if (!inserted) {
+    // Into the last paragraph, never into a mention chip.
+    const paragraphs = el.querySelectorAll('p');
+    (paragraphs[paragraphs.length - 1] ?? el).append(doc.createTextNode(text));
+    el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }));
+  }
+}
+
 export function boxText(el: HTMLElement): string {
   if (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) return el.value.replace(/\s+/g, ' ').trim();
   return textOf(el);

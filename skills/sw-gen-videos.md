@@ -19,13 +19,12 @@ Videos always use the `click` driver: the extension fills the composer and makes
 
 | Model label | Allowed `duration_s` |
 |---|---|
-| `Veo 3.1 - Lite`, `Veo 3.1 - Fast` | 4, 6, 8 |
-| `Omni 1.1 Flash` | 4, 6, 8, 10 |
+| `Veo 3.1 - Lite` | 8 (it has no length control) |
 | `Omni 1.2 Flash` | any whole number 3-15 |
 
 `mode`:
 - `first_frame` (default) — image-to-video from the scene's image.
-- `reference` — Omni only: the scene's `character_names` references (by Flow title) plus the scene image if it exists, at most 7 images. Veo has no reference mode in the Flow UI: the call fails with 422 `UNSUPPORTED` (use an Omni model).
+- `reference` — Omni 1.2 Flash or Veo 3.1 - Lite: the scene's `character_names` (their Flow characters, else their reference images) plus the scene image if it exists, at most 7. Write `@Mai`, `@Bim` in `video_prompt` where a character acts or speaks: the driver turns each into a Flow mention, so the line is tied to that character and voice. Characters not mentioned are attached as ingredients.
 - `text` — prompt only, no image.
 - `first_last` — start + end frame; use `/sw-gen-chain-videos` for that.
 

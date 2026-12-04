@@ -175,8 +175,10 @@ curl -s -X POST http://127.0.0.1:8787/projects/<PID>/flow-characters -H 'Content
 excitable, younger; Charon: male, informative, lower; Kore, Puck, Zephyr, ...).
 Wait until `GET /projects/<PID>/flow-characters` lists each one. From then on,
 `click` scene images and all scene videos attach the Flow character instead of
-the reference image, so faces and voices stay the same; Omni videos speak the
-dialogue written in `video_prompt` in each character's voice. A failed character
+the reference image, so faces and voices stay the same. Write `@Mai`, `@Bim`
+in prompts where a character acts or speaks: the driver makes each a Flow
+mention (Omni 1.2 Flash and Veo 3.1 - Lite), tying the line to that
+character's voice. A failed character
 job trashes its own draft; a stray character can be trashed with
 `POST /projects/<PID>/flow-characters/discard`.
 

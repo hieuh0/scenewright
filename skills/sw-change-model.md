@@ -38,19 +38,18 @@ Display in a readable table (from `image_models`, `video_models`, `default_image
 
 | Id | Flow UI label | Seen in live UI | Default | Credit estimate |
 |----|---------------|-----------------|---------|-----------------|
-| `NANO_BANANA_PRO` | Nano Banana Pro | no | yes (built-in default) | from `credit_cost_estimates` |
+| `NANO_BANANA_PRO` | Nano Banana Pro | yes | yes (built-in default) | from `credit_cost_estimates` |
 | `NANO_BANANA_2_1` | Nano Banana 2.1 | yes | | |
-| `NANO_BANANA_2` | Nano Banana 2 | no | | |
-| `NANO_BANANA_2_LITE` | Nano Banana 2 Lite | no | | |
+| `NANO_BANANA_2_LITE` | Nano Banana 2 Lite | yes | | |
 
 ### Video Models
 
 | Id | Flow UI label | Family | Durations (s) | Modes |
 |----|---------------|--------|---------------|-------|
-| `VEO_3_1_LITE` | Veo 3.1 - Lite | veo | 4, 6, 8 | first_frame, first_last, text (no reference) |
-| `VEO_3_1_FAST` | Veo 3.1 - Fast | veo | 4, 6, 8 | first_frame, first_last, text (no reference) |
-| `OMNI_1_1_FLASH` | Omni 1.1 Flash | omni_flash | 4, 6, 8, 10 | first_frame, first_last, reference (max 7 images), text |
+| `VEO_3_1_LITE` | Veo 3.1 - Lite | veo | 8 (no length control) | first_frame, first_last, reference, text |
 | `OMNI_1_2_FLASH` | Omni 1.2 Flash | omni_flash | 3-15 | first_frame, first_last, reference (max 7 images), text |
+
+Only models Flow keeps offering are listed (checked in the Flow picker on 04/12/2026).
 
 `verified_in_ui` (the "Seen in live UI" column) marks labels confirmed in the live Flow picker; if Flow renamed a model, a job using that label fails with `PREPARE_FAILED` — run `/sw-doctor` and pick a label the picker shows.
 
@@ -59,10 +58,8 @@ Display in a readable table (from `image_models`, `video_models`, `default_image
 If no specific model was provided as argument, present an `AskUserQuestion` selector:
 
 **For video model:**
-- label: "Veo 3.1 - Lite (Recommended default)", description: "Lower quality · fastest · 4/6/8 s · no reference mode"
-- label: "Veo 3.1 - Fast", description: "Higher quality Veo · 4/6/8 s · no reference mode"
-- label: "Omni 1.2 Flash", description: "3-15 s any length · reference mode with up to 7 images · seen in the live UI"
-- label: "Omni 1.1 Flash", description: "4/6/8/10 s · reference mode"
+- label: "Veo 3.1 - Lite (Recommended default)", description: "Cheapest (about 10 credits) · 8 s · characters and references"
+- label: "Omni 1.2 Flash", description: "3-15 s any length · characters and up to 7 references · about 12-24 credits"
 
 **For image model:**
 - label: "Nano Banana Pro (Recommended)", description: "Current default"

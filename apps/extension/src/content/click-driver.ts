@@ -1,5 +1,6 @@
 import type { ClickJobSpec, JobErrorCode, ObservedMedia } from '@scenewright/shared';
 import { FlowUiError, ResultGoneError, type FlowPage } from '../flow/flow-page.js';
+import { mentionedNames, promptAsShown } from '../flow/mentions.js';
 import { runCharacterJob } from './character-driver.js';
 import { ensureProjectGrid, failureFor, guard, Stopped, type DriverHost } from './driver-host.js';
 
@@ -50,8 +51,14 @@ async function applySettings(run: JobRun): Promise<{ cost: number | null; label:
     // The model first: it decides the lengths the length slider offers.
     if (spec.model_label) await page.chooseModel(spec.model_label);
     if (video) {
-      await page.choose(labels.resolution[video.resolution], `Resolution ${video.resolution}`);
-      await page.setLength(video.duration_s);
+      // Veo 3.1 - Lite offers neither (seen 04/12): one resolution and a fixed 8 s, checked below.
+      if (page.offers('[role="radio"]', labels.resolution[video.resolution])) {
+        await page.choose(labels.resolution[video.resolution], `Resolution ${video.resolution}`);
+      }
+      if (page.offers('input', labels.lengthInput)) await page.setLength(video.duration_s);
+      else if (page.modelLabel() && !new RegExp(`(^|\\D)${video.duration_s}s\\b`).test(page.modelLabel())) {
+        throw new FlowUiError(`This model has no length control and does not make ${video.duration_s}s videos (settings: "${page.modelLabel()}")`);
+      }
     }
     cost = page.visibleCost();
   } finally {
@@ -69,15 +76,24 @@ async function applySettings(run: JobRun): Promise<{ cost: number | null; label:
   return { cost, label: spec.model_label };
 }
 
+/** Flow characters the prompt mentions as `@<name>`: typed as mention chips, not attached as ingredients. */
+function mentioned(spec: ClickJobSpec): string[] {
+  return mentionedNames(spec.prompt, spec.ingredients.filter((ref) => ref.character).map((ref) => ref.title));
+}
+
 async function attachInputs(run: JobRun): Promise<void> {
   const { page, spec } = run;
+  const inPrompt = new Set(mentioned(spec));
   if (spec.kind === 'i2v') {
     if (!spec.video?.start) throw new FlowUiError('Image-to-video job without a start frame');
     await page.attachFrame('start', spec.video.start.title);
     if (spec.video.end) await page.attachFrame('end', spec.video.end.title);
     return;
   }
-  for (const ingredient of spec.ingredients) await page.attachIngredient(ingredient.title, ingredient.character === true);
+  for (const ingredient of spec.ingredients) {
+    if (ingredient.character && inPrompt.has(ingredient.title)) continue; // its mention attaches it
+    await page.attachIngredient(ingredient.title, ingredient.character === true);
+  }
 }
 
 /** Download a finished result through Flow's menu and report it. */
@@ -128,7 +144,9 @@ async function watchForResult(run: JobRun, known: readonly string[], failuresBef
         if (error instanceof ResultGoneError) continue; // another candidate may be ours
         throw error;
       }
-      const media = page.readDetail(spec.prompt ? [spec.prompt] : []);
+      // Flow may show a mention as its name: accept the prompt either way.
+      const characters = spec.ingredients.filter((ref) => ref.character).map((ref) => ref.title);
+      const media = page.readDetail(spec.prompt ? [spec.prompt, promptAsShown(spec.prompt, characters)] : []);
       if (spec.kind === 'upload' || media.prompt !== null) {
         // Download from the detail page when it offers one (a video cannot be reopened by its edit id).
         if (!page.canDownloadHere()) await page.backToGrid(spec.flow_project_url);
@@ -202,7 +220,7 @@ export async function runClickJob(page: FlowPage, host: DriverHost, spec: ClickJ
     await page.clearComposer();
     const settings = spec.kind === 'edit_image' ? { cost: page.visibleCost(), label: spec.model_label } : await applySettings(run);
     await attachInputs(run);
-    await page.typePrompt(spec.prompt);
+    await page.typePromptWithMentions(spec.prompt, mentioned(spec));
     run.guard();
 
     const decision = await host.submitIntent({

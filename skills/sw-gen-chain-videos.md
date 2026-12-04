@@ -35,7 +35,7 @@ Last scene of video:  start frame = lastScene.image, NO end frame
 
 ## Duration and model
 
-`duration_s` is required and must be offered by the model in the Flow UI (else 400): Veo 3.1 (Lite, Fast) 4/6/8, Omni 1.1 Flash 4/6/8/10, Omni 1.2 Flash any whole number 3-15. `--model` is a Flow UI label (`model_label`); default from `GET /models` (`/sw-change-model`). `resolution`: `720p` (default) or `360p`.
+`duration_s` is required and must be offered by the model in the Flow UI (else 400): Veo 3.1 - Lite 8 only (no length control), Omni 1.2 Flash any whole number 3-15. `--model` is a Flow UI label (`model_label`); default from `GET /models` (`/sw-change-model`). `resolution`: `720p` (default) or `360p`.
 
 ## Step 1: Pre-check
 

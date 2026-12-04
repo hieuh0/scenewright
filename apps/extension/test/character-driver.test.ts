@@ -255,5 +255,30 @@ describe('character driver', () => {
     expect(host.of('job.character_saved')).toEqual([]);
     expect(host.of('job.failed')[0]!.message).toMatch(/After Done the character does not carry the name "Mai"/);
   });
+
+  it('types @mentions of Flow characters as mention chips and attaches only the rest as ingredients', async () => {
+    flow.characters = ['Mai', 'Bim'];
+    await runClickJob(
+      page,
+      host,
+      spec({
+        job_id: 'scene-2',
+        kind: 'image',
+        prompt: '@Mai waves to @Bim from the balcony, email me@example.com later',
+        model_label: 'Nano Banana 2.1',
+        source: null,
+        character: null,
+        ingredients: [
+          { name: 'Mai', title: 'Mai', media_id: null, character: true },
+          { name: 'Bim', title: 'Bim', media_id: null, character: true },
+          { name: 'Lighthouse', title: MAI.title, media_id: MAI.id },
+        ],
+      }),
+    );
+    expect(host.of('job.failed')).toEqual([]);
+    expect(flow.submissions[0]?.attached).toEqual([`ingredient:${MAI.title}`, 'mention:Mai Character', 'mention:Bim Character']);
+    expect(flow.submissions[0]?.prompt).toBe('Mai waves to Bim from the balcony, email me@example.com later');
+    expect(host.of('job.downloaded')).toHaveLength(1);
+  });
 });
 

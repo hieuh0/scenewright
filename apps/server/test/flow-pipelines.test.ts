@@ -174,19 +174,24 @@ describe('scene images and videos', () => {
     );
     expect(refs.queued[0]).toMatchObject({ kind: 'r2v' });
     expect((refs.queued[0]!.extra as { ingredients: unknown[] }).ingredients).toHaveLength(3); // Pip, Harbor, scene image
-    const veoRefs = await env.app.inject({ method: 'POST', url: `/videos/${videoId}/scene-videos`, payload: { orientation: 'VERTICAL', mode: 'reference', duration_s: 8, model_label: 'Veo 3.1 - Lite' } });
-    expect(veoRefs.statusCode).toBe(422);
-    expect(JSON.parse(veoRefs.body)).toMatchObject({ details: { code: 'UNSUPPORTED', feature: 'veo_reference' } });
+    // Veo 3.1 - Lite takes ingredients too (seen 04/12).
+    const veoRefs = await env.app.inject({ method: 'POST', url: `/videos/${videoId}/scene-videos`, payload: { orientation: 'HORIZONTAL', mode: 'reference', duration_s: 8, model_label: 'Veo 3.1 - Lite' } });
+    expect(veoRefs.statusCode).toBe(202);
+    expect(json<Queued>(veoRefs, 202).queued[0]).toMatchObject({ kind: 'r2v' });
     const upscale = await env.app.inject({ method: 'POST', url: `/videos/${videoId}/upscale` });
     expect(upscale.statusCode).toBe(422);
     expect(JSON.parse(upscale.body)).toMatchObject({ details: { feature: 'video_upscale' } });
-    const badDuration = await env.app.inject({ method: 'POST', url: `/videos/${videoId}/scene-videos`, payload: { orientation: 'VERTICAL', duration_s: 10, model_label: 'Veo 3.1 - Lite' } });
+    // Veo 3.1 - Lite has no length control: 8 s only. Retired models are unknown.
+    const badDuration = await env.app.inject({ method: 'POST', url: `/videos/${videoId}/scene-videos`, payload: { orientation: 'VERTICAL', duration_s: 6, model_label: 'Veo 3.1 - Lite' } });
     expect(badDuration.statusCode).toBe(400);
+    const retired = await env.app.inject({ method: 'POST', url: `/videos/${videoId}/scene-videos`, payload: { orientation: 'VERTICAL', duration_s: 8, model_label: 'Omni 1.1 Flash' } });
+    expect(retired.statusCode).toBe(400);
     const text = json<Queued>(
       await env.app.inject({ method: 'POST', url: `/videos/${videoId}/scene-videos`, payload: { orientation: 'HORIZONTAL', mode: 'text', duration_s: 8, model_label: 'Omni 1.2 Flash' } }),
       202,
     );
-    expect(text.queued.map((j) => j.kind)).toEqual(['t2v', 't2v', 't2v', 't2v']);
+    // The Veo reference videos above already hold the scenes that had an image.
+    expect(text.queued.map((j) => j.kind)).toEqual(Array(4 - json<Queued>(veoRefs, 202).queued.length).fill('t2v'));
   });
 
   it('queues a local upload through the click driver', async () => {

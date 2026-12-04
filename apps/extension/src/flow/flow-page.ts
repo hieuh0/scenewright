@@ -2,6 +2,7 @@ import { normalizePrompt, type ObservedMedia, type RestrictionKind } from '@scen
 import {
   CONTROL_SELECTOR,
   TEXTBOX_SELECTOR,
+  appendInto,
   boxText,
   findAll,
   isChecked,
@@ -13,6 +14,7 @@ import {
   typeInto,
 } from './dom.js';
 import type { FlowLabels } from './labels.js';
+import { promptAsShown, splitMentions } from './mentions.js';
 
 /**
  * The fixed "This site is protected by ... and the Google Privacy Policy and
@@ -133,6 +135,11 @@ export class FlowPage {
     }
   }
 
+  /** Whether the page shows a control matching `pattern` (settings differ between models). */
+  offers(selector: string, pattern: RegExp): boolean {
+    return findAll(this.doc, selector, pattern).length > 0;
+  }
+
   /** The one visible control matching `pattern`; the error names what is visible instead. */
   one(selector: string, pattern: RegExp, what: string): HTMLElement {
     const hits = findAll(this.doc, selector, pattern);
@@ -202,6 +209,33 @@ export class FlowPage {
     typeInto(this.composer(), prompt);
     await this.sleep(400);
     if (this.composerText() !== normalizePrompt(prompt)) throw new FlowUiError('Prompt box does not hold the prompt');
+  }
+
+  /**
+   * Type a prompt whose `@<name>` parts mention Flow characters: text is typed
+   * piece by piece and each mention is made the way a person makes it (type
+   * "@", pick "<name> Character", "Add to prompt"), which inserts a mention
+   * chip in place and attaches the character (seen 04/12 for Omni 1.2 Flash
+   * and Veo 3.1 Lite). Expects an empty prompt box.
+   */
+  async typePromptWithMentions(prompt: string, characters: readonly string[]): Promise<void> {
+    const parts = splitMentions(prompt, characters);
+    if (!parts.some((part) => 'mention' in part)) return this.typePrompt(prompt);
+    for (const part of parts) {
+      if ('text' in part) {
+        appendInto(this.composer(), part.text);
+        await this.sleep(200);
+        continue;
+      }
+      await this.attachAsset(() => appendInto(this.composer(), '@'), part.mention, { character: true });
+      await this.sleep(300);
+    }
+    const chips = this.composer().querySelectorAll('[data-mention-id]').length;
+    const wanted = parts.filter((part) => 'mention' in part).length;
+    if (chips !== wanted) throw new FlowUiError(`Prompt box holds ${chips} character mention(s), expected ${wanted}`);
+    if (this.composerText() !== normalizePrompt(promptAsShown(prompt, characters))) {
+      throw new FlowUiError(`Prompt box does not hold the prompt; it reads "${this.composerText().slice(0, 200)}"`);
+    }
   }
 
   /** The Generate button next to the prompt box (result cards can carry buttons with the same name). */
@@ -384,9 +418,10 @@ export class FlowPage {
    * (ingredients or a frame slot), as Flow Kit's browser.js did: pick the
    * option, confirm with "Add to prompt" if Flow asks, wait for the picker to close.
    */
-  async attachAsset(opener: HTMLElement, title: string, options: { character?: boolean } = {}): Promise<void> {
+  async attachAsset(opener: HTMLElement | (() => void), title: string, options: { character?: boolean } = {}): Promise<void> {
     const before = new Set(this.visibleNames());
-    press(opener);
+    if (typeof opener === 'function') opener();
+    else press(opener);
     if (!(await this.waitFor(() => this.pickerOpen(), 5000))) {
       // Name what the press opened, so the picker's labels can be read off the job's error.
       const appeared = this.visibleNames().filter((name) => !before.has(name));

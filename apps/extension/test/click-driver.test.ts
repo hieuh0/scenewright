@@ -159,6 +159,32 @@ describe('click driver', () => {
     expect(host.of('job.downloaded')).toHaveLength(1);
   });
 
+  it('sets up a Veo 3.1 - Lite video, which has no resolution or length control and makes 8 s', async () => {
+    const veo = document.createElement('button');
+    veo.setAttribute('role', 'menuitem');
+    veo.textContent = 'Veo 3.1 - Lite';
+    veo.addEventListener('click', () => {
+      flow.model = 'Veo 3.1 - Lite';
+      flow.$('#family').textContent = 'Veo 3.1 - Lite';
+      for (const el of document.querySelectorAll<HTMLElement>('[data-group="res"], [aria-label="Length"]')) el.hidden = true;
+      flow.$('#models').hidden = true;
+      flow.$('#trigger').textContent = 'Video · 8s crop_9_16 x1';
+    });
+    flow.$('#models').append(veo);
+    const veoSpec = (duration: number) =>
+      spec({
+        kind: 'i2v',
+        model_label: 'Veo 3.1 - Lite',
+        ingredients: [],
+        video: { mode: 'first_frame', duration_s: duration, resolution: '720p', start: { name: 'scene 1', title: PIP.title, media_id: PIP.id }, end: null },
+      });
+    await runClickJob(page, host, veoSpec(6));
+    expect(host.of('job.failed')[0]!.message).toMatch(/no length control and does not make 6s videos/);
+    expect(host.events).not.toContain('submit_intent');
+    await runClickJob(page, host, veoSpec(8));
+    expect(flow.submissions[0]).toMatchObject({ model: 'Veo 3.1 - Lite', attached: [`start:${PIP.title}`] });
+  });
+
   it('wrong project tab: fails before doing anything', async () => {
     await runClickJob(page, host, spec({ flow_project_url: 'https://flow.google.com/project/00000000-0000-4000-8000-000000000000' }));
     expect(host.events).toEqual(['job.failed']);

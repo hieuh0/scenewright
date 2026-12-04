@@ -177,6 +177,8 @@ export class FakeFlow {
     });
     this.$('#box').addEventListener('input', () => {
       this.$<HTMLButtonElement>('#submit').disabled = !this.$('#box').textContent?.trim();
+      // Typing "@" opens the asset picker to make a mention (seen 04/12).
+      if (this.$('#box').textContent?.endsWith('@')) openPicker('mention');
     });
     const showOptions = (names: string[]) => {
       this.$('#options').innerHTML = names.map((name) => `<button role="option" aria-label="${name}"></button>`).join('');
@@ -198,9 +200,17 @@ export class FakeFlow {
     this.$('#slot-end').addEventListener('click', () => openPicker('end'));
     this.$('#add').addEventListener('click', () => {
       const slot = this.$('#picker').dataset.slot ?? '';
-      this.attached.push(`${slot}:${this.$('#picker').dataset.choice ?? ''}`);
+      const choice = this.$('#picker').dataset.choice ?? '';
+      this.attached.push(`${slot}:${choice}`);
+      if (slot === 'mention') {
+        // The "@" becomes a mention chip in place, and the character an ingredient.
+        const box = this.$('#box');
+        const last = [...box.childNodes].reverse().find((node) => node.nodeType === 3 && node.textContent?.endsWith('@'));
+        if (last) last.textContent = (last.textContent ?? '').slice(0, -1);
+        box.insertAdjacentHTML('beforeend', `<span data-mention-id="m-${choice}" contenteditable="false">${choice.replace(/ Character$/, '')}</span>`);
+      }
       this.$('#chips').insertAdjacentHTML('beforeend', '<img alt="Ingredient image" width="40" height="40">');
-      if (slot !== 'ingredient') this.$(`#slot-${slot}`).hidden = true;
+      if (slot === 'start' || slot === 'end') this.$(`#slot-${slot}`).hidden = true;
       this.$('#picker').hidden = true;
       this.$('#add').hidden = true;
     });

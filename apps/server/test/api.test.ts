@@ -378,7 +378,11 @@ describe('models', () => {
     const catalog = json<ModelCatalog>(await app.inject({ method: 'GET', url: '/models' }), 200);
     expect(catalog.default_image_model).toBe('NANO_BANANA_PRO');
     expect(catalog.default_video_model).toBe('VEO_3_1_LITE');
-    expect(catalog.image_models.find((m) => m.verified_in_ui)?.ui_label).toBe('Nano Banana 2.1');
+    // Only models Flow keeps offering, all seen in the live picker.
+    expect(catalog.image_models.map((m) => m.ui_label)).toEqual(['Nano Banana Pro', 'Nano Banana 2.1', 'Nano Banana 2 Lite']);
+    expect(catalog.video_models.map((m) => m.ui_label)).toEqual(['Veo 3.1 - Lite', 'Omni 1.2 Flash']);
+    expect([...catalog.image_models, ...catalog.video_models].every((m) => m.verified_in_ui)).toBe(true);
+    expect((await app.inject({ method: 'PATCH', url: '/models', payload: { default_video_model: 'OMNI_1_1_FLASH' } })).statusCode).toBe(400);
 
     const updated = json<ModelCatalog>(
       await app.inject({ method: 'PATCH', url: '/models', payload: { default_image_model: 'NANO_BANANA_2_1', default_video_model: 'OMNI_1_2_FLASH' } }),

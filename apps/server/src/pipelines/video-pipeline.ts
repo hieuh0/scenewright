@@ -15,7 +15,6 @@ import { HttpError, notFound } from '../http/errors.js';
 import { assetSharingTitle, sceneAssetFor } from '../repositories/flow-asset-repository.js';
 import { listScenes } from '../repositories/scene-repository.js';
 import { getVideo } from '../repositories/video-repository.js';
-import { VIDEO_MODELS } from '../services/model-catalog.js';
 import { markSceneSlotProcessing } from './image-pipeline.js';
 import {
   createRequestAndJob,
@@ -48,18 +47,19 @@ const VIDEO_REQUEST_TYPES = ['GENERATE_VIDEO', 'REGENERATE_VIDEO', 'GENERATE_VID
 /** Features Flow Kit had (or planned) that the Flow UI does not offer. */
 export const UNSUPPORTED_VIDEO_FEATURES = {
   video_upscale: 'Flow has no video upscale control in its UI; upscaling is not supported.',
-  veo_reference: 'Veo has no reference-image (r2v) mode in the Flow UI; use Omni for reference videos.',
 } as const;
 
 export function unsupported(feature: keyof typeof UNSUPPORTED_VIDEO_FEATURES): HttpError {
   return new HttpError(422, `Unsupported: ${UNSUPPORTED_VIDEO_FEATURES[feature]}`, { code: 'UNSUPPORTED', feature });
 }
 
-/** Durations each model offers in the Flow UI (Omni values from Flow Kit's omni_flash.py). */
+/**
+ * Durations each model offers in the Flow UI (seen 04/12): Omni 1.2 Flash has a
+ * 3-15 s length slider; Veo 3.1 - Lite has no length control and makes 8 s.
+ */
 function allowedDurations(modelLabel: string): readonly number[] {
-  if (modelLabel.startsWith('Omni 1.2')) return Array.from({ length: 13 }, (_, i) => i + 3);
-  if (modelLabel.startsWith('Omni')) return [4, 6, 8, 10];
-  return [4, 6, 8];
+  if (modelLabel.startsWith('Omni')) return Array.from({ length: 13 }, (_, i) => i + 3);
+  return [8];
 }
 
 function kindFor(mode: VideoMode): 'i2v' | 'r2v' | 't2v' {
@@ -87,9 +87,7 @@ export function queueSceneVideos(
   const video = getVideo(db, videoId);
   if (!video) throw notFound('Video');
   const modelLabel = resolveModelLabel(db, 'video', input.model_label);
-  const family = VIDEO_MODELS.find((model) => model.ui_label === modelLabel)?.family;
   const mode: VideoMode = input.chain ? 'first_last' : input.mode;
-  if (family === 'veo' && mode === 'reference') throw unsupported('veo_reference');
   if (!allowedDurations(modelLabel).includes(input.duration_s)) {
     throw new HttpError(400, `${modelLabel} offers ${allowedDurations(modelLabel).join(', ')} second videos, not ${input.duration_s}`);
   }

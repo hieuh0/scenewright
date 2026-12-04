@@ -4,20 +4,17 @@ import { HttpError } from '../http/errors.js';
 import { getState, setState } from '../repositories/app-state-repository.js';
 
 /**
- * Flow models known from Flow Kit's models.json, keyed by the label the Flow
- * model picker shows. `verified_in_ui` marks labels seen in the live UI.
+ * The Flow models Scenewright uses, keyed by the label the Flow model picker
+ * shows. Only models Flow keeps offering are listed (checked 04/12/2026).
  */
 export const IMAGE_MODELS: readonly ModelInfo[] = [
-  { id: 'NANO_BANANA_PRO', kind: 'image', ui_label: 'Nano Banana Pro', family: null, verified_in_ui: false },
+  { id: 'NANO_BANANA_PRO', kind: 'image', ui_label: 'Nano Banana Pro', family: null, verified_in_ui: true },
   { id: 'NANO_BANANA_2_1', kind: 'image', ui_label: 'Nano Banana 2.1', family: null, verified_in_ui: true },
-  { id: 'NANO_BANANA_2', kind: 'image', ui_label: 'Nano Banana 2', family: null, verified_in_ui: false },
-  { id: 'NANO_BANANA_2_LITE', kind: 'image', ui_label: 'Nano Banana 2 Lite', family: null, verified_in_ui: false },
+  { id: 'NANO_BANANA_2_LITE', kind: 'image', ui_label: 'Nano Banana 2 Lite', family: null, verified_in_ui: true },
 ];
 
 export const VIDEO_MODELS: readonly ModelInfo[] = [
-  { id: 'VEO_3_1_LITE', kind: 'video', ui_label: 'Veo 3.1 - Lite', family: 'veo', verified_in_ui: false },
-  { id: 'VEO_3_1_FAST', kind: 'video', ui_label: 'Veo 3.1 - Fast', family: 'veo', verified_in_ui: false },
-  { id: 'OMNI_1_1_FLASH', kind: 'video', ui_label: 'Omni 1.1 Flash', family: 'omni_flash', verified_in_ui: false },
+  { id: 'VEO_3_1_LITE', kind: 'video', ui_label: 'Veo 3.1 - Lite', family: 'veo', verified_in_ui: true },
   { id: 'OMNI_1_2_FLASH', kind: 'video', ui_label: 'Omni 1.2 Flash', family: 'omni_flash', verified_in_ui: true },
 ];
 
