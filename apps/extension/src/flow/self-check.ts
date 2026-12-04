@@ -68,7 +68,17 @@ function specs(page: FlowPage, state: { settingsOpen: boolean; agentOpen: boolea
   return [
     { key: 'composerTextbox', group: 'composer', need: 'required', selector: TEXTBOX_SELECTOR, pattern: l.composerTextbox, single: true },
     { key: 'submitButton', group: 'composer', need: 'required', selector: CONTROL_SELECTOR, pattern: l.submitButton },
-    { key: 'settingsTrigger', group: 'composer', need: 'required', selector: CONTROL_SELECTOR, pattern: l.settingsTrigger, single: true },
+    {
+      key: 'settingsTrigger',
+      group: 'composer',
+      need: 'required',
+      selector: CONTROL_SELECTOR,
+      pattern: l.settingsTrigger,
+      single: true,
+      // Flow Agent replaces it with its own "Agent settings"; the click driver turns the agent off first.
+      shown: !state.agentOpen,
+      ...(state.agentOpen ? { note: 'hidden while Flow Agent is on; the click driver turns the agent off first' } : {}),
+    },
     { key: 'agentToggle', group: 'composer', need: 'required', selector: CONTROL_SELECTOR, pattern: l.agentToggle, note: 'needed by the agent driver' },
     { key: 'addIngredients', group: 'composer', need: 'required', selector: CONTROL_SELECTOR, pattern: l.addIngredients },
     { key: 'addMedia', group: 'composer', need: 'optional', selector: CONTROL_SELECTOR, pattern: l.addMedia, note: 'needed by upload jobs' },
@@ -87,7 +97,8 @@ function specs(page: FlowPage, state: { settingsOpen: boolean; agentOpen: boolea
     {
       key: 'agentPanelMarker',
       group: 'agent',
-      need: 'required',
+      // The panel is detected by the Flow Agent toggle's state; this marker is only a fallback.
+      need: 'optional',
       selector: CONTROL_SELECTOR,
       pattern: l.agentPanelMarker,
       shown: state.agentOpen,
@@ -133,6 +144,31 @@ function summarise(report: Omit<SelfCheckReport, 'summary' | 'ok'>): { ok: boole
 }
 
 /** Check the page once, as it is now. */
+/** Visible text boxes and control names, so a label that stopped matching can be read off the report. */
+function inventory(doc: Document): NonNullable<SelfCheckReport['inventory']> {
+  const cut = (value: string | null, max: number) => (value === null ? null : value.replace(/\s+/g, ' ').trim().slice(0, max));
+  const textboxes = [...doc.querySelectorAll<HTMLElement>(TEXTBOX_SELECTOR)]
+    .filter(isVisible)
+    .slice(0, 20)
+    .map((el) => ({
+      tag: el.tagName.toLowerCase(),
+      role: el.getAttribute('role'),
+      aria_label: cut(el.getAttribute('aria-label'), 300),
+      placeholder: cut(el.getAttribute('placeholder'), 300),
+      data_placeholder: cut(el.getAttribute('data-placeholder'), 300),
+      text: cut(textOf(el), 120) ?? '',
+    }));
+  const names = new Set<string>();
+  for (const el of doc.querySelectorAll(CONTROL_SELECTOR)) {
+    if (names.size >= 200) break;
+    if (!isVisible(el)) continue;
+    const name = nameOf(el).slice(0, 120);
+    // The account button names the signed-in person; keep it out of the report.
+    if (name && !/^Google Account/i.test(name)) names.add(name);
+  }
+  return { textboxes, controls: [...names] };
+}
+
 export function inspectFlowPage(page: FlowPage, expectedProjectUrl: string | null, now: Date): SelfCheckReport {
   const href = page.href;
   const onProject = expectedProjectUrl ? page.onProject(expectedProjectUrl) : /^https:\/\/flow\.google\.com\/project\/[0-9a-f-]{36}/.test(href);
@@ -169,6 +205,7 @@ export function inspectFlowPage(page: FlowPage, expectedProjectUrl: string | nul
     result_count: results,
     restriction: page.restriction(),
     controls,
+    inventory: inventory(page.doc),
   };
   return { ...partial, ...summarise(partial) };
 }

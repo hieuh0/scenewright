@@ -109,7 +109,7 @@ export class FakeFlow {
       <aside id="agent" hidden>
         <button aria-label="Open session history"></button>
         <div id="agent-log" role="log"></div>
-        <div id="agent-box" role="textbox" contenteditable="true" aria-label="What do you want to create?"></div>
+        <div id="agent-box" role="textbox" contenteditable="true" aria-label="Describe your goal"></div>
       </aside>
       <div id="picker" role="dialog" hidden><h2>Select an ingredient</h2><div id="options"></div><button id="add" aria-label="Add to prompt" hidden></button></div>
       <div id="menu" role="menu" hidden></div>

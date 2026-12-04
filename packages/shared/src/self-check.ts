@@ -46,6 +46,16 @@ export const SelfCheckReportSchema = z.object({
   result_count: z.number().int().min(0),
   restriction: z.object({ kind: RestrictionKindSchema, text: z.string().max(4000) }).nullable(),
   controls: z.array(ControlCheckSchema).max(100),
+  /**
+   * What is visible, for fixing labels: each text box's attributes and the
+   * accessible name of each visible control. Read-only; absent from older extensions.
+   */
+  inventory: z
+    .object({
+      textboxes: z.array(z.object({ tag: z.string().max(40), role: z.string().max(40).nullable(), aria_label: z.string().max(300).nullable(), placeholder: z.string().max(300).nullable(), data_placeholder: z.string().max(300).nullable(), text: z.string().max(120) })).max(20),
+      controls: z.array(z.string().max(120)).max(200),
+    })
+    .optional(),
   /** True when every required control was found and Flow shows no warning. */
   ok: z.boolean(),
   summary: z.string().max(2000),

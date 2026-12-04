@@ -7,7 +7,10 @@ import type { FlowAspect, UiLanguage, VideoResolution } from '@scenewright/share
  * during the spike; the rest still need a live check (see the phase report).
  */
 export interface FlowLabels {
-  /** Prompt box (main composer, or the Flow Agent chat box while its panel is open). Seen 03/12. */
+  /**
+   * Prompt box: "What do you want to create?" in the main composer (seen 03/12);
+   * "Describe your goal" while Flow Agent is on (seen 04/12).
+   */
   composerTextbox: RegExp;
   /** Generate button beside the composer. Seen 03/12. */
   submitButton: RegExp;
@@ -58,7 +61,7 @@ export interface FlowLabels {
 }
 
 const EN: FlowLabels = {
-  composerTextbox: /^What do you want to create\?$/,
+  composerTextbox: /^(What do you want to create\?|Describe your goal)$/,
   submitButton: /^Start generation$/,
   settingsTrigger: /^Settings trigger$/,
   agentToggle: /^Flow Agent$/,
