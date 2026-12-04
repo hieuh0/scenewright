@@ -1,5 +1,5 @@
 import type { ClickJobSpec, JobErrorCode, ObservedMedia } from '@scenewright/shared';
-import { FlowUiError, type FlowPage } from '../flow/flow-page.js';
+import { FlowUiError, ResultGoneError, type FlowPage } from '../flow/flow-page.js';
 import { ensureProjectGrid, failureFor, guard, Stopped, type DriverHost } from './driver-host.js';
 
 const ACCEPT_TIMEOUT_MS = 8000;
@@ -114,7 +114,12 @@ async function watchForResult(run: JobRun, known: readonly string[], failuresBef
     run.guard();
     for (const id of page.newResultIds([...seen])) {
       seen.add(id);
-      await page.openDetail(id);
+      try {
+        await page.openDetail(id);
+      } catch (error) {
+        if (error instanceof ResultGoneError) continue; // another candidate may be ours
+        throw error;
+      }
       const media = page.readDetail(spec.prompt ? [spec.prompt] : []);
       await page.backToGrid(spec.flow_project_url);
       if (spec.kind === 'upload' || media.prompt !== null) {

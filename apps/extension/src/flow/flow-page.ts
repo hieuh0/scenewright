@@ -64,6 +64,9 @@ const MENU_ITEM_SELECTOR = '[role="menuitem"], [role="menuitemradio"], [role="op
  * through visible controls found by role and label; nothing touches page
  * scripts, network requests or reCAPTCHA.
  */
+/** A listed result is no longer on the page (the grid shows only part of the project at a time). */
+export class ResultGoneError extends FlowUiError {}
+
 export class FlowPage {
   /** The detail page this page opened, and the grid media id it was opened for. */
   private opened: { url: string; mediaId: string } | null = null;
@@ -475,8 +478,9 @@ export class FlowPage {
   /** Open a result's /edit/<uuid> page through its link (navigation, not generation). */
   async openDetail(mediaId: string): Promise<void> {
     if (this.detailMediaId() === mediaId) return;
-    const element = this.resultElement(mediaId);
-    if (!element) throw new FlowUiError(`Result ${mediaId} is not on the page`);
+    // The grid re-renders now and then; give a listed result a moment to be back.
+    const element = await this.waitFor(() => this.resultElement(mediaId), 3000);
+    if (!element) throw new ResultGoneError(`Result ${mediaId} is not on the page`);
     const before = this.onDetailPage();
     press(element);
     // The detail URL carries Flow's edit id, which differs from the tile's media id (seen 04/12).
