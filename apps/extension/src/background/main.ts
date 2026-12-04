@@ -230,6 +230,9 @@ async function handleContent(request: ContentRequest, sender: chrome.runtime.Mes
     case 'content-ready':
       if (tab.id !== undefined) work.onContentReady(tab.id, request.doc);
       return { ok: true };
+    case 'wake':
+      link?.connect();
+      return { ok: true };
   }
 }
 

@@ -115,3 +115,7 @@ chrome.runtime.onMessage.addListener((request: BackgroundRequest, _sender, sendR
 
 // A new document: if the background held work for this tab, the run in the previous document is gone.
 void ask({ kind: 'content-ready', doc: DOC }).catch(() => undefined);
+
+/** Keep the background able to reach the server while Flow is open (see the `wake` request). */
+const WAKE_INTERVAL_MS = 25_000;
+setInterval(() => void ask({ kind: 'wake' }).catch(() => undefined), WAKE_INTERVAL_MS);

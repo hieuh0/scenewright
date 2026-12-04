@@ -21,7 +21,13 @@ export type ContentRequest =
   | { kind: 'download-wait'; timeout_ms: number; doc: string; ids: UnitIds; run: string }
   | { kind: 'fetch-upload'; url: string }
   /** Sent once when the content script starts, i.e. for every new Flow document. `doc` names that document. */
-  | { kind: 'content-ready'; doc: string };
+  | { kind: 'content-ready'; doc: string }
+  /**
+   * Sent periodically while a Flow tab is open. Chrome stops an idle MV3 service
+   * worker, and a stopped worker's reconnect timer never fires; any message
+   * starts it again, and it reconnects to the server on start.
+   */
+  | { kind: 'wake' };
 
 /** Work the background hands to the content script. */
 export type RunnableMessage = Extract<
