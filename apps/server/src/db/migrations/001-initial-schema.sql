@@ -70,7 +70,6 @@ CREATE TABLE video (
     target_duration_s REAL,
     resolution        TEXT,
     orientation       TEXT CHECK (orientation IN ('VERTICAL','HORIZONTAL')),
-    youtube_id        TEXT,
     privacy           TEXT NOT NULL DEFAULT 'unlisted',
     tags              TEXT,
     created_at        TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),

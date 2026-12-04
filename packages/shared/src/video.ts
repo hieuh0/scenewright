@@ -17,7 +17,6 @@ export const VideoSchema = z.object({
   /** Desired final length in seconds; concat trims to it. */
   target_duration_s: z.number().nullable(),
   resolution: z.string().nullable(),
-  youtube_id: z.string().nullable(),
   privacy: z.string(),
   tags: z.string().nullable(),
   created_at: TimestampSchema,
@@ -46,7 +45,6 @@ export const VideoUpdateSchema = z.strictObject({
   duration: z.number().nonnegative().nullable().optional(),
   target_duration_s: z.number().positive().nullable().optional(),
   resolution: z.string().nullable().optional(),
-  youtube_id: z.string().nullable().optional(),
   privacy: z.enum(['public', 'unlisted', 'private']).optional(),
   tags: z.string().nullable().optional(),
 });

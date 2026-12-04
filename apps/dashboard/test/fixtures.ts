@@ -14,7 +14,7 @@ export function video(over: Partial<Video> = {}): Video {
   return {
     id: 'v1', project_id: 'p1', title: 'Episode 1', description: null, display_order: 0, status: 'DRAFT', orientation: 'VERTICAL',
     vertical_url: null, horizontal_url: null, thumbnail_url: null, duration: null, target_duration_s: null, resolution: null,
-    youtube_id: null, privacy: 'private', tags: null, created_at: NOW, updated_at: NOW, ...over,
+    privacy: 'private', tags: null, created_at: NOW, updated_at: NOW, ...over,
   };
 }
 
