@@ -166,7 +166,17 @@ function inventory(doc: Document): NonNullable<SelfCheckReport['inventory']> {
     // The account button names the signed-in person; keep it out of the report.
     if (name && !/^Google Account/i.test(name)) names.add(name);
   }
-  return { textboxes, controls: [...names] };
+  const links = new Set<string>();
+  for (const a of doc.querySelectorAll<HTMLAnchorElement>('a[href]')) {
+    const path = (a.getAttribute('href') ?? '').split(/[?#]/)[0] ?? '';
+    if (path.includes('/project/')) links.add(path.slice(0, 200));
+    if (links.size >= 50) break;
+  }
+  const media = {
+    img: [...doc.querySelectorAll('img')].filter(isVisible).length,
+    video: [...doc.querySelectorAll('video')].filter(isVisible).length,
+  };
+  return { textboxes, controls: [...names], project_links: [...links], media };
 }
 
 export function inspectFlowPage(page: FlowPage, expectedProjectUrl: string | null, now: Date): SelfCheckReport {

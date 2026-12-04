@@ -54,6 +54,10 @@ export const SelfCheckReportSchema = z.object({
     .object({
       textboxes: z.array(z.object({ tag: z.string().max(40), role: z.string().max(40).nullable(), aria_label: z.string().max(300).nullable(), placeholder: z.string().max(300).nullable(), data_placeholder: z.string().max(300).nullable(), text: z.string().max(120) })).max(20),
       controls: z.array(z.string().max(120)).max(200),
+      /** Paths of links inside the project (result cards and the like), query and hash dropped. */
+      project_links: z.array(z.string().max(200)).max(50).optional(),
+      /** Visible images and videos on the page, by tag. */
+      media: z.object({ img: z.number().int().min(0), video: z.number().int().min(0) }).optional(),
     })
     .optional(),
   /** True when every required control was found and Flow shows no warning. */
