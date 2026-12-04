@@ -159,6 +159,27 @@ Wait until every entity has a `media_id` and no reference is flagged
 `duplicate_title` in `GET /projects/<PID>/flow-assets`. A duplicate title must
 be renamed in Flow by the user, then recorded with `PATCH /flow-assets/<ASSET_ID>`.
 
+### Stage 0b — Flow characters (look, personality, voice)
+
+For characters and creatures that speak or recur, give each one a voice and a
+personality, then make its Flow character from the reference image. Free (image
+model), `click` only:
+
+```bash
+curl -s -X PATCH http://127.0.0.1:8787/entities/<EID> -H 'Content-Type: application/json' \
+  -d '{"personality": "Brave, kind, a little shy", "flow_voice": "Achernar", "voice_style": "A young girl, soft and warm"}'
+curl -s -X POST http://127.0.0.1:8787/projects/<PID>/flow-characters -H 'Content-Type: application/json' -d '{}'
+```
+
+`flow_voice` is one of Flow's voices (Achernar: female, soft, high; Fenrir: male,
+excitable, younger; Charon: male, informative, lower; Kore, Puck, Zephyr, ...).
+Wait until `GET /projects/<PID>/flow-characters` lists each one. From then on,
+`click` scene images and all scene videos attach the Flow character instead of
+the reference image, so faces and voices stay the same; Omni videos speak the
+dialogue written in `video_prompt` in each character's voice. A failed character
+job trashes its own draft; a stray character can be trashed with
+`POST /projects/<PID>/flow-characters/discard`.
+
 ### Stage 1 — Scene images
 
 Only after all references exist. Run `/sw-gen-images <PID> <VID> --driver <driver>`:

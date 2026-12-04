@@ -1,5 +1,5 @@
 ---
-status: in_progress
+status: done
 created: 2026-12-04
 ---
 
@@ -32,11 +32,13 @@ Bằng chứng giao diện: [khảo sát 04/12](../reports/261204-1257-survey-fl
 ## Các phase
 | # | Việc | Trạng thái |
 |---|------|------------|
-| 1 | Dữ liệu và API: migration 005 (sao lưu DB trước), schema chung, route, job factory | chờ |
-| 2 | Driver `character` trong extension, kèm test trên fake-flow | chờ |
-| 3 | Gắn nhân vật vào job ảnh và video | chờ |
-| 4 | Chạy thật trên Flow, ghi nhật ký, sửa theo giao diện thật | chờ |
+| 1 | Dữ liệu và API: migration 005 (sao lưu DB trước), schema chung, route, job factory | xong |
+| 2 | Driver `character` trong extension, kèm test trên fake-flow | xong |
+| 3 | Gắn nhân vật vào job ảnh và video | xong |
+| 4 | Chạy thật trên Flow, ghi nhật ký, sửa theo giao diện thật | xong |
 
 ## Rủi ro
 - Giao diện sau khi bấm Done, danh sách nhân vật khi project đã có nhân vật, và tên của các mục trong tab Characters đều chưa thấy. Driver báo rõ những tên đang hiển thị để sửa nhanh khi chạy thật, giống buổi nghiệm thu.
 - Tạo nhân vật dùng model ảnh nên miễn phí. Chỉ video ở phase 4 là tốn credit.
+
+Nhật ký chạy thật: [261204-1400-live-flow-characters-run-log.md](../reports/261204-1400-live-flow-characters-run-log.md).
