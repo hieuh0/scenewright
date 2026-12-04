@@ -72,6 +72,8 @@ export const SelfCheckReportSchema = z.object({
         )
         .max(30)
         .optional(),
+      /** Structure of the first result tiles: tags and attributes only, long values redacted. */
+      tile_outlines: z.array(z.string().max(6000)).max(3).optional(),
     })
     .optional(),
   /** True when every required control was found and Flow shows no warning. */

@@ -217,7 +217,16 @@ function inventory(doc: Document): NonNullable<SelfCheckReport['inventory']> {
         ancestors,
       };
     });
-  return { textboxes, controls: [...names], project_links: [...links], media, media_items: mediaItems };
+  const outline = (el: Element, depth: number): string => {
+    const attrs = [...el.attributes]
+      .filter((a) => a.name !== 'style' && a.name !== 'class')
+      .map((a) => `${a.name}=${JSON.stringify(uuid.test(a.value) || a.value.length <= 60 ? a.value : a.name === 'src' || a.name === 'href' ? safeSrc(a.value) : `${a.value.slice(0, 30)}…`)}`);
+    const head = `${'  '.repeat(depth)}<${el.tagName.toLowerCase()}${attrs.length ? ` ${attrs.join(' ')}` : ''}>`;
+    if (depth >= 8) return head;
+    return [head, ...[...el.children].slice(0, 12).map((child) => outline(child, depth + 1))].join('\n');
+  };
+  const tileOutlines = [...doc.querySelectorAll('flow-grid-tile-container')].slice(0, 2).map((tile) => outline(tile, 0).slice(0, 6000));
+  return { textboxes, controls: [...names], project_links: [...links], media, media_items: mediaItems, tile_outlines: tileOutlines };
 }
 
 export function inspectFlowPage(page: FlowPage, expectedProjectUrl: string | null, now: Date): SelfCheckReport {
