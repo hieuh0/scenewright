@@ -231,21 +231,51 @@ export class FlowPage {
     if (!isChecked(this.one('[role="radio"]', pattern, what))) throw new FlowUiError(`${what} did not get selected`);
   }
 
+  /** Seconds shown in the settings summary ("Video · 720p · 6s …"), or null when it shows none. */
+  private summarySeconds(): number | null {
+    const summary = findAll(this.doc, CONTROL_SELECTOR, this.labels.settingsTrigger)[0];
+    const match = summary ? /(?:^|\D)(\d+)s\b/.exec(textOf(summary)) : null;
+    return match ? Number(match[1]) : null;
+  }
+
+  /**
+   * Set the video length. Flow's control is a range slider whose value is a
+   * position, not seconds (seen 04/12: 0-12 for Omni's 3-15 s), so the
+   * position is corrected from the seconds the settings summary then shows.
+   * A plain number box takes the seconds directly.
+   */
   async setLength(seconds: number): Promise<void> {
     const input = this.one('input', this.labels.lengthInput, 'Length') as HTMLInputElement;
-    typeInto(input, String(seconds));
-    input.dispatchEvent(new Event('change', { bubbles: true }));
-    input.blur();
-    await this.sleep(300);
-    if (Number(input.value) !== seconds) throw new FlowUiError(`Length did not change to ${seconds}`);
-    const summary = findAll(this.doc, CONTROL_SELECTOR, this.labels.settingsTrigger)[0];
-    if (summary && /\d+s\b/.test(textOf(summary)) && !(await this.waitFor(() => new RegExp(`(^|\\D)${seconds}s\\b`).test(textOf(summary)), 2000))) {
-      // Describe the control so the way Flow takes a length can be read off the job's error.
-      const attrs = ['type', 'min', 'max', 'step', 'role', 'aria-valuenow', 'aria-valuetext']
-        .map((name) => `${name}=${input.getAttribute(name) ?? ''}`)
-        .join(' ');
-      const nearby = this.visibleNames().filter((name) => /\d+\s?s(ec)?\b|length|duration/i.test(name)).slice(0, 12);
-      throw new FlowUiError(`Flow kept "${textOf(summary)}" after Length=${seconds} (input ${attrs}; nearby: ${nearby.join(', ') || 'none'})`);
+    const set = async (value: number) => {
+      typeInto(input, String(value));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      input.blur();
+      await this.sleep(400);
+    };
+    if (input.type !== 'range' || this.summarySeconds() === null) {
+      await set(seconds);
+      if (Number(input.value) !== seconds) throw new FlowUiError(`Length did not change to ${seconds}`);
+      return;
+    }
+    const min = Number(input.min || 0);
+    const max = Number(input.max || 100);
+    let position = Number(input.value);
+    let shown = this.summarySeconds();
+    let slope = 1; // seconds per slider step, learnt from the first move
+    for (let attempt = 0; attempt < 4 && shown !== seconds; attempt += 1) {
+      const next = Math.min(max, Math.max(min, Math.round(position + (seconds - (shown ?? seconds)) / slope)));
+      if (next === position) break;
+      await set(next);
+      const now = (await this.waitFor(() => {
+        const value = this.summarySeconds();
+        return value !== shown ? value : null;
+      }, 2000)) ?? this.summarySeconds();
+      if (now !== null && shown !== null && now !== shown) slope = (now - shown) / (next - position) || 1;
+      position = next;
+      shown = now;
+    }
+    if (shown !== seconds) {
+      throw new FlowUiError(`Length shows ${shown ?? '?'}s, not ${seconds}s (slider ${min}-${max} at ${position})`);
     }
   }
 

@@ -46,11 +46,12 @@ async function applySettings(run: JobRun): Promise<{ cost: number | null; label:
     }
     await page.choose(labels.aspect[spec.aspect], `Aspect ${spec.aspect}`);
     await page.choose(labels.singleOutput, 'One output');
+    // The model first: it decides the lengths the length slider offers.
+    if (spec.model_label) await page.chooseModel(spec.model_label);
     if (video) {
       await page.choose(labels.resolution[video.resolution], `Resolution ${video.resolution}`);
       await page.setLength(video.duration_s);
     }
-    if (spec.model_label) await page.chooseModel(spec.model_label);
     cost = page.visibleCost();
   } finally {
     await page.closeSettings();

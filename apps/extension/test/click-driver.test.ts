@@ -250,6 +250,18 @@ describe('FlowPage', () => {
     expect(flow.$('#np-picker').innerHTML).toBe('');
   });
 
+  it('sets a length slider whose positions are not seconds from the settings summary', async () => {
+    flow.$('#trigger').textContent = 'Video · 720p · 9s crop_9_16 x1';
+    document.body.insertAdjacentHTML('beforeend', '<input id="np-length" type="range" min="0" max="12" step="1" value="6" aria-label="Length" data-rect="10,10,200,20">');
+    const slider = flow.$('#np-length') as HTMLInputElement;
+    slider.addEventListener('input', () => (flow.$('#trigger').textContent = `Video · 720p · ${3 + Number(slider.value)}s crop_9_16 x1`));
+    await page.setLength(6);
+    expect(slider.value).toBe('3');
+    await page.setLength(15);
+    expect(slider.value).toBe('12');
+    await expect(page.setLength(20)).rejects.toThrow(/Length shows 15s, not 20s/);
+  });
+
   it("ignores Flow's footer protection notice but still stops on any other captcha text", () => {
     document.body.insertAdjacentHTML('beforeend', '<footer>This site is protected by reCAPTCHA and the Google Privacy Policy and Terms of Service apply.</footer>');
     expect(page.restriction()).toBeNull();
