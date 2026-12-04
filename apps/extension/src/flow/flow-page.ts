@@ -355,9 +355,21 @@ export class FlowPage {
     );
   }
 
-  /** Picker entries for a title; entries may add the media type ("<title> Image", seen 04/12). */
-  private pickerOptions(title: string): HTMLElement[] {
-    const exact = new RegExp(`^${escapeRegExp(title)}( (Image|Video|Character))?$`);
+  /** The open picker: the dialog around its search box or asset list. */
+  private pickerRoot(): Element | null {
+    const inner =
+      findAll(this.doc, TEXTBOX_SELECTOR, this.labels.assetSearch)[0] ??
+      findAll(this.doc, '[role="listbox"]', this.labels.assetPickerList)[0] ??
+      [...this.doc.querySelectorAll('h1, h2, h3, [role="heading"]')].find((el) => isVisible(el) && this.labels.assetPickerHeading.test(textOf(el)));
+    return inner?.closest('[role="dialog"], dialog') ?? null;
+  }
+
+  /**
+   * Picker entries for a title; entries may add the media type ("<title> Image", seen 04/12).
+   * A character entry never matches an image or video of the same title.
+   */
+  private pickerOptions(title: string, character = false): HTMLElement[] {
+    const exact = new RegExp(`^${escapeRegExp(title)}${character ? '( Character)?' : '( (Image|Video))?'}$`);
     return findAll(this.doc, '[role="option"], [role="button"], button', exact);
   }
 
@@ -376,19 +388,23 @@ export class FlowPage {
       throw new FlowUiError(`Asset picker did not open; the press showed: ${shown}`);
     }
     if (options.character) {
-      // A Flow character is listed under the picker's Characters tab.
-      const tab = findAll(this.doc, `[role="tab"], ${CONTROL_SELECTOR}`, this.labels.pickerCharactersTab).find((el) => el !== opener);
+      // A Flow character is listed under the picker's Characters tab. Look inside the picker only:
+      // the sidebar's Characters entry has the same name and would leave the page.
+      const picker = this.pickerRoot();
+      const tab = picker ? findAll(picker, `[role="tab"], ${CONTROL_SELECTOR}`, this.labels.pickerCharactersTab)[0] : undefined;
       if (!tab) throw new FlowUiError(`Asset "${title}": the picker has no Characters tab; visible: ${this.visibleNames().slice(0, 40).join(', ')}`);
       press(tab);
+      const selected = () => !tab.hasAttribute('aria-selected') || tab.getAttribute('aria-selected') === 'true';
+      if (!(await this.waitFor(selected, 3000))) throw new FlowUiError(`Asset "${title}": the picker's Characters tab did not open`);
       await this.sleep(1000);
     }
-    let found = this.pickerOptions(title);
+    let found = this.pickerOptions(title, options.character === true);
     const search = findAll(this.doc, TEXTBOX_SELECTOR, this.labels.assetSearch)[0];
     if (found.length === 0 && search) {
       // The list shows recent assets only; search for the title.
       typeInto(search, title);
       found = (await this.waitFor(() => {
-        const found = this.pickerOptions(title);
+        const found = this.pickerOptions(title, options.character === true);
         return found.length ? found : null;
       }, 5000)) ?? [];
     }

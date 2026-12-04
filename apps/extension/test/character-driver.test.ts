@@ -193,6 +193,9 @@ describe('character driver', () => {
   });
 
   it('attaches a Flow character from the picker Characters tab and an image by its title', async () => {
+    // The sidebar's Characters entry has the tab's name and comes first: it must not be pressed.
+    new FakeCharacters([{ id: CHARACTER_ID, name: 'Mai' }]);
+    document.body.prepend(document.querySelector('[aria-label="accessibility_new Characters"]')!);
     flow.characters = ['Mai'];
     await runClickJob(
       page,
@@ -211,6 +214,7 @@ describe('character driver', () => {
       }),
     );
     expect(host.of('job.failed')).toEqual([]);
+    expect(location.pathname).toBe(`/project/${PROJECT_ID}`);
     expect(flow.submissions[0]?.attached).toEqual(['ingredient:Mai Character', `ingredient:${MAI.title}`]);
   });
 
@@ -226,7 +230,8 @@ describe('character driver', () => {
     expect(characters.trashed).toEqual([stray]);
     expect(characters.cards).toEqual([{ id: keep, name: 'Mai' }]);
     expect(host.of('job.character_discarded')).toEqual([{ type: 'job.character_discarded', job_id: 'char-1', flow_character_id: stray }]);
-    expect(host.events).not.toContain('submit_intent');
+    // The intent is recorded once, right before the trash (never for the namesake).
+    expect(host.events.filter((e) => e === 'submit_intent')).toHaveLength(1);
   });
 
   it('moves its own draft to the trash when a step fails after the pick', async () => {
@@ -234,6 +239,21 @@ describe('character driver', () => {
     await runClickJob(page, host, spec({ character: { name: 'Mai', personality: null, voice: 'Zephyr', voice_style: null } }));
     expect(characters.trashed).toEqual([CHARACTER_ID]);
     expect(host.of('job.failed')[0]!.message).toContain(`The draft character (${CHARACTER_ID}) was moved to Flow's trash`);
+  });
+
+  it('does not report a character whose name Flow lost when Done was pressed', async () => {
+    new FakeCharacters();
+    // Flow clears the name on Done and stays on the page.
+    document.addEventListener(
+      'click',
+      (event) => {
+        if ((event.target as HTMLElement).id === 'done') document.querySelector<HTMLInputElement>('[aria-label="Character name"]')!.value = '';
+      },
+      true,
+    );
+    await runClickJob(page, host, spec());
+    expect(host.of('job.character_saved')).toEqual([]);
+    expect(host.of('job.failed')[0]!.message).toMatch(/After Done the character does not carry the name "Mai"/);
   });
 });
 

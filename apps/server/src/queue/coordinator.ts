@@ -1021,7 +1021,11 @@ export class QueueCoordinator {
     const job = this.activeJob(message.job_id);
     if (!job || job.kind !== 'character' || !job.project_id) return;
     const target = parseJobExtra(job.extra)?.target;
-    if (target?.type !== 'flow_character') return;
+    if (target?.type !== 'flow_character') {
+      failQueueJob(this.db, job.id, 'VALIDATION_FAILED', 'A character was reported for a job that does not make one');
+      this.finishUnit();
+      return;
+    }
     const result = { flow_character_id: message.flow_character_id, name: message.name, voice: message.voice };
     if (completeQueueJob(this.db, job.id, { media_id: message.flow_character_id, flow_title: message.name, output_path: null, result })) {
       upsertFlowCharacter(this.db, { project_id: job.project_id, character_id: target.entity_id, ...result, job_id: job.id });

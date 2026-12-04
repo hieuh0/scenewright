@@ -144,6 +144,7 @@ async function discardCharacter(run: CharacterRun, id: string, name: string): Pr
     [...page.doc.querySelectorAll<HTMLElement>('flow-grid-tile-container[role="group"]')].filter((card) => isVisible(card) && card.getAttribute('aria-label') === name);
   const seen: string[] = [];
   for (let index = 0; index < 10; index += 1) {
+    run.guard();
     await page.backToGrid(spec.flow_project_url);
     press(page.one(CONTROL_SELECTOR, l.nav, 'Characters entry'));
     const list = await page.waitFor(() => (cards().length > index ? cards() : null), PAGE_MS);
@@ -156,6 +157,11 @@ async function discardCharacter(run: CharacterRun, id: string, name: string): Pr
       seen.push(opened);
       continue;
     }
+    run.guard();
+    // Once trashed it cannot be found again: record the intent so a lost answer is never re-run.
+    const decision = await run.host.submitIntent({ type: 'job.submit_intent', job_id: spec.job_id, visible_cost: 0, model_label: null, known_media_ids: [] });
+    if (!decision.allowed) return;
+    run.phase = 'after_submit';
     if (!(await trashOpenCharacter(run))) throw new FlowUiError(`"${name}" (${id}) stayed after Move to trash; visible: ${run.visible()}`);
     run.host.send({ type: 'job.character_discarded', job_id: spec.job_id, flow_character_id: id });
     await page.backToGrid(spec.flow_project_url).catch(() => undefined);
@@ -207,7 +213,15 @@ export async function runCharacterJob(page: FlowPage, host: DriverHost, spec: Cl
     if (character.voice) await chooseVoice(run, character.voice, character.voice_style, character.name);
     run.guard();
     press(page.one(CONTROL_SELECTOR, l.done, 'Done button'));
+    // Saved: Flow left the page, or the page still holds the name (a lost name would make the
+    // character unpickable by it).
+    const nameKept = () => {
+      const box = findAll(page.doc, TEXTBOX_SELECTOR, l.name)[0];
+      return box !== undefined && boxText(box) === character.name.replace(/\s+/g, ' ').trim();
+    };
     await run.sleep(2000);
+    const saved = await page.waitFor(() => page.onCharacterPage() !== id || nameKept(), PAGE_MS, 500);
+    if (!saved) throw new FlowUiError(`After Done the character does not carry the name "${character.name}"; visible: ${run.visible()}`);
     run.guard();
     host.send({ type: 'job.character_saved', job_id: spec.job_id, flow_character_id: id, name: character.name, voice: character.voice });
     await page.backToGrid(spec.flow_project_url).catch(() => undefined);

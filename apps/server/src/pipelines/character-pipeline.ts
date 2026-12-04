@@ -5,14 +5,11 @@ import { HttpError } from '../http/errors.js';
 import { listProjectEntities } from '../repositories/entity-repository.js';
 import { referenceAssetFor } from '../repositories/flow-asset-repository.js';
 import { getFlowCharacter, listFlowCharacters } from '../repositories/flow-character-repository.js';
-import { listQueueJobs } from '../repositories/queue-job-repository.js';
 import { parseJobExtra } from '../queue/job-extra.js';
 import { createRequestAndJob, type QueuedResult, type Skipped } from './job-factory.js';
 
 export const FlowCharactersRequestSchema = z.strictObject({
   entity_ids: z.array(IdSchema).min(1).optional(),
-  /** Make a new Flow character even when the entity already has one. */
-  force: z.boolean().default(false),
 });
 
 export const DiscardFlowCharacterRequestSchema = z.strictObject({
@@ -42,9 +39,11 @@ export function queueDiscardFlowCharacter(db: Database, project: Project, input:
 const CHARACTER_TYPES = new Set(['character', 'creature']);
 
 function openCharacterJob(db: Database, projectId: string, entityId: string): boolean {
-  return listQueueJobs(db, { project_id: projectId, limit: 500 }).some((job) => {
-    if (job.kind !== 'character' || !['QUEUED', 'CLAIMED', 'RUNNING'].includes(job.status)) return false;
-    const target = parseJobExtra(job.extra)?.target;
+  const rows = db
+    .prepare(`SELECT extra FROM provider_job WHERE project_id = ? AND kind = 'character' AND status IN ('QUEUED','CLAIMED','RUNNING')`)
+    .all(projectId) as { extra: string | null }[];
+  return rows.some((row) => {
+    const target = parseJobExtra(row.extra ? JSON.parse(row.extra) : null)?.target;
     return target?.type === 'flow_character' && target.entity_id === entityId;
   });
 }
@@ -66,8 +65,13 @@ export function queueFlowCharacters(db: Database, project: Project, input: z.out
       skipped.push({ id: entity.id, reason: 'a Flow character is already queued' });
       continue;
     }
-    if (getFlowCharacter(db, project.id, entity.id) && !input.force) {
-      skipped.push({ id: entity.id, reason: 'entity already has a Flow character (use force to make another)' });
+    const existing = getFlowCharacter(db, project.id, entity.id);
+    if (existing) {
+      // Two Flow characters with one name would make every later pick ambiguous.
+      skipped.push({
+        id: entity.id,
+        reason: `entity already has a Flow character (${existing.flow_character_id}); to make a new one, first POST /projects/${project.id}/flow-characters/discard with that id and the name "${existing.name}"`,
+      });
       continue;
     }
     const owner = taken.get(entity.name.trim().toLowerCase());

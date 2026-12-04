@@ -83,7 +83,9 @@ describe('Flow characters', () => {
 
     const saved = json<FlowCharacter[]>(await env.app.inject({ method: 'GET', url: `/projects/${project.id}/flow-characters` }), 200);
     expect(saved).toEqual([expect.objectContaining({ character_id: pip.id, flow_character_id: uuid(900), name: 'Pip', voice: 'Fenrir', job_id: spec.job_id })]);
-    expect(json<Queued>(await post(`/projects/${project.id}/flow-characters`, { entity_ids: [pip.id] }), 202).skipped[0]!.reason).toMatch(/already has a Flow character/);
+    expect(json<Queued>(await post(`/projects/${project.id}/flow-characters`, { entity_ids: [pip.id] }), 202).skipped[0]!.reason).toMatch(/already has a Flow character \(.*discard/);
+    // A second character under one name would make every pick ambiguous: there is no force.
+    expect((await post(`/projects/${project.id}/flow-characters`, { entity_ids: [pip.id], force: true })).statusCode).toBe(400);
 
     // Scenes: the click driver attaches Pip's Flow character, Flow Agent keeps the reference image.
     const { video } = await seedVideo(env.app, project.id, [{ prompt: 'Pip on the pier', character_names: ['Pip', 'Harbor'] }]);
