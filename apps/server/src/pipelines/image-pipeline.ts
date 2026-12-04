@@ -178,8 +178,8 @@ export function queueSceneImages(
             target: { type: 'scene', scene_id: scene.id, slot: 'image' },
             model_label: modelLabel,
             source: { name: `scene ${parent?.display_order ?? ''}`.trim(), title: parentAsset.title, media_id: parentAsset.media_id },
-            // The edit page takes character mentions too (seen 04/12).
-            ingredients: withMentionedCharacters(db, video.project_id, prompt),
+            // No mentions in an edit: on 04/12 "@Bim now wears a red scarf" redrew Bim alone instead
+            // of editing the scene. The driver types such names as plain words.
           },
         }),
       );

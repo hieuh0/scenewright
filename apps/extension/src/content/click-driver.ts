@@ -219,6 +219,11 @@ export async function runClickJob(page: FlowPage, host: DriverHost, spec: ClickJ
     }
     await page.clearComposer();
     const settings = spec.kind === 'edit_image' ? { cost: page.visibleCost(), label: spec.model_label } : await applySettings(run);
+    // A paid generation with no credits left would only fail in Flow: stop before submitting.
+    if ((settings.cost ?? 0) > 0 && page.outOfCredits()) {
+      run.fail('OUT_OF_CREDITS', `Flow says the account is out of credits; this job needs ${settings.cost}. Nothing was submitted.`);
+      return;
+    }
     await attachInputs(run);
     await page.typePromptWithMentions(spec.prompt, mentioned(spec));
     run.guard();

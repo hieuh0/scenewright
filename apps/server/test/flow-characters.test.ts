@@ -166,7 +166,7 @@ describe('Flow characters', () => {
     await vi.waitFor(() => expect(ext.of('batch.assign')).toHaveLength(1));
     expect(ext.of('batch.assign')[0]!.batch.characters).toEqual(['Pip']);
 
-    // An edit of that image (a CONTINUATION scene) carries the mention as well.
+    // An edit of that image (a CONTINUATION scene) gets no mention: one made Flow redraw the character alone.
     const edit = json<Scene>(
       await env.app.inject({
         method: 'POST',
@@ -177,7 +177,7 @@ describe('Flow characters', () => {
     );
     const edits = json<Queued>(await post(`/videos/${video.id}/scene-images`, { orientation: 'VERTICAL', driver: 'click', scene_ids: [edit.id] }), 202);
     expect(edits.queued[0]).toMatchObject({ kind: 'edit_image' });
-    expect((edits.queued[0]!.extra as { ingredients: unknown[] }).ingredients).toEqual([pip]);
+    expect((edits.queued[0]!.extra as { ingredients?: unknown[] }).ingredients ?? []).toEqual([]);
   });
 });
 

@@ -30,9 +30,18 @@ export function mentionedNames(prompt: string, names: readonly string[]): string
   return [...new Set(splitMentions(prompt, names).flatMap((part) => ('mention' in part ? [part.mention] : [])))];
 }
 
-/** The prompt as Flow shows it once each mention became a chip: the name without its `@`. */
+/**
+ * Drop the `@` that starts a word (`@Mai` -> `Mai`; `me@example.com` stays):
+ * an `@` typed into a Flow prompt box opens its asset picker, so text that is
+ * not a mention must not carry one.
+ */
+export function withoutMentionSigns(text: string): string {
+  return text.replace(/(^|[^\p{L}\p{N}_.])@(?=[\p{L}\p{N}])/gu, '$1');
+}
+
+/** The prompt as typed and shown: each mention as its name, every other word-start `@` dropped. */
 export function promptAsShown(prompt: string, names: readonly string[]): string {
   return splitMentions(prompt, names)
-    .map((part) => ('mention' in part ? part.mention : part.text))
+    .map((part) => ('mention' in part ? part.mention : withoutMentionSigns(part.text)))
     .join('');
 }

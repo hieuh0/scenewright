@@ -14,7 +14,7 @@ import {
   typeInto,
 } from './dom.js';
 import type { FlowLabels } from './labels.js';
-import { promptAsShown, splitMentions } from '@scenewright/shared';
+import { promptAsShown, splitMentions, withoutMentionSigns } from '@scenewright/shared';
 
 /**
  * The fixed "This site is protected by ... and the Google Privacy Policy and
@@ -135,6 +135,11 @@ export class FlowPage {
     }
   }
 
+  /** Flow says the account has no credits left (a banner; image models still work at 0 credits). */
+  outOfCredits(): boolean {
+    return this.labels.outOfCredits.test(this.bodyText());
+  }
+
   /** Whether the page shows a control matching `pattern` (settings differ between models). */
   offers(selector: string, pattern: RegExp): boolean {
     return findAll(this.doc, selector, pattern).length > 0;
@@ -220,10 +225,10 @@ export class FlowPage {
    */
   async typePromptWithMentions(prompt: string, characters: readonly string[]): Promise<void> {
     const parts = splitMentions(prompt, characters);
-    if (!parts.some((part) => 'mention' in part)) return this.typePrompt(prompt);
+    if (!parts.some((part) => 'mention' in part)) return this.typePrompt(promptAsShown(prompt, characters));
     for (const part of parts) {
       if ('text' in part) {
-        appendInto(this.composer(), part.text);
+        appendInto(this.composer(), withoutMentionSigns(part.text));
         await this.sleep(200);
         continue;
       }

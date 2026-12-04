@@ -179,6 +179,7 @@ made more than one).
 |---|---|---|
 | `CREDIT_COST_UNKNOWN`: "Flow showed no credit cost and no estimate exists for <model>" | `curl -s http://127.0.0.1:8787/queue/config` → `credit_cost_estimates` | Flow's composer shows no cost, so every model needs an estimate before anything is clicked. Read the model's cost from Flow's pricing, then `PATCH /queue/config` with `{"credit_cost_estimates": {"Nano Banana Pro": <cost>, "Veo 3.1 - Lite": <cost>}}` (keys are Flow model labels), then `POST /jobs/<JOB_ID>/retry`. The queue is not paused by this error |
 | `CREDIT_CEILING`: "Generation costs N credits, above the ceiling of M" | `max_credits_per_job` in `GET /queue/config` | Pick a cheaper model (`/sw-change-model`), or raise the ceiling on purpose with `PATCH /queue/config` (`{"max_credits_per_job": N}`) |
+| `OUT_OF_CREDITS`: "Flow says the account is out of credits" | The Flow banner "You're out of Google Flow credits" | Nothing was submitted. Images (0 credits) still work; wait for the credits to refresh or upgrade, then queue the videos again |
 | `CREDIT_CEILING`: "The batch of N costs T credits, above the batch ceiling of M" | `max_credits_per_batch` in `GET /queue/config` (default 500) | A Flow Agent batch costs its per-image cost times its prompts. Lower `batch_size`, or raise `max_credits_per_batch` on purpose with `PATCH /queue/config` |
 | Flow says the account is out of credits | The Flow tab | Wait for the reset or top up in Flow; Scenewright cannot see the balance unless Flow shows it |
 

@@ -185,6 +185,22 @@ describe('click driver', () => {
     expect(flow.submissions[0]).toMatchObject({ model: 'Veo 3.1 - Lite', attached: [`start:${PIP.title}`] });
   });
 
+  it('stops a paid job before submitting when Flow says the account is out of credits', async () => {
+    flow.$('#settings').insertAdjacentHTML('beforeend', '<span>Generating will use 24 credits</span>');
+    flow.$('#notice').textContent = "You're out of Google Flow credits. You can wait until they refresh.";
+    await runClickJob(page, host, spec({ kind: 't2v', ingredients: [], video: { mode: 'text', duration_s: 8, resolution: '720p', start: null, end: null }, model_label: 'Omni 1.2 Flash' }));
+    expect(host.of('job.failed')[0]).toMatchObject({ code: 'OUT_OF_CREDITS' });
+    expect(host.events).not.toContain('submit_intent');
+    expect(flow.submissions).toHaveLength(0);
+  });
+
+  it('types an @name with no Flow character as a plain word, so no picker opens', async () => {
+    await runClickJob(page, host, spec({ prompt: '@Pip waves at @Captain Mira, mail pip@harbor.test' }));
+    expect(host.of('job.failed')).toEqual([]);
+    expect(flow.submissions[0]?.prompt).toBe('Pip waves at Captain Mira, mail pip@harbor.test');
+    expect(flow.attached.filter((a) => a.startsWith('mention:'))).toEqual([]);
+  });
+
   it('wrong project tab: fails before doing anything', async () => {
     await runClickJob(page, host, spec({ flow_project_url: 'https://flow.google.com/project/00000000-0000-4000-8000-000000000000' }));
     expect(host.events).toEqual(['job.failed']);

@@ -177,9 +177,14 @@ Wait until `GET /projects/<PID>/flow-characters` lists each one. From then on,
 `click` scene images and all scene videos attach the Flow character instead of
 the reference image, so faces and voices stay the same. Write `@Mai`, `@Bim`
 in scene prompts, video prompts and transition prompts where a character
-appears, acts or speaks: the driver makes each a Flow mention (images, image
-edits, every video mode of Omni 1.2 Flash and Veo 3.1 - Lite, and Flow Agent
-batches), so the character is in the shot and the line is tied to its voice. A failed character
+appears, acts or speaks: the driver makes each a Flow mention (images, every
+video mode of Omni 1.2 Flash and Veo 3.1 - Lite including start + end frames,
+and Flow Agent batches), so the character is in the shot and the line is tied
+to its voice. A mention alone is enough to put the character in an image
+(checked 04/12 without any reference image). Not in CONTINUATION edits: there
+a mention made Flow redraw the character alone instead of editing the scene,
+so the driver types the name as a plain word. An `@name` with no Flow
+character is typed as a plain word too. A failed character
 job trashes its own draft; a stray character can be trashed with
 `POST /projects/<PID>/flow-characters/discard`.
 

@@ -5,6 +5,7 @@ import type {
   ObservedMedia,
   VerificationMode,
 } from './flow-job.js';
+import { withoutMentionSigns } from './mentions.js';
 
 /** Largest Flow Agent batch; 10 is the size verified in the 03/12 survey. */
 export const AGENT_BATCH_MAX = 10;
@@ -132,11 +133,6 @@ export interface ExpectedBatchItem {
   /** Flow characters the prompt mentions; Flow may or may not list them among its ingredients. */
   mentioned_count?: number;
   aspect: FlowAspect;
-}
-
-/** A prompt as Flow shows it once its `@<name>` mentions became chips: the `@` before a word dropped. */
-function withoutMentionSigns(prompt: string): string {
-  return prompt.replace(/(^|[^\p{L}\p{N}_.])@(?=[\p{L}\p{N}])/gu, '$1');
 }
 
 export interface BatchVerification {

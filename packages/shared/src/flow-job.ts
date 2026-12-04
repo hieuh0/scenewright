@@ -51,6 +51,8 @@ export const JobErrorCodeSchema = z.enum([
   'DEBUGGER_CANCELED',
   'DEBUGGER_FAILED',
   'CREDIT_CEILING',
+  /** Flow says the account is out of credits; nothing was submitted. */
+  'OUT_OF_CREDITS',
   'CREDIT_COST_UNKNOWN',
   'FLOW_REJECTED',
   'UNSAFE_GENERATION',

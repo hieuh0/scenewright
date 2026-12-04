@@ -63,6 +63,8 @@ export interface FlowLabels {
   agentError: RegExp;
   /** Credit cost shown for the current settings, if Flow shows one. Unverified (the Chinese UI showed "N 个点数"). */
   creditCost: RegExp;
+  /** Banner once the account has no credits (seen 04/12 in the Flow Agent panel). */
+  outOfCredits: RegExp;
   percent: RegExp;
   /** The Characters tab of the ingredient picker (seen 04/12 among All, Images, Videos, Voices, Characters). */
   pickerCharactersTab: RegExp;
@@ -140,6 +142,7 @@ const EN: FlowLabels = {
   agentDone: /\b(I['’]ve|I have) (now )?(generated|created|finished)|\b(all|both) (\d+ |of the )?(images?|videos?) (are|have been) (generated|created|ready)|generated all/i,
   agentError: /something went wrong|an error occurred|(I can['’]?not|I can['’]t|I couldn['’]t|I was unable to|I'm unable to) (generate|create|complete|find)/i,
   creditCost: /(\d+)\s*credits?\b/i,
+  outOfCredits: /You['’]re out of (Google )?Flow credits/i,
   percent: /\b(\d{1,3})\s?%/,
   pickerCharactersTab: /^(accessibility_new )?Characters$/,
   addMediaConfirm: /^Add media$/,
