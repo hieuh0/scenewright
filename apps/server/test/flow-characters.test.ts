@@ -129,5 +129,42 @@ describe('Flow characters', () => {
     expect(await getJob(env.app, job.id)).toMatchObject({ status: 'SUCCEEDED' });
     expect(json<FlowCharacter[]>(await env.app.inject({ method: 'GET', url: `/projects/${project.id}/flow-characters` }), 200)).toEqual([]);
   });
+
+  it('passes @mentioned Flow characters to every scene job: click images, Frames videos and Flow Agent batches', async () => {
+    const ext = await connect();
+    await makeReferences(ext);
+    json(await post(`/projects/${project.id}/flow-characters`, { entity_ids: [entities[0]!.id] }), 202);
+    await vi.waitFor(() => expect(ext.of('job.assign')).toHaveLength(entities.length + 1));
+    const made = ext.of('job.assign').at(-1)!.job;
+    await env.app.queue.receive(ext, { type: 'job.submit_intent', job_id: made.job_id, visible_cost: 0, model_label: null, known_media_ids: [] });
+    await env.app.queue.receive(ext, { type: 'job.character_saved', job_id: made.job_id, flow_character_id: uuid(902), name: 'Pip', voice: null });
+    const pip = { name: 'Pip', title: 'Pip', media_id: null, character: true };
+
+    // No character_names: the mention alone brings Pip in. Captain Mira has no Flow character: plain text.
+    const { video, scenes } = await seedVideo(env.app, project.id, [
+      { prompt: '@Pip runs along the pier past @Captain Mira', video_prompt: '@Pip waves and shouts: "Ahoy!"', character_names: [] },
+    ]);
+    const click = json<Queued>(await post(`/videos/${video.id}/scene-images`, { orientation: 'VERTICAL', driver: 'click' }), 202);
+    expect((click.queued[0]!.extra as { ingredients: unknown[] }).ingredients).toEqual([pip]);
+
+    // Finish the image, then a Frames video (Veo 3.1 - Lite, 8 s) carries the mention too.
+    await vi.waitFor(() => expect(ext.of('job.assign').at(-1)!.job.job_id).toBe(click.queued[0]!.id));
+    await env.app.queue.receive(ext, { type: 'job.submit_intent', job_id: click.queued[0]!.id, visible_cost: 0, model_label: null, known_media_ids: [] });
+    const file = writePng(join(env.downloads, 'scene.png'), 768, 1376);
+    await env.app.queue.receive(ext, { type: 'job.downloaded', job_id: click.queued[0]!.id, media: observed(50, { title: 'Pip on the pier' }), file_path: file });
+    const frames = json<Queued>(await post(`/videos/${video.id}/scene-videos`, { orientation: 'VERTICAL', mode: 'first_frame', duration_s: 8, model_label: 'Veo 3.1 - Lite' }), 202);
+    expect(frames.skipped).toEqual([]);
+    const extra = frames.queued[0]!.extra as { ingredients: unknown[]; video: { start: { title: string } } };
+    expect(extra.ingredients).toEqual([pip]);
+    expect(extra.video.start.title).toBe('Pip on the pier');
+
+    // Flow Agent: the batch names the characters its message mentions.
+    json(await post(`/videos/${video.id}/scene-images`, { orientation: 'HORIZONTAL', driver: 'agent', scene_ids: [scenes[0]!.id] }), 202);
+    await vi.waitFor(() => expect(ext.of('job.assign').at(-1)!.job.job_id).toBe(frames.queued[0]!.id));
+    await env.app.queue.receive(ext, { type: 'job.submit_intent', job_id: frames.queued[0]!.id, visible_cost: 0, model_label: null, known_media_ids: [] });
+    await env.app.queue.receive(ext, { type: 'job.failed', job_id: frames.queued[0]!.id, code: 'TIMEOUT', message: 'test', failure_text: null });
+    await vi.waitFor(() => expect(ext.of('batch.assign')).toHaveLength(1));
+    expect(ext.of('batch.assign')[0]!.batch.characters).toEqual(['Pip']);
+  });
 });
 

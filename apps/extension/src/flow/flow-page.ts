@@ -14,7 +14,7 @@ import {
   typeInto,
 } from './dom.js';
 import type { FlowLabels } from './labels.js';
-import { promptAsShown, splitMentions } from './mentions.js';
+import { promptAsShown, splitMentions } from '@scenewright/shared';
 
 /**
  * The fixed "This site is protected by ... and the Google Privacy Policy and

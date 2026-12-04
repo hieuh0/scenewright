@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Database } from 'better-sqlite3';
+import { mentionedNames } from '@scenewright/shared';
 import type {
   Driver,
   Entity,
@@ -13,7 +14,7 @@ import { nowIso } from '../db/database.js';
 import { HttpError } from '../http/errors.js';
 import { listProjectEntities } from '../repositories/entity-repository.js';
 import { referenceAssetFor } from '../repositories/flow-asset-repository.js';
-import { getFlowCharacter } from '../repositories/flow-character-repository.js';
+import { getFlowCharacter, listFlowCharacters } from '../repositories/flow-character-repository.js';
 import { insertQueueJob } from '../repositories/queue-job-repository.js';
 import { slugify } from '../prompts/slugify.js';
 import { IMAGE_MODELS, VIDEO_MODELS, getModelCatalog } from '../services/model-catalog.js';
@@ -119,6 +120,21 @@ export function resolveModelLabel(db: Database, kind: 'image' | 'video', request
   const catalog = getModelCatalog(db);
   const id = kind === 'image' ? catalog.default_image_model : catalog.default_video_model;
   return models.find((m) => m.id === id)?.ui_label ?? (models[0]?.ui_label as string);
+}
+
+/**
+ * The project's Flow characters a prompt mentions as `@<name>`, added to
+ * `refs` when missing: the click driver types each mention as a Flow mention,
+ * which works in every composer mode (seen 04/12, Frames included).
+ */
+export function withMentionedCharacters(db: Database, projectId: string, prompt: string, refs: readonly FlowAssetRef[] = []): FlowAssetRef[] {
+  const characters = listFlowCharacters(db, projectId);
+  const named = mentionedNames(prompt, characters.map((fc) => fc.name));
+  const out = [...refs];
+  for (const name of named) {
+    if (!out.some((ref) => ref.character && ref.title === name)) out.push({ name, title: name, media_id: null, character: true });
+  }
+  return out;
 }
 
 export function findEntityByName(entities: Entity[], name: string): Entity | undefined {

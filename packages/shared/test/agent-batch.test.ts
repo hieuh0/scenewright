@@ -156,3 +156,17 @@ describe('extension messages', () => {
     ).toBe(false);
   });
 });
+
+describe('verifyAgentBatch with character mentions', () => {
+  it('matches a prompt Flow shows without its @ signs and allows the mentioned characters among the ingredients', () => {
+    const expected: ExpectedBatchItem[] = [
+      { key: 'P1', job_id: 'j1', prompt: '@Mai waves to @Bim, mail me@example.com', reference_count: 1, mentioned_count: 2, aspect: '9:16' },
+    ];
+    for (const count of [1, 2, 3]) {
+      const report = verifyAgentBatch(expected, [media({ media_id: uuid(1), prompt: 'Mai waves to Bim, mail me@example.com', ingredient_count: count })], 'text');
+      expect(report.matched.map((m) => m.job_id), `count ${count}`).toEqual(['j1']);
+    }
+    const tooMany = verifyAgentBatch(expected, [media({ media_id: uuid(2), prompt: '@Mai waves to @Bim, mail me@example.com', ingredient_count: 4 })], 'text');
+    expect(tooMany.mismatched[0]?.problems).toEqual(['expected 1-3 reference image(s), found 4']);
+  });
+});

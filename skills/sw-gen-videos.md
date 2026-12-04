@@ -24,7 +24,9 @@ Videos always use the `click` driver: the extension fills the composer and makes
 
 `mode`:
 - `first_frame` (default) — image-to-video from the scene's image.
-- `reference` — Omni 1.2 Flash or Veo 3.1 - Lite: the scene's `character_names` (their Flow characters, else their reference images) plus the scene image if it exists, at most 7. Write `@Mai`, `@Bim` in `video_prompt` where a character acts or speaks: the driver turns each into a Flow mention, so the line is tied to that character and voice. Characters not mentioned are attached as ingredients.
+- `reference` — Omni 1.2 Flash or Veo 3.1 - Lite: the scene's `character_names` (their Flow characters, else their reference images) plus the scene image if it exists, at most 7. Characters not mentioned in the prompt are attached as ingredients.
+
+**Mentions work in every mode.** Write `@Mai`, `@Bim` in `video_prompt` (or `transition_prompt` for `first_last`) where a character acts or speaks: the driver types each as a Flow mention, which ties that part of the prompt to the character's look and voice. This is the only way to bring a character into `first_frame`, `first_last` and `text` videos (Frames mode has no ingredient button). An `@name` without a Flow character stays plain text.
 - `text` — prompt only, no image.
 - `first_last` — start + end frame; use `/sw-gen-chain-videos` for that.
 

@@ -13,3 +13,4 @@ export * from './post-publish/index.js';
 export * from './flow-job.js';
 export * from './agent-batch.js';
 export * from './self-check.js';
+export * from './mentions.js';

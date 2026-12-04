@@ -21,6 +21,7 @@ import {
   hasOpenRequest,
   resolveModelLabel,
   resolveReferences,
+  withMentionedCharacters,
   type QueuedResult,
   type Skipped,
 } from './job-factory.js';
@@ -203,7 +204,12 @@ export function queueSceneImages(
         prompt,
         orientation,
         project_id: video.project_id,
-        extra: { target: { type: 'scene', scene_id: scene.id, slot: 'image' }, model_label: modelLabel, ingredients: refs.refs },
+        extra: {
+          target: { type: 'scene', scene_id: scene.id, slot: 'image' },
+          model_label: modelLabel,
+          // Flow Agent gets mentions through its batch message instead (see the coordinator).
+          ingredients: input.driver === 'click' ? withMentionedCharacters(db, video.project_id, prompt, refs.refs) : refs.refs,
+        },
       }),
     );
     markSceneSlotProcessing(db, scene, orientation, 'image');

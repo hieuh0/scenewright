@@ -208,6 +208,8 @@ export const AgentBatchSpecSchema = z.object({
   message: z.string().min(1),
   aspect: FlowAspectSchema,
   items: z.array(AgentBatchItemSpecSchema).min(1).max(10),
+  /** Flow characters the message mentions as `@<name>`: typed as Flow mentions. */
+  characters: z.array(z.string().min(1)).max(50).optional(),
   timeout_s: z.number().int().positive(),
 });
 export type AgentBatchSpec = z.infer<typeof AgentBatchSpecSchema>;

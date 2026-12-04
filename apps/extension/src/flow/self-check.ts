@@ -332,6 +332,17 @@ async function openForSurvey(page: FlowPage, clock: Clock, open: string[]): Prom
       await clock.sleep(2_000);
       continue;
     }
+    if (name.startsWith('tile:')) {
+      // Open a grid tile (its detail page) by its title; tiles are not controls.
+      const title = name.slice('tile:'.length);
+      const tiles = [...page.doc.querySelectorAll<HTMLElement>('flow-grid-tile-container[role="group"]')].filter(
+        (tile) => isVisible(tile) && tile.getAttribute('aria-label') === title,
+      );
+      if (tiles.length !== 1) throw new Error(`Survey: expected one tile titled "${title}", found ${tiles.length}`);
+      press(tiles[0]!.querySelector<HTMLElement>('img, video') ?? tiles[0]!);
+      await clock.sleep(3_000);
+      continue;
+    }
     if (name === 'key:Escape') {
       const target = page.doc.activeElement ?? page.doc.body;
       target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));

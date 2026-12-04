@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mentionedNames, promptAsShown, splitMentions } from '../src/flow/mentions.js';
+import { mentionedNames, promptAsShown, splitMentions } from '../src/mentions.js';
 
 describe('character mentions in a prompt', () => {
   it('splits at @name for known characters only, longest name first, at word ends', () => {

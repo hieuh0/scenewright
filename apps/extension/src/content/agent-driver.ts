@@ -1,4 +1,4 @@
-import type { AgentBatchSpec, JobErrorCode, ObservedMedia, ProviderJobKind } from '@scenewright/shared';
+import { promptAsShown, type AgentBatchSpec, type JobErrorCode, type ObservedMedia, type ProviderJobKind } from '@scenewright/shared';
 import { ResultGoneError, type FlowPage } from '../flow/flow-page.js';
 import { ensureProjectGrid, failureFor, guard, Stopped, type DriverHost } from './driver-host.js';
 
@@ -73,7 +73,8 @@ async function waitAndObserve(run: BatchRun, known: readonly string[], panelBefo
   }
 
   await page.setAgentPanel(false); // its chat repeats every prompt; keep it out of the detail-page reading
-  const prompts = spec.items.map((item) => item.prompt);
+  // Flow shows a mention as the bare name: look for the prompt either way.
+  const prompts = spec.items.flatMap((item) => [item.prompt, promptAsShown(item.prompt, spec.characters ?? [])]);
   const items: ObservedMedia[] = [];
   // Extras are reported too (and flagged by the server), up to a sane bound.
   for (const id of page.newMediaIds(known).slice(0, expected * 3)) {
@@ -106,7 +107,7 @@ export async function runAgentBatch(page: FlowPage, host: DriverHost, spec: Agen
     await page.setAgentPanel(true);
     await page.clearComposer();
     const panelBefore = page.agentPanelText();
-    await page.typePrompt(spec.message);
+    await page.typePromptWithMentions(spec.message, spec.characters ?? []);
     run.guard();
     const decision = await host.sendIntent({ type: 'batch.send_intent', batch_id: spec.batch_id, visible_cost: null, known_media_ids: known.slice(0, 500) });
     if (!decision.allowed) return;

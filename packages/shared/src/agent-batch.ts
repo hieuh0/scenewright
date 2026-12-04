@@ -129,7 +129,14 @@ export interface ExpectedBatchItem {
   job_id: string;
   prompt: string;
   reference_count: number;
+  /** Flow characters the prompt mentions; Flow may or may not list them among its ingredients. */
+  mentioned_count?: number;
   aspect: FlowAspect;
+}
+
+/** A prompt as Flow shows it once its `@<name>` mentions became chips: the `@` before a word dropped. */
+function withoutMentionSigns(prompt: string): string {
+  return prompt.replace(/(^|[^\p{L}\p{N}_.])@(?=[\p{L}\p{N}])/gu, '$1');
 }
 
 export interface BatchVerification {
@@ -158,6 +165,10 @@ export function verifyAgentBatch(
   mode: VerificationMode,
 ): BatchVerification {
   const byPrompt = new Map(expected.map((item) => [normalizePrompt(item.prompt), item]));
+  for (const item of expected) {
+    const shown = normalizePrompt(withoutMentionSigns(item.prompt));
+    if (!byPrompt.has(shown)) byPrompt.set(shown, item);
+  }
   const taken = new Set<string>();
   const result: BatchVerification = { matched: [], mismatched: [], failed: [], missing: [], extras: [] };
 
@@ -178,8 +189,11 @@ export function verifyAgentBatch(
     }
     const problems: string[] = [];
     if (mode !== 'off') {
-      if (media.ingredient_count !== item.reference_count) {
-        problems.push(`expected ${item.reference_count} reference image(s), found ${media.ingredient_count ?? 'unknown'}`);
+      const count = media.ingredient_count;
+      const mentions = item.mentioned_count ?? 0;
+      if (count === null || count < item.reference_count || count > item.reference_count + mentions) {
+        const wanted = mentions ? `${item.reference_count}-${item.reference_count + mentions}` : `${item.reference_count}`;
+        problems.push(`expected ${wanted} reference image(s), found ${count ?? 'unknown'}`);
       }
       if (!matchesAspect(media.width, media.height, item.aspect)) {
         problems.push(`expected aspect ${item.aspect}, got ${media.width ?? '?'}x${media.height ?? '?'}`);

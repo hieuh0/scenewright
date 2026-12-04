@@ -1,6 +1,6 @@
 import type { ClickJobSpec, JobErrorCode, ObservedMedia } from '@scenewright/shared';
 import { FlowUiError, ResultGoneError, type FlowPage } from '../flow/flow-page.js';
-import { mentionedNames, promptAsShown } from '../flow/mentions.js';
+import { mentionedNames, promptAsShown } from '@scenewright/shared';
 import { runCharacterJob } from './character-driver.js';
 import { ensureProjectGrid, failureFor, guard, Stopped, type DriverHost } from './driver-host.js';
 

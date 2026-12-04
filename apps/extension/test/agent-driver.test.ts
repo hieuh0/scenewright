@@ -57,6 +57,21 @@ describe('agent driver', () => {
     expect(host.of('batch.send_intent')[0]?.known_media_ids).toEqual([PIP.id]);
   });
 
+  it('types the Flow characters a message mentions as mentions and finds results shown without the @', async () => {
+    flow.characters = ['Mai'];
+    const composed = composeAgentBatchMessage({
+      aspect: '9:16',
+      model_label: 'Nano Banana 2.1',
+      items: [{ job_id: 'j1', prompt: '@Mai waits on the pier', references: [] }],
+    });
+    const spec: AgentBatchSpec = { ...batch(), message: composed.message, items: composed.items, characters: ['Mai'] };
+    await runAgentBatch(page, host, spec);
+    expect(flow.attached).toEqual(['mention:Mai Character']);
+    expect(flow.agentMessages[0]).toContain('P1 [no references]: Mai waits on the pier');
+    // Reported as Flow shows it; the server matches it to '@Mai waits on the pier'.
+    expect(host.of('batch.observed')[0]!.items.map((m) => m.prompt)).toContain('Mai waits on the pier');
+  });
+
   it('never sends when the server refuses the intent', async () => {
     host.decision = { allowed: false, reason: 'send intent already recorded' };
     await runAgentBatch(page, host, batch());

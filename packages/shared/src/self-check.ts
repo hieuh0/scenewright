@@ -100,7 +100,8 @@ export type SelfCheckReport = z.infer<typeof SelfCheckReportSchema>;
 export const SURVEY_FORBIDDEN = /generat|submit|send|delete|remove|trash|download|upload|share|publish|sign out|log out|^(create|save|done|ok|confirm|apply|continue)$/i;
 /**
  * Survey steps, in order: a control name to press, `type:<text>` to type into
- * the prompt box (never submitted), or `key:Escape` to close a menu.
+ * the prompt box (never submitted), `tile:<title>` to open a grid tile's
+ * detail page, or `key:Escape` to close a menu.
  */
 export const SurveyOpenSchema = z
   .array(
@@ -109,7 +110,7 @@ export const SurveyOpenSchema = z
       .trim()
       .min(1)
       .max(200)
-      .refine((step) => /^(type:|key:Escape$)/.test(step) || !SURVEY_FORBIDDEN.test(step), 'a survey only opens views and panels'),
+      .refine((step) => /^(type:|tile:|key:Escape$)/.test(step) || !SURVEY_FORBIDDEN.test(step), 'a survey only opens views and panels'),
   )
   .max(8);
 

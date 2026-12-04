@@ -18,8 +18,9 @@ import {
   type QueueStatus,
   type RestrictionKind,
   type ServerMessage,
+  mentionedNames,
 } from '@scenewright/shared';
-import { deleteFlowCharacter, upsertFlowCharacter } from '../repositories/flow-character-repository.js';
+import { deleteFlowCharacter, listFlowCharacters, upsertFlowCharacter } from '../repositories/flow-character-repository.js';
 import { projectOutputDir } from '../config/paths.js';
 import { readImageInfo } from '../media/image-size.js';
 import { expectedVideoSize, validateVideo, type VideoExpectation, type VideoInfo } from '../media/video-check.js';
@@ -574,6 +575,9 @@ export class QueueCoordinator {
       message: batch.message,
       aspect: batch.aspect,
       items: batch.items,
+      characters: batch.project_id
+        ? mentionedNames(batch.message, listFlowCharacters(this.db, batch.project_id).map((fc) => fc.name))
+        : [],
       timeout_s: config.agent_timeout_s,
     };
   }
@@ -1065,12 +1069,14 @@ export class QueueCoordinator {
     // Media already recorded for this project (earlier attempts) is neither a result nor an extra.
     const known = new Set(listFlowAssets(this.db, projectId).filter((a) => a.role !== 'extra').map((a) => a.media_id));
     const observed = message.items.filter((item) => !known.has(item.media_id));
+    const characterNames = listFlowCharacters(this.db, projectId).map((fc) => fc.name);
     const report = verifyAgentBatch(
       liveItems.map((item) => ({
         key: item.key,
         job_id: item.job_id,
         prompt: item.prompt,
         reference_count: item.reference_titles.length,
+        mentioned_count: mentionedNames(item.prompt, characterNames).length,
         aspect: batch.aspect,
       })),
       observed,

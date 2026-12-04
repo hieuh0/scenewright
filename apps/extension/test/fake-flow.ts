@@ -180,6 +180,9 @@ export class FakeFlow {
       // Typing "@" opens the asset picker to make a mention (seen 04/12).
       if (this.$('#box').textContent?.endsWith('@')) openPicker('mention');
     });
+    this.$('#agent-box').addEventListener('input', () => {
+      if (this.$('#agent-box').textContent?.endsWith('@')) openPicker('mention');
+    });
     const showOptions = (names: string[]) => {
       this.$('#options').innerHTML = names.map((name) => `<button role="option" aria-label="${name}"></button>`).join('');
       this.$('#options').querySelectorAll('button').forEach((o) =>
@@ -204,7 +207,7 @@ export class FakeFlow {
       this.attached.push(`${slot}:${choice}`);
       if (slot === 'mention') {
         // The "@" becomes a mention chip in place, and the character an ingredient.
-        const box = this.$('#box');
+        const box = ['#box', '#agent-box'].map((id) => this.$(id)).find((el) => el.textContent?.endsWith('@')) ?? this.$('#box');
         const last = [...box.childNodes].reverse().find((node) => node.nodeType === 3 && node.textContent?.endsWith('@'));
         if (last) last.textContent = (last.textContent ?? '').slice(0, -1);
         box.insertAdjacentHTML('beforeend', `<span data-mention-id="m-${choice}" contenteditable="false">${choice.replace(/ Character$/, '')}</span>`);

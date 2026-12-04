@@ -21,6 +21,7 @@ import {
   hasOpenRequest,
   resolveModelLabel,
   resolveReferences,
+  withMentionedCharacters,
   type QueuedResult,
   type Skipped,
 } from './job-factory.js';
@@ -162,6 +163,9 @@ export function queueSceneVideos(
       skipped.push({ id: scene.id, reason: 'scene has no video prompt' });
       continue;
     }
+    // Characters the prompt mentions as @<name> go in as Flow mentions in every mode (Frames has
+    // no ingredient button, but takes mentions). Omni takes at most 7 references in all.
+    ingredients = withMentionedCharacters(db, video.project_id, prompt, ingredients).slice(0, MAX_VIDEO_REFERENCES);
     const type: RequestType = sceneMode === 'reference' ? 'GENERATE_VIDEO_REFS' : status === 'COMPLETED' ? 'REGENERATE_VIDEO' : 'GENERATE_VIDEO';
     queued.push(
       createRequestAndJob(db, {
