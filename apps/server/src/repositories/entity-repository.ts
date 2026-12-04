@@ -11,6 +11,9 @@ export interface NewEntity {
   description: string;
   image_prompt: string;
   voice_description?: string | undefined;
+  personality?: string | undefined;
+  flow_voice?: string | undefined;
+  voice_style?: string | undefined;
 }
 
 export function insertEntity(db: Database, input: NewEntity): Entity {
@@ -18,9 +21,18 @@ export function insertEntity(db: Database, input: NewEntity): Entity {
   const now = nowIso();
   db.prepare(
     `INSERT INTO character (id, name, slug, entity_type, description, image_prompt, voice_description,
-       created_at, updated_at)
-     VALUES (@id, @name, @slug, @entity_type, @description, @image_prompt, @voice_description, @now, @now)`,
-  ).run({ ...input, id, now, voice_description: toSql(input.voice_description) });
+       personality, flow_voice, voice_style, created_at, updated_at)
+     VALUES (@id, @name, @slug, @entity_type, @description, @image_prompt, @voice_description,
+       @personality, @flow_voice, @voice_style, @now, @now)`,
+  ).run({
+    ...input,
+    id,
+    now,
+    voice_description: toSql(input.voice_description),
+    personality: toSql(input.personality),
+    flow_voice: toSql(input.flow_voice),
+    voice_style: toSql(input.voice_style),
+  });
   const entity = getEntity(db, id);
   if (!entity) throw new Error(`Entity ${id} vanished after write`);
   return entity;

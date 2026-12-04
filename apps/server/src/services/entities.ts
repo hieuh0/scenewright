@@ -82,6 +82,9 @@ export function createProjectEntities(
         description: profile.description,
         image_prompt: profile.image_prompt,
         voice_description: input.voice_description,
+        personality: input.personality,
+        flow_voice: input.flow_voice,
+        voice_style: input.voice_style,
       });
       linkEntity(db, project.id, entity.id);
       return entity;

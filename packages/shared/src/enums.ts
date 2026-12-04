@@ -62,7 +62,7 @@ export type RequestType = z.infer<typeof RequestTypeSchema>;
 export const DriverSchema = z.enum(['agent', 'click']);
 export type Driver = z.infer<typeof DriverSchema>;
 
-export const ProviderJobKindSchema = z.enum(['image', 'edit_image', 'i2v', 'r2v', 'upscale', 'upload', 't2v']);
+export const ProviderJobKindSchema = z.enum(['image', 'edit_image', 'i2v', 'r2v', 'upscale', 'upload', 't2v', 'character']);
 export type ProviderJobKind = z.infer<typeof ProviderJobKindSchema>;
 
 export const ProviderJobStatusSchema = z.enum([

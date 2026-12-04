@@ -1,10 +1,11 @@
 import { z } from 'zod';
 import { FlowAssetRefSchema, IdSchema, VideoSettingsSchema } from '@scenewright/shared';
 
-/** What a finished job updates: an entity's reference image or a scene slot. */
+/** What a finished job updates: an entity's reference image or Flow character, or a scene slot. */
 export const JobTargetSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('entity'), entity_id: IdSchema }),
   z.object({ type: z.literal('scene'), scene_id: IdSchema, slot: z.enum(['image', 'video']) }),
+  z.object({ type: z.literal('flow_character'), entity_id: IdSchema }),
 ]);
 export type JobTarget = z.infer<typeof JobTargetSchema>;
 
@@ -19,6 +20,16 @@ export const JobExtraSchema = z.object({
   source: FlowAssetRefSchema.nullable().default(null),
   video: VideoSettingsSchema.nullable().default(null),
   upload: z.object({ path: z.string().min(1), mime: z.string().min(1), file_name: z.string().min(1) }).nullable().default(null),
+  /** A `character` job's Flow character; its picture comes from `source`. */
+  character: z
+    .object({
+      name: z.string().min(1),
+      personality: z.string().nullable(),
+      voice: z.string().nullable(),
+      voice_style: z.string().nullable(),
+    })
+    .nullable()
+    .default(null),
 });
 export type JobExtra = z.infer<typeof JobExtraSchema>;
 export type JobExtraInput = z.input<typeof JobExtraSchema>;

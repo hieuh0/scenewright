@@ -140,6 +140,8 @@ export const FlowAssetRefSchema = z.object({
   name: z.string(),
   title: z.string().min(1),
   media_id: z.string().nullable(),
+  /** A Flow character (picked from the picker's Characters tab by its name) rather than an image. */
+  character: z.boolean().optional(),
 });
 export type FlowAssetRef = z.infer<typeof FlowAssetRefSchema>;
 
@@ -174,6 +176,16 @@ export const ClickJobSpecSchema = z.object({
   video: VideoSettingsSchema.nullable(),
   /** Local file for an upload job, served by the server to the extension. */
   upload: z.object({ file_url: z.string().url(), file_name: z.string().min(1), mime: z.string().min(1) }).nullable(),
+  /** A `character` job: the Flow character to make from `source` (the entity's reference image). */
+  character: z
+    .object({
+      name: z.string().min(1).max(100),
+      personality: z.string().max(1000).nullable(),
+      voice: z.string().min(1).max(40).nullable(),
+      voice_style: z.string().max(500).nullable(),
+    })
+    .nullable()
+    .optional(),
   timeout_s: z.number().int().positive(),
 });
 export type ClickJobSpec = z.infer<typeof ClickJobSpecSchema>;
@@ -285,6 +297,14 @@ export const ExtensionMessageSchema = z.discriminatedUnion('type', [
     ...JobRef,
     media: ObservedMediaSchema,
     file_path: z.string().min(1).max(4096),
+  }),
+  /** A character job saved its Flow character (`flow_character_id` from its page URL). */
+  z.object({
+    type: z.literal('job.character_saved'),
+    ...JobRef,
+    flow_character_id: FlowMediaIdSchema,
+    name: z.string().min(1).max(100),
+    voice: z.string().max(40).nullable(),
   }),
   /** An upload finished; the new asset is in the Flow project. */
   z.object({ type: z.literal('job.uploaded'), ...JobRef, media: ObservedMediaSchema }),

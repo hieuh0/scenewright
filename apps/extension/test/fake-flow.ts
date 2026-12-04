@@ -44,6 +44,8 @@ export class FakeFlow {
   readonly downloads: string[] = [];
   submissions: { prompt: string; settings: Record<string, string>; attached: string[]; length: string; model: string }[] = [];
   agentMessages: string[] = [];
+  /** Flow characters of the project, listed under the picker's Characters tab. */
+  characters: string[] = [];
   attached: string[] = [];
   model = 'Nano Banana 2.1';
   pending: { at: number; make: () => void }[] = [];
@@ -111,7 +113,7 @@ export class FakeFlow {
         <div id="agent-log" role="log"></div>
         <div id="agent-box" role="textbox" contenteditable="true" aria-label="Describe your goal"></div>
       </aside>
-      <div id="picker" role="dialog" hidden><h2>Select an ingredient</h2><div id="options"></div><button id="add" aria-label="Add to prompt" hidden></button></div>
+      <div id="picker" role="dialog" hidden><h2>Select an ingredient</h2><button id="tab-chars" role="tab">accessibility_new Characters</button><div id="options"></div><button id="add" aria-label="Add to prompt" hidden></button></div>
       <div id="menu" role="menu" hidden></div>
       <div id="notice"></div>`;
     this.renderGrid();
@@ -176,10 +178,8 @@ export class FakeFlow {
     this.$('#box').addEventListener('input', () => {
       this.$<HTMLButtonElement>('#submit').disabled = !this.$('#box').textContent?.trim();
     });
-    const openPicker = (slot: string) => {
-      this.$('#picker').hidden = false;
-      this.$('#picker').dataset.slot = slot;
-      this.$('#options').innerHTML = this.media.map((m) => `<button role="option" aria-label="${m.title}"></button>`).join('');
+    const showOptions = (names: string[]) => {
+      this.$('#options').innerHTML = names.map((name) => `<button role="option" aria-label="${name}"></button>`).join('');
       this.$('#options').querySelectorAll('button').forEach((o) =>
         o.addEventListener('click', () => {
           this.$('#picker').dataset.choice = o.getAttribute('aria-label') ?? '';
@@ -187,6 +187,12 @@ export class FakeFlow {
         }),
       );
     };
+    const openPicker = (slot: string) => {
+      this.$('#picker').hidden = false;
+      this.$('#picker').dataset.slot = slot;
+      showOptions(this.media.map((m) => m.title));
+    };
+    this.$('#tab-chars').addEventListener('click', () => showOptions(this.characters.map((name) => `${name} Character`)));
     doc.querySelector('[aria-label="Add ingredients to the prompt box"]')?.addEventListener('click', () => openPicker('ingredient'));
     this.$('#slot-start').addEventListener('click', () => openPicker('start'));
     this.$('#slot-end').addEventListener('click', () => openPicker('end'));

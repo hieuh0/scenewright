@@ -1,3 +1,5 @@
+import { FlowCharactersRequestSchema, queueFlowCharacters } from '../pipelines/character-pipeline.js';
+import { listFlowCharacters } from '../repositories/flow-character-repository.js';
 import { z } from 'zod';
 import { FLOW_MEDIA_ID } from '@scenewright/shared';
 import { notFound, parseInput } from '../http/errors.js';
@@ -59,6 +61,15 @@ export const flowPipelineRoutes: RouteModule = (app) => {
     app.queue.kick();
     return reply.code(202).send(result);
   });
+
+  app.post('/projects/:id/flow-characters', (request, reply) => {
+    const project = requireProject(request.params);
+    const result = queueFlowCharacters(app.db, project, parseInput(FlowCharactersRequestSchema, request.body ?? {}));
+    app.queue.kick();
+    return reply.code(202).send(result);
+  });
+
+  app.get('/projects/:id/flow-characters', (request) => listFlowCharacters(app.db, requireProject(request.params).id));
 
   app.post('/projects/:id/uploads', async (request, reply) => {
     const project = requireProject(request.params);

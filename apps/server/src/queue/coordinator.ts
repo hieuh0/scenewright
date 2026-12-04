@@ -19,6 +19,7 @@ import {
   type RestrictionKind,
   type ServerMessage,
 } from '@scenewright/shared';
+import { upsertFlowCharacter } from '../repositories/flow-character-repository.js';
 import { projectOutputDir } from '../config/paths.js';
 import { readImageInfo } from '../media/image-size.js';
 import { expectedVideoSize, validateVideo, type VideoExpectation, type VideoInfo } from '../media/video-check.js';
@@ -520,6 +521,7 @@ export class QueueCoordinator {
             mime: extra.upload.mime,
           }
         : null,
+      character: extra.character,
       timeout_s: config.job_timeout_s,
     };
   }
@@ -544,6 +546,14 @@ export class QueueCoordinator {
     if (!conn) return;
     if (!extra || !flowUrl) {
       return this.failUnstarted(job, 'RECONCILE_NOT_FOUND', 'Cannot reconcile: job settings or Flow project missing');
+    }
+    if (job.kind === 'character') {
+      // A character page cannot be matched back to its job: never start a second one.
+      return this.failUnstarted(
+        job,
+        'RECONCILE_NOT_FOUND',
+        'The Flow character may have been started before the connection dropped; check the Characters page in Flow, finish or remove it, then queue it again',
+      );
     }
     adoptQueueJob(this.db, job.id, conn.id, this.config().lease_ttl_s);
     const spec = this.buildClickSpec(job, extra, flowUrl);
@@ -764,6 +774,8 @@ export class QueueCoordinator {
         return this.onDownloaded(message.job_id, message.media, message.file_path);
       case 'job.uploaded':
         return this.onUploaded(message.job_id, message.media);
+      case 'job.character_saved':
+        return this.onCharacterSaved(message);
       case 'job.failed':
         return this.onJobFailed(message);
       case 'batch.send_intent':
@@ -931,7 +943,7 @@ export class QueueCoordinator {
     const config = this.config();
     const isVideo = VIDEO_KINDS.has(job.kind);
     const role = extra.target?.type === 'entity' ? 'ref' : isVideo ? 'video' : 'image';
-    const targetId = extra.target?.type === 'entity' ? extra.target.entity_id : extra.target?.scene_id ?? job.id;
+    const targetId = extra.target?.type === 'entity' ? extra.target.entity_id : extra.target?.type === 'scene' ? extra.target.scene_id : job.id;
     const stored = await storeDownloadedFile({
       sourcePath: filePath,
       downloadRoots: config.download_roots,
@@ -991,6 +1003,18 @@ export class QueueCoordinator {
     const produced = { media_id: media.media_id, title: media.title, local_path: local, width: media.width, height: media.height };
     if (extra && completeQueueJob(this.db, job.id, { ...produced, flow_title: media.title, output_path: local, result: { ...produced } })) {
       applyJobSuccess(this.db, job, extra, produced);
+    }
+    this.finishUnit();
+  }
+
+  private onCharacterSaved(message: Extract<ExtensionMessage, { type: 'job.character_saved' }>): void {
+    const job = this.activeJob(message.job_id);
+    if (!job || job.kind !== 'character' || !job.project_id) return;
+    const target = parseJobExtra(job.extra)?.target;
+    if (target?.type !== 'flow_character') return;
+    const result = { flow_character_id: message.flow_character_id, name: message.name, voice: message.voice };
+    if (completeQueueJob(this.db, job.id, { media_id: message.flow_character_id, flow_title: message.name, output_path: null, result })) {
+      upsertFlowCharacter(this.db, { project_id: job.project_id, character_id: target.entity_id, ...result, job_id: job.id });
     }
     this.finishUnit();
   }

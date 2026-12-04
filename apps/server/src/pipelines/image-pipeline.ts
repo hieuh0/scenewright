@@ -184,7 +184,8 @@ export function queueSceneImages(
       continue;
     }
 
-    const refs = resolveReferences(db, video.project_id, scene.character_names ?? []);
+    // Flow Agent names its references in text; only the click driver can attach a Flow character.
+    const refs = resolveReferences(db, video.project_id, scene.character_names ?? [], { characters: input.driver === 'click' });
     if (!refs.ok) {
       skipped.push({ id: scene.id, reason: refs.reason });
       continue;

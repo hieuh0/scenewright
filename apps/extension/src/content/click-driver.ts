@@ -1,5 +1,6 @@
 import type { ClickJobSpec, JobErrorCode, ObservedMedia } from '@scenewright/shared';
 import { FlowUiError, ResultGoneError, type FlowPage } from '../flow/flow-page.js';
+import { runCharacterJob } from './character-driver.js';
 import { ensureProjectGrid, failureFor, guard, Stopped, type DriverHost } from './driver-host.js';
 
 const ACCEPT_TIMEOUT_MS = 8000;
@@ -76,7 +77,7 @@ async function attachInputs(run: JobRun): Promise<void> {
     if (spec.video.end) await page.attachFrame('end', spec.video.end.title);
     return;
   }
-  for (const ingredient of spec.ingredients) await page.attachIngredient(ingredient.title);
+  for (const ingredient of spec.ingredients) await page.attachIngredient(ingredient.title, ingredient.character === true);
 }
 
 /** Download a finished result through Flow's menu and report it. */
@@ -182,6 +183,7 @@ async function runUpload(run: JobRun): Promise<void> {
  * the result. Nothing here retries a submit.
  */
 export async function runClickJob(page: FlowPage, host: DriverHost, spec: ClickJobSpec): Promise<void> {
+  if (spec.kind === 'character') return runCharacterJob(page, host, spec);
   const run = new JobRun(page, host, spec);
   try {
     await ensureProjectGrid(page, spec.flow_project_url);

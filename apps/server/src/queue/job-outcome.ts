@@ -24,6 +24,7 @@ function roleFor(job: QueueJob, target: JobTarget | null): FlowAssetRole {
   if (job.kind === 'upload') return 'upload';
   if (!target) return 'extra';
   if (target.type === 'entity') return 'reference';
+  if (target.type !== 'scene') return 'extra';
   return target.slot === 'video' ? 'scene_video' : 'scene_image';
 }
 

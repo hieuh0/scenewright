@@ -13,6 +13,7 @@ import { nowIso } from '../db/database.js';
 import { HttpError } from '../http/errors.js';
 import { listProjectEntities } from '../repositories/entity-repository.js';
 import { referenceAssetFor } from '../repositories/flow-asset-repository.js';
+import { getFlowCharacter } from '../repositories/flow-character-repository.js';
 import { insertQueueJob } from '../repositories/queue-job-repository.js';
 import { slugify } from '../prompts/slugify.js';
 import { IMAGE_MODELS, VIDEO_MODELS, getModelCatalog } from '../services/model-catalog.js';
@@ -127,7 +128,10 @@ export function findEntityByName(entities: Entity[], name: string): Entity | und
 }
 
 /**
- * The reference images for a scene's `character_names`, by Flow title. Fails
+ * The references for a scene's `character_names`: the entity's Flow character
+ * when it has one and `characters` is set (the click driver picks it from the
+ * Characters tab, so look and voice carry over), otherwise its reference image
+ * by Flow title. Fails
  * with a readable reason when a name is unknown, has no reference in Flow yet,
  * or has a title shared with another entity (Flow Agent could pick the wrong one).
  */
@@ -135,12 +139,20 @@ export function resolveReferences(
   db: Database,
   projectId: string,
   names: readonly string[],
+  options: { characters?: boolean } = {},
 ): { ok: true; refs: FlowAssetRef[] } | { ok: false; reason: string } {
   const entities = listProjectEntities(db, projectId);
   const refs: FlowAssetRef[] = [];
   for (const name of names) {
     const entity = findEntityByName(entities, name);
     if (!entity) return { ok: false, reason: `unknown entity "${name}"` };
+    const character = options.characters ? getFlowCharacter(db, projectId, entity.id) : undefined;
+    if (character) {
+      if (!refs.some((ref) => ref.character && ref.title === character.name)) {
+        refs.push({ name: entity.name, title: character.name, media_id: null, character: true });
+      }
+      continue;
+    }
     const asset = referenceAssetFor(db, projectId, entity.id);
     if (!asset?.title) return { ok: false, reason: `"${entity.name}" has no reference image in Flow yet` };
     if (asset.flag === 'duplicate_title') {

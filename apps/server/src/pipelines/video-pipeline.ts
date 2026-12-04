@@ -133,7 +133,7 @@ export function queueSceneVideos(
       }
     }
     if (sceneMode === 'reference') {
-      const refs = resolveReferences(db, video.project_id, scene.character_names ?? []);
+      const refs = resolveReferences(db, video.project_id, scene.character_names ?? [], { characters: true });
       if (!refs.ok) {
         skipped.push({ id: scene.id, reason: refs.reason });
         continue;
@@ -147,7 +147,8 @@ export function queueSceneVideos(
     }
     // A frame or ingredient is attached by its Flow title: a shared title could attach another image.
     const ambiguous = [start, end, ...ingredients].find(
-      (ref): ref is FlowAssetRef => ref !== null && assetSharingTitle(db, video.project_id, ref.title, ref.media_id ?? '') !== undefined,
+      (ref): ref is FlowAssetRef =>
+        ref !== null && !ref.character && assetSharingTitle(db, video.project_id, ref.title, ref.media_id ?? '') !== undefined,
     );
     if (ambiguous) {
       const other = assetSharingTitle(db, video.project_id, ambiguous.title, ambiguous.media_id ?? '');

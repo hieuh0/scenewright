@@ -116,6 +116,13 @@ export class FlowPage {
     return this.labels.editLink.exec(this.doc.location?.pathname ?? '')?.[1] ?? null;
   }
 
+  /** On a character page: the character's id, or '' on a page without one (a new character); null elsewhere. */
+  onCharacterPage(): string | null {
+    const match = this.labels.character.page.exec(this.doc.location?.pathname ?? '');
+    if (!match) return null;
+    return match[1] && MEDIA_ID.test(match[1]) ? match[1] : '';
+  }
+
   async waitFor<T>(probe: () => T | null | undefined | false, timeoutMs: number, stepMs = 250): Promise<T | null> {
     const deadline = this.clock.now() + timeoutMs;
     for (;;) {
@@ -126,7 +133,8 @@ export class FlowPage {
     }
   }
 
-  private one(selector: string, pattern: RegExp, what: string): HTMLElement {
+  /** The one visible control matching `pattern`; the error names what is visible instead. */
+  one(selector: string, pattern: RegExp, what: string): HTMLElement {
     const hits = findAll(this.doc, selector, pattern);
     if (hits.length !== 1) {
       // Name what is there, so a label Flow changed can be read off the job's error.
@@ -349,7 +357,7 @@ export class FlowPage {
 
   /** Picker entries for a title; entries may add the media type ("<title> Image", seen 04/12). */
   private pickerOptions(title: string): HTMLElement[] {
-    const exact = new RegExp(`^${escapeRegExp(title)}( (Image|Video))?$`);
+    const exact = new RegExp(`^${escapeRegExp(title)}( (Image|Video|Character))?$`);
     return findAll(this.doc, '[role="option"], [role="button"], button', exact);
   }
 
@@ -358,7 +366,7 @@ export class FlowPage {
    * (ingredients or a frame slot), as Flow Kit's browser.js did: pick the
    * option, confirm with "Add to prompt" if Flow asks, wait for the picker to close.
    */
-  async attachAsset(opener: HTMLElement, title: string): Promise<void> {
+  async attachAsset(opener: HTMLElement, title: string, options: { character?: boolean } = {}): Promise<void> {
     const before = new Set(this.visibleNames());
     press(opener);
     if (!(await this.waitFor(() => this.pickerOpen(), 5000))) {
@@ -367,29 +375,43 @@ export class FlowPage {
       const shown = appeared.length ? appeared.slice(0, 15).map((n) => JSON.stringify(n.slice(0, 60))).join(', ') : 'nothing new';
       throw new FlowUiError(`Asset picker did not open; the press showed: ${shown}`);
     }
-    let options = this.pickerOptions(title);
+    if (options.character) {
+      // A Flow character is listed under the picker's Characters tab.
+      const tab = findAll(this.doc, `[role="tab"], ${CONTROL_SELECTOR}`, this.labels.pickerCharactersTab).find((el) => el !== opener);
+      if (!tab) throw new FlowUiError(`Asset "${title}": the picker has no Characters tab; visible: ${this.visibleNames().slice(0, 40).join(', ')}`);
+      press(tab);
+      await this.sleep(1000);
+    }
+    let found = this.pickerOptions(title);
     const search = findAll(this.doc, TEXTBOX_SELECTOR, this.labels.assetSearch)[0];
-    if (options.length === 0 && search) {
+    if (found.length === 0 && search) {
       // The list shows recent assets only; search for the title.
       typeInto(search, title);
-      options = (await this.waitFor(() => {
+      found = (await this.waitFor(() => {
         const found = this.pickerOptions(title);
         return found.length ? found : null;
       }, 5000)) ?? [];
     }
-    if (options.length !== 1) throw new FlowUiError(`Asset "${title}": expected 1 match, found ${options.length}`);
-    press(options[0] as HTMLElement);
+    if (found.length !== 1) {
+      const seen = found.length === 0 ? `; visible: ${this.visibleNames().slice(0, 40).join(', ')}` : '';
+      throw new FlowUiError(`Asset "${title}": expected 1 match, found ${found.length}${seen}`);
+    }
+    press(found[0] as HTMLElement);
     await this.sleep(500);
     if (this.pickerOpen()) {
-      const confirm = await this.waitFor(() => findAll(this.doc, CONTROL_SELECTOR, this.labels.addToPrompt)[0], 5000);
+      // "Add to prompt" in the composer's picker, "Add media" in the character page's.
+      const confirm = await this.waitFor(
+        () => findAll(this.doc, CONTROL_SELECTOR, this.labels.addToPrompt)[0] ?? findAll(this.doc, CONTROL_SELECTOR, this.labels.addMediaConfirm)[0],
+        5000,
+      );
       if (!confirm) throw new FlowUiError(`Asset "${title}" was not confirmed`);
       press(confirm);
     }
     if (!(await this.waitFor(() => !this.pickerOpen(), 5000))) throw new FlowUiError('Asset picker stayed open');
   }
 
-  async attachIngredient(title: string): Promise<void> {
-    await this.attachAsset(this.one(CONTROL_SELECTOR, this.labels.addIngredients, 'Add ingredients button'), title);
+  async attachIngredient(title: string, character = false): Promise<void> {
+    await this.attachAsset(this.one(CONTROL_SELECTOR, this.labels.addIngredients, 'Add ingredients button'), title, { character });
   }
 
   async attachFrame(slot: 'start' | 'end', title: string): Promise<void> {
@@ -561,6 +583,18 @@ export class FlowPage {
   }
 
   async backToGrid(projectUrl: string): Promise<void> {
+    if (this.onCharacterPage() !== null) {
+      // The character page has its own "Go back"; history may lead to another character.
+      for (let step = 0; step < 3 && this.onCharacterPage() !== null; step += 1) {
+        press(this.one(CONTROL_SELECTOR, this.labels.character.goBack, 'Go back button'));
+        await this.waitFor(() => this.onCharacterPage() === null, 5000);
+      }
+      if (this.onCharacterPage() !== null || !(await this.waitFor(() => this.hasComposer(), 8000))) {
+        throw new FlowUiError('Could not leave the character page for the project grid');
+      }
+      await this.sleep(500);
+      return;
+    }
     if (!this.onDetailPage()) return;
     this.doc.defaultView?.history.back();
     if (!(await this.waitFor(() => !this.onDetailPage() && this.onProject(projectUrl), 8000))) {
@@ -657,7 +691,7 @@ export class FlowPage {
   }
 
   /** Names of visible controls, headings, dialogs and text boxes, for error messages. */
-  private visibleNames(): string[] {
+  visibleNames(): string[] {
     const names = new Set<string>();
     const selector = `${CONTROL_SELECTOR}, h1, h2, h3, [role="heading"], [role="dialog"], [role="listbox"], ${TEXTBOX_SELECTOR}`;
     for (const el of this.doc.querySelectorAll(selector)) {

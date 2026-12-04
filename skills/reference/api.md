@@ -57,7 +57,7 @@ CLI equivalents (run in `apps/server`, or anywhere `scenewright` is linked):
 | `POST /projects` | Create: `name`, `story`, `description`, `language` (default `en`), `material` (default `realistic`), `allow_music`, `allow_voice`, `video_model_family` (`veo` or `omni_flash`), `entities[]` (created and linked atomically) |
 | `GET /projects/:id` / `PATCH /projects/:id` / `DELETE /projects/:id` | Read, edit (also `narrator_voice`, `narrator_ref_audio`, `status`), delete (cascades) |
 | `GET /projects/:id/entities` | Entities of a project, with `media_id` and `reference_image_url` |
-| `POST /projects/:id/entities` | Add one entity: `name`, `entity_type` (`character`, `location`, `creature`, `visual_asset`, `generic_troop`, `faction`), `description`, `voice_description` |
+| `POST /projects/:id/entities` | Add one entity: `name`, `entity_type` (`character`, `location`, `creature`, `visual_asset`, `generic_troop`, `faction`), `description`, `voice_description`, and for its Flow character `personality`, `flow_voice` (a Flow voice name such as `Achernar` or `Fenrir`), `voice_style` (how the voice performs). `PATCH /entities/:id` takes the same fields |
 | `PUT /projects/:id/entities/:entityId` / `DELETE /projects/:id/entities/:entityId` | Link or unlink an existing entity |
 | `GET /entities/:id` / `PATCH /entities/:id` / `DELETE /entities/:id` | Read, edit (`description`, `image_prompt`, `media_id`, ...), delete |
 | `GET /projects/:id/videos` / `POST /projects/:id/videos` | List videos, or create one: `title`, `description`, `orientation` (`VERTICAL` or `HORIZONTAL`), `target_duration_s`, `display_order` |
@@ -90,6 +90,8 @@ and makes one real click on Generate per job). Answers are
 |---|---|
 | `POST /projects/:id/reference-images` | `driver`, `entity_ids[]` (default all), `force`, `model_label` (e.g. `"Nano Banana Pro"`). Locations are landscape, everything else portrait |
 | `POST /videos/:id/scene-images` | `orientation` (required), `driver`, `scene_ids[]`, `force`, `model_label`. ROOT and INSERT scenes are generated with their entities' references; CONTINUATION scenes become `click` edits of the parent's image once the parent exists in Flow |
+| `POST /projects/:id/flow-characters` | `entity_ids[]` (default: every character and creature), `force`. Makes a Flow character from each entity's reference image, with its name, personality and voice. Always `click`; free (image model). Needs the reference image in Flow first. A character job is never retried: if it fails after the image was picked, finish or remove the draft on Flow's Characters page, then queue it again |
+| `GET /projects/:id/flow-characters` | The project's Flow characters. Once an entity has one, `click` scene images and all scene videos attach the character (look and voice) from the picker's Characters tab instead of the reference image; Flow Agent batches keep the reference image |
 | `POST /projects/:id/uploads` | `path` (absolute local image), `entity_id` or `scene_id`, `orientation`. Always `click` (Flow's upload control) |
 | `POST /videos/:id/scene-videos` | `orientation` (required), `duration_s` (required; Veo 4/6/8, Omni 1.2 3-15), `mode` (`first_frame` default, `first_last`, `reference`, `text`), `resolution` (`720p` default or `360p`), `model_label`, `scene_ids[]`, `force`, `chain` (each scene runs into the next scene's image with `transition_prompt`). Always `click` |
 | `POST /videos/:id/upscale` | Always 422 `UNSUPPORTED`: Flow's UI has no video upscale |

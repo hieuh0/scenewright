@@ -64,6 +64,31 @@ export interface FlowLabels {
   /** Credit cost shown for the current settings, if Flow shows one. Unverified (the Chinese UI showed "N 个点数"). */
   creditCost: RegExp;
   percent: RegExp;
+  /** The Characters tab of the ingredient picker (seen 04/12 among All, Images, Videos, Voices, Characters). */
+  pickerCharactersTab: RegExp;
+  /** Confirms the picked media in the "Select media" dialog (seen 04/12 on the character page). */
+  addMediaConfirm: RegExp;
+  /** The character page, /project/<id>/character[/<character uuid>] (seen 04/12). */
+  character: {
+    page: RegExp;
+    /** Sidebar entry that opens it ("accessibility_new Characters"). */
+    nav: RegExp;
+    /** Starts a new character when the project already lists some. Unverified. */
+    newCharacter: RegExp;
+    describe: RegExp;
+    addFromProject: RegExp;
+    /** alt of the picture Flow draws for a new character. */
+    generatedImageAlt: RegExp;
+    name: RegExp;
+    personality: RegExp;
+    selectVoice: RegExp;
+    voiceDialog: RegExp;
+    voiceSearch: RegExp;
+    voicePerformance: RegExp;
+    addToCharacter: RegExp;
+    done: RegExp;
+    goBack: RegExp;
+  };
 }
 
 const EN: FlowLabels = {
@@ -108,6 +133,25 @@ const EN: FlowLabels = {
   agentError: /something went wrong|an error occurred|(I can['’]?not|I can['’]t|I couldn['’]t|I was unable to|I'm unable to) (generate|create|complete|find)/i,
   creditCost: /(\d+)\s*credits?\b/i,
   percent: /\b(\d{1,3})\s?%/,
+  pickerCharactersTab: /^(accessibility_new )?Characters$/,
+  addMediaConfirm: /^Add media$/,
+  character: {
+    page: /\/project\/[0-9a-f-]{36}\/character(?:\/([^/?#]+))?\/?$/,
+    nav: /^(accessibility_new )?Characters$/,
+    newCharacter: /^(add )?(New|Create( a)?) character$/i,
+    describe: /^Describe your character/,
+    addFromProject: /^(add )?Add from project$/,
+    generatedImageAlt: /^Generated character image$/,
+    name: /^Character name$/,
+    personality: /^Character personality$/,
+    selectVoice: /^(voice_selection )?Select a voice$/,
+    voiceDialog: /^Select a voice$/,
+    voiceSearch: /^Search/,
+    voicePerformance: /^Describe the voice performance style/,
+    addToCharacter: /^Add to character$/,
+    done: /^Done$/,
+    goBack: /^Go back$/,
+  },
 };
 
 const LABELS: Record<UiLanguage, FlowLabels> = { en: EN };
