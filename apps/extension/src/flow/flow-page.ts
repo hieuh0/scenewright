@@ -465,9 +465,24 @@ export class FlowPage {
     const more = card ? findAll(card, CONTROL_SELECTOR, this.labels.moreOptions)[0] : undefined;
     if (!more) {
       await this.openDetail(mediaId);
-      press(this.one(CONTROL_SELECTOR, this.labels.downloadMedia, 'Download media button'));
-      const size = await this.waitFor(() => findAll(this.doc, MENU_ITEM_SELECTOR, sizePattern)[0], 3000);
-      if (size) press(size);
+      const button = this.one(CONTROL_SELECTOR, this.labels.downloadMedia, 'Download media button');
+      if (!(await this.waitFor(() => !isDisabled(button), 5000))) throw new FlowUiError('Download media button stays disabled');
+      await this.sleep(500);
+      press(button);
+      let size = await this.waitFor(() => findAll(this.doc, MENU_ITEM_SELECTOR, sizePattern)[0], 3000);
+      if (!size && !this.openMenuItems().length) {
+        // Seen 04/12: a press on a freshly shown detail page was sometimes ignored. A second
+        // press at most starts a second download, and only the first is taken.
+        press(button);
+        size = await this.waitFor(() => findAll(this.doc, MENU_ITEM_SELECTOR, sizePattern)[0], 3000);
+      }
+      if (size) {
+        press(size);
+        return;
+      }
+      // A menu that opened without a matching size names the label to fix; no menu means a direct download.
+      const items = this.openMenuItems().map((name) => JSON.stringify(name.slice(0, 60)));
+      if (items.length) throw new FlowUiError(`Download size option not found; menu shows: ${items.slice(0, 10).join(', ')}`);
       return;
     }
     press(more);
@@ -477,6 +492,11 @@ export class FlowPage {
     const size = await this.waitFor(() => findAll(this.doc, MENU_ITEM_SELECTOR, sizePattern)[0], 3000);
     if (!size) throw new FlowUiError('Download size option not found');
     press(size);
+  }
+
+  /** Names of the menu items that are open now. */
+  private openMenuItems(): string[] {
+    return [...this.doc.querySelectorAll('[role="menuitem"], [role="menuitemradio"], [role="option"]')].filter(isVisible).map(nameOf);
   }
 
   /** Put a file into Flow's upload input (opened from the "Add media" menu). */

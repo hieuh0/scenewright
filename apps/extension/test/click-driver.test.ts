@@ -231,7 +231,8 @@ describe('FlowPage', () => {
     flow.$('#dl').addEventListener('click', () => (pressed += 1));
     await page.startDownload(tileId, 'image');
     expect(page.detailMediaId()).toBe(tileId);
-    expect(pressed).toBe(1);
+    // No size menu answered the first press, so it is pressed once more.
+    expect(pressed).toBe(2);
   });
 
   it("ignores Flow's footer protection notice but still stops on any other captcha text", () => {
