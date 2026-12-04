@@ -55,8 +55,14 @@ async function applySettings(run: JobRun): Promise<{ cost: number | null; label:
   } finally {
     await page.closeSettings();
   }
-  if (spec.model_label && !page.modelLabel().includes(spec.model_label)) {
-    throw new FlowUiError(`Model is "${page.modelLabel()}", expected "${spec.model_label}"`);
+  // The settings button summarises the settings, e.g. "Video · 720p · 6s crop_9_16 x1" (seen 04/12).
+  // It names the model only in older layouts; the length must show before anything is paid for.
+  const summary = page.modelLabel();
+  if (spec.model_label && /Nano Banana|Veo|Omni|Imagen/i.test(summary) && !summary.includes(spec.model_label)) {
+    throw new FlowUiError(`Model is "${summary}", expected "${spec.model_label}"`);
+  }
+  if (video && /\d+s\b/.test(summary) && !new RegExp(`(^|\\D)${video.duration_s}s\\b`).test(summary)) {
+    throw new FlowUiError(`Settings show "${summary}", expected a length of ${video.duration_s}s`);
   }
   return { cost, label: spec.model_label };
 }

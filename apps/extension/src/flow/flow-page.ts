@@ -230,6 +230,7 @@ export class FlowPage {
     const input = this.one('input', this.labels.lengthInput, 'Length') as HTMLInputElement;
     typeInto(input, String(seconds));
     input.dispatchEvent(new Event('change', { bubbles: true }));
+    input.blur();
     await this.sleep(300);
     if (Number(input.value) !== seconds) throw new FlowUiError(`Length did not change to ${seconds}`);
   }
@@ -250,6 +251,9 @@ export class FlowPage {
     if (!option) throw new FlowUiError(`Model "${label}" not offered`);
     press(option);
     await this.sleep(500);
+    // The settings button no longer names the model (seen 04/12): confirm it on the picker itself.
+    const chosen = findAll(this.doc, CONTROL_SELECTOR, this.labels.modelFamily)[0];
+    if (chosen && !textOf(chosen).includes(label)) throw new FlowUiError(`Model picker shows "${textOf(chosen)}", expected "${label}"`);
   }
 
   /** Credit cost Flow shows for the current settings, or null if it shows none. */
