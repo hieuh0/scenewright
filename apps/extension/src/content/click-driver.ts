@@ -168,7 +168,10 @@ async function runUpload(run: JobRun): Promise<void> {
     return;
   }
   host.send({ type: 'job.submitted', job_id: spec.job_id, accepted: true });
-  if ((await watchForResult(run, known, failures)) === 'timeout') run.fail('TIMEOUT', 'The upload did not appear in the project');
+  if ((await watchForResult(run, known, failures)) === 'timeout') {
+    const menu = page.lastUploadMenu ? ` (the file was dropped on the page; Add media showed: ${page.lastUploadMenu})` : '';
+    run.fail('TIMEOUT', `The upload did not appear in the project${menu}`);
+  }
 }
 
 /**

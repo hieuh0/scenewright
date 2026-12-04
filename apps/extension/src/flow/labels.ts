@@ -10,7 +10,7 @@ export interface FlowLabels {
   /**
    * Prompt box: "What do you want to create?" in the main composer (seen 03/12);
    * "Describe your goal" while Flow Agent is on, "What’s next?" once its chat has a
-   * message (both seen 04/12).
+   * message, "What do you want to change?" on an /edit/ page (all seen 04/12).
    */
   composerTextbox: RegExp;
   /** Generate button beside the composer. Seen 03/12. */
@@ -67,7 +67,7 @@ export interface FlowLabels {
 }
 
 const EN: FlowLabels = {
-  composerTextbox: /^(What do you want to create\?|Describe your goal|What['’]s next\?)$/,
+  composerTextbox: /^(What do you want to create\?|What do you want to change\?|Describe your goal|What['’]s next\?)$/,
   submitButton: /^Start generation$/,
   settingsTrigger: /^Settings trigger$/,
   agentToggle: /^Flow Agent$/,

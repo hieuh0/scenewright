@@ -70,6 +70,8 @@ export class ResultGoneError extends FlowUiError {}
 export class FlowPage {
   /** The detail page this page opened, and the grid media id it was opened for. */
   private opened: { url: string; mediaId: string } | null = null;
+  /** What Flow's Add media menu showed in the last upload that had no file input (for the job's error). */
+  lastUploadMenu: string | null = null;
   /** Edit id of each opened tile that shows no media id, to its tile key: such a result is reopened by its tile. */
   private readonly tileOfEditId = new Map<string, string>();
 
@@ -678,21 +680,37 @@ export class FlowPage {
   /** Put a file into Flow's upload input (opened from the "Add media" menu). */
   async uploadFile(file: File): Promise<void> {
     const findInput = () => [...this.doc.querySelectorAll<HTMLInputElement>('input[type="file"]')][0];
+    const transfer = new DataTransfer();
+    transfer.items.add(file);
     let input = findInput();
+    let shown: string[] = [];
     if (!input) {
+      const before = new Set(this.visibleNames());
       press(this.one(CONTROL_SELECTOR, this.labels.addMedia, 'Add media button'));
-      const item = await this.waitFor(() => findAll(this.doc, MENU_ITEM_SELECTOR, this.labels.uploadItem)[0], 3000);
+      const item = await this.waitFor(() => findAll(this.doc, `${MENU_ITEM_SELECTOR}, ${CONTROL_SELECTOR}`, this.labels.uploadItem)[0], 3000);
+      shown = this.visibleNames().filter((name) => !before.has(name));
       input = findInput();
       if (!input && item) {
         press(item);
         input = (await this.waitFor(findInput, 3000)) ?? undefined;
       }
     }
-    if (!input) throw new FlowUiError('Upload input not found');
-    const transfer = new DataTransfer();
-    transfer.items.add(file);
-    input.files = transfer.files;
-    input.dispatchEvent(new Event('change', { bubbles: true }));
+    if (input) {
+      input.files = transfer.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      return;
+    }
+    // No file input to fill (seen 04/12): drop the file on the page, as dragging it in would.
+    this.doc.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
+    await this.sleep(300);
+    const target = this.doc.querySelector<HTMLElement>('main') ?? this.doc.body;
+    for (const type of ['dragenter', 'dragover', 'drop']) {
+      target.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: transfer }));
+      await this.sleep(150);
+    }
+    if (!shown.length) return;
+    // Name what the menu showed in case the drop is not taken either (the watcher then times out).
+    this.lastUploadMenu = shown.slice(0, 15).map((n) => JSON.stringify(n.slice(0, 60))).join(', ');
   }
 }
 
