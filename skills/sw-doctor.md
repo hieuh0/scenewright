@@ -237,7 +237,6 @@ made more than one).
 | "Nothing happens" | `scenewright queue status`: paused? extension connected? `next_dispatch_at` in the future means it is waiting its random 20-45 s gap on purpose |
 | "It clicked the wrong thing" | Pause (`scenewright queue pause`), run `scenewright selfcheck`, fix `labels.ts` (section B) |
 | Characters look different across scenes | Check every entity has a reference (`GET /projects/<PID>/entities`) and no `duplicate_title` flags |
-| Old Flow Kit media links do not play | Imported projects keep only local files; `NEEDS_REDOWNLOAD` items must be downloaded from Flow by hand and attached with `POST /projects/<PID>/uploads` |
 
 ## Output format
 

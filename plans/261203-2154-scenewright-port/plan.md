@@ -1,6 +1,6 @@
 # Scenewright: chuyển Flow Kit sang dự án mới, điều khiển giao diện web
 
-Trạng thái: **Code xong cả 10 phase (offline), chờ nghiệm thu live** theo [checklist](live-acceptance-checklist.md). Ngày lập: 03/12/2026. Cập nhật: 03/12/2026 (thêm Flow Agent, bỏ tương thích API Flow Kit); 04/12/2026 (bỏ tạo nhạc Suno và upload YouTube theo yêu cầu, xem bảng đối chiếu).
+Trạng thái: **Code xong các phase còn trong phạm vi (offline), chờ nghiệm thu live** theo [checklist](live-acceptance-checklist.md). Ngày lập: 03/12/2026. Cập nhật: 03/12/2026 (thêm Flow Agent, bỏ tương thích API Flow Kit); 04/12/2026 (bỏ tạo nhạc Suno, upload YouTube và import dữ liệu Flow Kit theo yêu cầu).
 Nguồn: `/Users/hieuho/Desktop/flowkit` (Flow Kit 1.3.1, khoảng 16.400 dòng Python
 trong `agent/`, 43 skill, dashboard React, extension MV3).
 
@@ -99,9 +99,9 @@ thật, chờ agent báo xong, đọc trang chi tiết từng ảnh (mã media U
 | 06 | [Hậu kỳ: ghép, thuyết minh, nhạc nền có sẵn, review](phase-06-post-production.md) (không tạo nhạc Suno) | 01 | Code xong (04/12), chờ nghiệm thu live |
 | 07 | [Xuất bản: SEO, thumbnail, logo](phase-07-publishing.md) (không upload YouTube) | 06 | Code xong (04/12), chờ nghiệm thu live |
 | 08 | [Skill, dashboard, chẩn đoán](phase-08-skills-dashboard.md) | 03 | Code xong (04/12), chờ nghiệm thu live |
-| 09 | [Chuyển dữ liệu từ Flow Kit](phase-09-data-migration.md) | 01 | Xong (04/12): import project 72da1ed2 đủ 5 entity, 1 video, 2 scene |
+| 09 | [Chuyển dữ liệu từ Flow Kit](phase-09-data-migration.md) | 01 | **Bỏ** (04/12, theo yêu cầu): Flow Kit chỉ là nguồn tham khảo tính năng và quy trình, dữ liệu Scenewright bắt đầu mới. Code import, bảng `flowkit_import` và `media_redownload` đã gỡ |
 
-Phase 06, 07 và 09 không phụ thuộc vào Flow nên làm song song với 02–05 được.
+Phase 06 và 07 không phụ thuộc vào Flow nên làm song song với 02–05 được.
 
 ## Tiêu chí hoàn thành chung
 

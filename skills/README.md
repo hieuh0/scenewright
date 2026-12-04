@@ -110,6 +110,6 @@ through the visible Flow UI only.
 
 | Flow Kit skill | Reason |
 |---|---|
-| `fk-refresh-urls` | Not needed: Scenewright downloads every result into the project output folder and stores the local path, so there are no signed URLs that expire. Imported projects list media to download again by hand (`NEEDS_REDOWNLOAD`) instead |
+| `fk-refresh-urls` | Not needed: Scenewright downloads every result into the project output folder and stores the local path, so there are no signed URLs that expire. |
 | `fk-gen-music` | Not needed: music is not generated. The film endpoint lays an existing track under the film (`music.path`) |
 | `fk-youtube-upload` | Not needed: Scenewright does not upload. It prepares the film, the SEO metadata (`youtube_seo.json`) and the thumbnail; the user uploads them in YouTube Studio |

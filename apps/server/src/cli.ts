@@ -1,8 +1,6 @@
 #!/usr/bin/env node
-import { parseArgs } from 'node:util';
 import { databasePath } from './config/paths.js';
 import { openDatabase } from './db/database.js';
-import { importFlowkit, type ImportReport } from './import/flowkit-import.js';
 import { runPairExtension } from './pair-extension-cli.js';
 import { runCli as runQueueCli } from './queue-cli.js';
 import { runSelfCheckCli } from './selfcheck-cli.js';
@@ -10,12 +8,6 @@ import { runSelfCheckCli } from './selfcheck-cli.js';
 const USAGE = `Usage: scenewright <command> [options]
 
 Commands:
-  import-flowkit <flow_agent.db>   Import Flow Kit projects (the source is backed up first and opened read-only)
-      --target <path>              Scenewright database (default: $SCENEWRIGHT_DB or ~/.scenewright/scenewright.db)
-      --project <id>               Import only this project; repeat for several
-      --backup-dir <dir>           Where the source backup goes (default: ~/.scenewright/backups)
-      --flowkit-output <dir>       Flow Kit output/ directory with downloaded clips (default: next to the database)
-      --json                       Print the full report as JSON
   queue status|pause [reason]|resume  Control the Flow job queue of the running server
   pair-extension [<id>]            Trust the Scenewright Chrome extension with this id (from chrome://extensions);
                                    without an id, show the paired id (or, before pairing, the unverified ids seen)
@@ -23,61 +15,9 @@ Commands:
   help                             Show this message
 `;
 
-function printImport(report: ImportReport): void {
-  console.log(`Backup: ${report.backup_path}`);
-  for (const p of report.projects) {
-    if (p.status === 'skipped') {
-      console.log(`- ${p.name} (${p.id}): skipped, ${p.reason ?? ''}`);
-      continue;
-    }
-    console.log(
-      `- ${p.name} (${p.id}): ${p.entities} entities (+${p.entities_linked_existing} already present), ${p.videos} videos, ${p.scenes} scenes; ` +
-        `${p.local_media} local files, ${p.needs_redownload} need re-download, ${p.missing_local_files} missing local files`,
-    );
-    for (const warning of p.warnings) console.log(`    warning: ${warning}`);
-  }
-}
-
-async function importCommand(args: string[]): Promise<number> {
-  const { values, positionals } = parseArgs({
-    args,
-    allowPositionals: true,
-    options: {
-      target: { type: 'string' },
-      project: { type: 'string', multiple: true },
-      'backup-dir': { type: 'string' },
-      'flowkit-output': { type: 'string' },
-      json: { type: 'boolean', default: false },
-    },
-  });
-  const [source] = positionals;
-  if (!source || positionals.length > 1) {
-    console.error('import-flowkit needs exactly one database path\n');
-    console.error(USAGE);
-    return 2;
-  }
-  const target = openDatabase(values.target ?? databasePath());
-  try {
-    const report = await importFlowkit({
-      source,
-      target,
-      ...(values.project ? { projectIds: values.project } : {}),
-      ...(values['backup-dir'] ? { backupDir: values['backup-dir'] } : {}),
-      ...(values['flowkit-output'] ? { flowkitOutputDir: values['flowkit-output'] } : {}),
-    });
-    if (values.json) console.log(JSON.stringify(report, null, 2));
-    else printImport(report);
-    return 0;
-  } finally {
-    target.close();
-  }
-}
-
 async function main(argv: string[]): Promise<number> {
   const [command, ...rest] = argv;
   switch (command) {
-    case 'import-flowkit':
-      return importCommand(rest);
     case 'pair-extension': {
       const db = openDatabase(databasePath());
       try {

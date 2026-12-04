@@ -9,9 +9,7 @@ import { loadMigrations, migrate } from '../src/db/migrate.js';
 const EXPECTED_TABLES = [
   'app_state',
   'character',
-  'flowkit_import',
   'material',
-  'media_redownload',
   'project',
   'project_character',
   'provider_job',
@@ -59,7 +57,7 @@ describe('migrations', () => {
   it('drop the stale refused extension id left by the old pairing hint, and nothing else', () => {
     const db = new BetterSqlite3(':memory:');
     const all = loadMigrations();
-    const cleanup = all.find((m) => m.name === '005-drop-stale-extension-refused-id.sql');
+    const cleanup = all.find((m) => m.name === '004-drop-stale-extension-refused-id.sql');
     expect(cleanup).toBeDefined();
     migrate(db, all.filter((m) => m.version < cleanup!.version));
     const put = db.prepare('INSERT INTO app_state (key, value) VALUES (?, ?)');
