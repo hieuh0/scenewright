@@ -26,3 +26,15 @@ Kế hoạch: [plan.md](../261204-1332-flow-characters/plan.md). Project Scenewr
 ## Còn mở
 - Flow Agent vẫn dùng ảnh tham chiếu theo tên, chưa thử gọi nhân vật trong tin nhắn.
 - Chưa biết "Done" có bắt buộc hay không: tên, tính cách và giọng đã được lưu từ trước khi bấm Done.
+
+## Sau review (14:05–14:10)
+Reviewer độc lập xác nhận ba điểm đúng: migration không mất dữ liệu, job không bao giờ bị gửi lại, và cảnh báo của Flow được xử lý đúng. Reviewer nêu thêm 6 điểm, tất cả đã sửa (commit 3fc1aad và commit sau đó):
+- Không cho tạo nhân vật Flow thứ hai cho cùng một entity. Hai nhân vật trùng tên sẽ làm mọi lần chọn bị mơ hồ, nên phải discard nhân vật cũ trước.
+- Sau khi bấm Done, chỉ báo đã lưu khi Flow rời khỏi trang hoặc ô tên vẫn còn đúng tên.
+- Chỉ tìm tab Characters bên trong hộp chọn, vì mục Characters ở thanh bên trùng tên. Chờ tab được chọn hẳn rồi mới tìm. Khi chọn nhân vật thì không bao giờ lấy nhầm ảnh hay video trùng tên.
+- Ghi intent trước khi bỏ một nhân vật vào Thùng rác, và kiểm tra cảnh báo của Flow trước mỗi lần mở thẻ.
+
+| Giờ | Việc | Kết quả |
+|-----|------|---------|
+| 14:07 | Tạo lại ảnh scene Ep 3 bằng bản đã sửa | Lỗi "the picker has no Characters tab", không tốn gì vì job chưa gửi. Hộp chọn ở ô soạn chính không phải là `dialog`. Sửa: đi ngược lên từ ô tìm kiếm cho đến khung chứa các tab, và trang giả lập trong test cũng đổi theo cho giống Flow |
+| 14:08 | Chạy lại | **Đạt** (`image-5fcb50ee-20aed451.png`) |

@@ -361,7 +361,13 @@ export class FlowPage {
       findAll(this.doc, TEXTBOX_SELECTOR, this.labels.assetSearch)[0] ??
       findAll(this.doc, '[role="listbox"]', this.labels.assetPickerList)[0] ??
       [...this.doc.querySelectorAll('h1, h2, h3, [role="heading"]')].find((el) => isVisible(el) && this.labels.assetPickerHeading.test(textOf(el)));
-    return inner?.closest('[role="dialog"], dialog') ?? null;
+    const dialog = inner?.closest('[role="dialog"], dialog');
+    if (dialog) return dialog;
+    // The composer's picker is no dialog (seen 04/12): the nearest box around it that holds its tabs.
+    for (let el = inner?.parentElement ?? null, up = 0; el && up < 10; el = el.parentElement, up += 1) {
+      if (el.querySelector('[role="tab"]')) return el;
+    }
+    return null;
   }
 
   /**
@@ -391,7 +397,9 @@ export class FlowPage {
       // A Flow character is listed under the picker's Characters tab. Look inside the picker only:
       // the sidebar's Characters entry has the same name and would leave the page.
       const picker = this.pickerRoot();
-      const tab = picker ? findAll(picker, `[role="tab"], ${CONTROL_SELECTOR}`, this.labels.pickerCharactersTab)[0] : undefined;
+      const tab = picker
+        ? (findAll(picker, '[role="tab"]', this.labels.pickerCharactersTab)[0] ?? findAll(picker, CONTROL_SELECTOR, this.labels.pickerCharactersTab)[0])
+        : undefined;
       if (!tab) throw new FlowUiError(`Asset "${title}": the picker has no Characters tab; visible: ${this.visibleNames().slice(0, 40).join(', ')}`);
       press(tab);
       const selected = () => !tab.hasAttribute('aria-selected') || tab.getAttribute('aria-selected') === 'true';

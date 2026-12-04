@@ -242,7 +242,7 @@ describe('FlowPage', () => {
         '<input id="np-search" aria-label="Search assets" data-rect="10,60,200,30"><div role="listbox" aria-label="Asset list" data-rect="10,100,300,300">' +
         '<div role="option" data-rect="10,100,100,100">Other asset Image</div></div>';
       flow.$('#np-search').addEventListener('input', () => {
-        flow.$('[role="listbox"]').insertAdjacentHTML('beforeend', '<div role="option" id="np-hit" data-rect="120,100,100,100">Small red fox standing Image</div>');
+        flow.$('#np-picker [role="listbox"]').insertAdjacentHTML('beforeend', '<div role="option" id="np-hit" data-rect="120,100,100,100">Small red fox standing Image</div>');
         flow.$('#np-hit').addEventListener('click', () => (flow.$('#np-picker').innerHTML = ''));
       });
     });
