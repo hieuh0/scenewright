@@ -47,3 +47,24 @@ Lần chạy Omni lúc 13:59 không dùng mention: Mai 390 Hz, Bim 281 Hz.
 - Đã tốn khoảng 34 credit.
 
 File: `video-81f2b2cb-fdb8dfb9.mp4` (Veo), `video-81f2b2cb-81f1f282.mp4` (Omni), trong `~/.scenewright/output/lighthouse_fox_e92c309e/`.
+
+## Mention ở mọi chế độ (14:47–15:10)
+
+Khảo sát giao diện, không tốn credit:
+
+| Nơi dùng | "@" mở hộp chọn nhân vật | Chèn mention | Tự thêm thẻ Ingredient |
+|---|---|---|---|
+| Ảnh (Nano Banana 2.1) | Có | Có | Có |
+| Sửa ảnh (trang `/edit`) | Có | Có | (thẻ Ingredient của ảnh gốc vẫn còn) |
+| Video Ingredients (Omni 1.2 Flash, Veo 3.1 Lite) | Có | Có | Có |
+| Video Frames (Omni 1.2 Flash, Veo 3.1 Lite) | Có | Có | Không. Chế độ này không có nút Add ingredients |
+| Video Frames, đã gắn cả khung Start và End (Veo 3.1 Lite) | Có | Có. Hộp chọn tự đóng sau khi chọn, hai khung vẫn giữ nguyên | Không |
+| Flow Agent | Có | Có | Có |
+
+Chạy thật (ảnh miễn phí), Ep 4 và Ep 5:
+- Ảnh dọc bằng `click`, prompt chỉ có `@Mai`/`@Bim`, `character_names` để trống: **đạt** 4/4, Mai và Bim đúng nhân vật dù không có ảnh tham chiếu nào.
+- Lô 2 ảnh ngang qua Flow Agent, tin nhắn có mention: **đạt** 2/2, đối chiếu khớp, đúng nhân vật. Trong ô chat của Agent, mention hiện thành thẻ "Mai" và "Bim".
+- Sửa ảnh scene 2 bằng "@Bim now wears a small red knitted scarf, everything else unchanged": Flow **vẽ lại ảnh mới chỉ có Bim** trong rừng, mất Mai và bãi biển. Vì vậy driver không dùng mention cho ảnh sửa nữa: tên được gõ thành chữ thường. Ảnh sửa vẫn giữ tiêu đề của ảnh gốc, nên khung cuối bị trùng tên và server chặn đúng.
+- Video Veo 3.1 Lite nối khung "Mai throwing stick to Bim" sang "Bim holding stick Mai petting", có mention Bim và Mai: **OUT_OF_CREDITS**, không gửi gì. Phần trả lời của Agent lúc 14:59 đã báo "You're out of Google Flow credits", và nút Generate được thay bằng "Insufficient credits warning". Driver giờ dừng mọi job tốn credit trước khi gửi.
+
+Chưa làm được: tạo thật video khung đầu nối khung cuối có mention. Phải chờ tài khoản được nạp lại credit (khoảng 10 credit với Veo 3.1 Lite).
