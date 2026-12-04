@@ -454,15 +454,26 @@ export class FlowPage {
 
   // ------------------------------------------------------------ download and upload
 
-  /** Flow's own menu on the result card: More options > Download > size. */
+  /**
+   * Start Flow's own download of a result: from the card's More options menu
+   * where the card has one, else from the result's detail page (grid tiles have
+   * no menu button, seen 04/12). Either way a size option is picked when offered.
+   */
   async startDownload(mediaId: string, kind: 'image' | 'video'): Promise<void> {
+    const sizePattern = kind === 'video' ? this.labels.downloadVideo : this.labels.downloadImage;
     const card = this.cardFor(mediaId);
-    if (!card) throw new FlowUiError(`Card of ${mediaId} not found`);
-    press(findAll(card, CONTROL_SELECTOR, this.labels.moreOptions)[0] as HTMLElement);
+    const more = card ? findAll(card, CONTROL_SELECTOR, this.labels.moreOptions)[0] : undefined;
+    if (!more) {
+      await this.openDetail(mediaId);
+      press(this.one(CONTROL_SELECTOR, this.labels.downloadMedia, 'Download media button'));
+      const size = await this.waitFor(() => findAll(this.doc, MENU_ITEM_SELECTOR, sizePattern)[0], 3000);
+      if (size) press(size);
+      return;
+    }
+    press(more);
     const download = await this.waitFor(() => findAll(this.doc, MENU_ITEM_SELECTOR, this.labels.download)[0], 3000);
     if (!download) throw new FlowUiError('Download menu item not found');
     press(download);
-    const sizePattern = kind === 'video' ? this.labels.downloadVideo : this.labels.downloadImage;
     const size = await this.waitFor(() => findAll(this.doc, MENU_ITEM_SELECTOR, sizePattern)[0], 3000);
     if (!size) throw new FlowUiError('Download size option not found');
     press(size);

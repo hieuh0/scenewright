@@ -39,6 +39,8 @@ export interface FlowLabels {
   /** Result card menu: "More options" > "Download" > "1K Original size". Seen 03/12 for images. */
   moreOptions: RegExp;
   download: RegExp;
+  /** Download button on a result's detail page (seen 04/12; grid tiles have no menu button). */
+  downloadMedia: RegExp;
   downloadImage: RegExp;
   downloadVideo: RegExp;
   /** Upload: "Add media menu" seen 03/12; the upload item is unverified. */
@@ -82,6 +84,7 @@ const EN: FlowLabels = {
   clearPrompt: /^Clear prompt$/i,
   moreOptions: /^More options$/,
   download: /^Download$/,
+  downloadMedia: /^Download media$/,
   downloadImage: /^1K Original size$/,
   downloadVideo: /Original size/i,
   addMedia: /^Add media menu$/,

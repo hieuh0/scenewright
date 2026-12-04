@@ -219,6 +219,21 @@ describe('FlowPage', () => {
     expect(page.readDetail([]).media_id).toBe(tileId);
   });
 
+  it('downloads a grid tile without a menu button from its detail page', async () => {
+    const tileId = '8a9ad19e-7e29-45b1-b6df-ae81f8e15f70';
+    document.body.insertAdjacentHTML(
+      'afterbegin',
+      `<flow-grid-tile-container role="group" aria-label="Girl in yellow raincoat"><img id="tile" alt="Tile" data-media-id="${tileId}" data-rect="0,0,150,270"></flow-grid-tile-container>` +
+        '<button id="dl" aria-label="Download media" data-rect="900,10,30,30"></button>',
+    );
+    flow.$('#tile').addEventListener('click', () => window.history.pushState({}, '', `/project/${PROJECT_ID}/edit/8b444756-603c-4261-b3ac-1896b61cc6ea`));
+    let pressed = 0;
+    flow.$('#dl').addEventListener('click', () => (pressed += 1));
+    await page.startDownload(tileId, 'image');
+    expect(page.detailMediaId()).toBe(tileId);
+    expect(pressed).toBe(1);
+  });
+
   it("ignores Flow's footer protection notice but still stops on any other captcha text", () => {
     document.body.insertAdjacentHTML('beforeend', '<footer>This site is protected by reCAPTCHA and the Google Privacy Policy and Terms of Service apply.</footer>');
     expect(page.restriction()).toBeNull();
