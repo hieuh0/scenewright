@@ -89,3 +89,5 @@ Chrome Profile 6, extension nạp unpacked từ `apps/extension/dist`.
 
 | Giờ | Bước | Kết quả |
 |---|---|---|
+| 11:11 | Sửa ảnh CONTINUATION (scene 3 nối scene 2, `click`) | Lỗi 1 (chưa gửi): ô prompt trang `/edit/` tên "What do you want to change?". Sửa nhãn. Lần 2: Flow tạo xong nhưng extension từ chối vì trang chi tiết của ảnh sửa hiện **ảnh gốc** lớn nhất. Sửa: chấp nhận khi trang có hiện mã của ô ở bất kỳ ảnh nào. Đối soát: **đạt**, `image-7797bad4-6a665743.png` 768x1376, đúng nội dung (cùng phòng đèn, Mai vẫy thuyền, Bim nhảy) |
+| 11:14 | Upload ảnh từ máy (thumbnail vào scene mới của Ep 2) | Lần 1: "Upload input not found" (menu Add media không có ô chọn file). Sửa: thả file vào trang bằng kéo-thả (`DataTransfer`). Lần 2: **đạt**, Flow nhận file, gắn vào scene |
