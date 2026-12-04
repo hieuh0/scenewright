@@ -64,3 +64,22 @@ Chrome Profile 6, extension nạp unpacked từ `apps/extension/dist`.
 
 | Giờ | Bước | Kết quả |
 |---|---|---|
+| 10:40 | Dựng phim (không thuyết minh, chữ trên hình, phụ đề `cinematic_gold`) | Phim 10,1 giây 720x1280. **Lỗi:** phụ đề tràn ngang khung dọc 720 px. Sửa: cỡ chữ tự thu để dòng dài nhất vừa 90% bề ngang (commit `1139dd2`) |
+| 10:42 | Dựng lại có nhạc nền (file có sẵn, âm lượng 0,3, fade in/out) | **Đạt.** Phụ đề vừa khung, chữ trên hình đúng scene ("Stormy night", "The lamp wakes"), có tiếng (mean -26,8 dB). Nhạc thử là file sine tự tạo vì máy không có file nhạc |
+| 10:43 | TTS OmniVoice | **Bỏ qua:** máy không có Python 3.10 (`omnivoice`, `torch`); chưa cài vì ngoài phạm vi |
+| 10:44 | Review bằng AI (`claude` CLI, light) | **Đạt**, 38 giây: tổng 7,32 "acceptable"; scene 1 7,78, scene 2 6,85 với 2 lỗi HIGH đúng thực tế (đèn đã sáng từ giây 0; máy quay xoay làm khung nhảy) |
+
+## Phase 07: xuất bản
+
+| Giờ | Bước | Kết quả |
+|---|---|---|
+| 10:42 | SEO (`claude` CLI) | **Đạt**, 18 giây: 3 tiêu đề, 21 tag = 484/500 ký tự (tính cả dấu nháy), 15 hashtag, mô tả 3 phần; lưu `youtube_seo.json` |
+| 10:43 | Ảnh thumbnail trên Flow (`click`, khổ ngang, tham chiếu Mai và Bim) | **Đạt** lần đầu, 35 giây |
+| 10:45 | Ghép thumbnail và logo (kênh thử `lighthousefox`, icon cắt từ ảnh Mai) | **Đạt:** thumbnail 1280x720 có 2 dòng chữ và logo; video có logo góc dưới phải, không che phụ đề. Upload YouTube đã bỏ khỏi phạm vi |
+
+## Phase 03b: lô 10 ảnh bằng Flow Agent
+
+| Giờ | Bước | Kết quả |
+|---|---|---|
+| 10:44 | Lô 10 ảnh ngang (`agent`, video "Ep 2", 10 scene) | Gửi một lần lúc 10:44:37. Lỗi 1: extension đếm cả 10 ô đang chờ tạo nên coi như xong ngay và không mở được ô chờ. Sửa: lô `agent` chỉ đếm và mở ô đã có `data-media-id`. Đối soát lô (10:46): **đối chiếu khớp đủ, tải ảnh đầu được**, 9 ảnh sau "Chrome started no download" |
+| 11:02 | Nguyên nhân lỗi tải | Chrome chặn "tải nhiều file tự động": mỗi trang chỉ được tải một file mà không cần cú bấm thật (giải thích luôn lỗi tải chập chờn của Bim). Đúng tình huống checklist đã lường: chuyển nút Download sang cú bấm thật qua debugger (`Input.dispatchMouseEvent`, như Generate), kiểm nút không bị che, không vô hiệu, không có cảnh báo |
