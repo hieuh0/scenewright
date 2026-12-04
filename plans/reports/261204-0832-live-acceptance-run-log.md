@@ -93,3 +93,34 @@ Chrome Profile 6, extension nạp unpacked từ `apps/extension/dist`.
 | 11:14 | Upload ảnh từ máy (thumbnail vào scene mới của Ep 2) | Lần 1: "Upload input not found" (menu Add media không có ô chọn file). Sửa: thả file vào trang bằng kéo-thả (`DataTransfer`). Lần 2: **đạt**, Flow nhận file, gắn vào scene |
 | 11:16 | Video Omni **tham chiếu** (scene 3, ảnh tham chiếu Mai và Bim) | **Đạt trọn quy trình ngay lần đầu**, khoảng 1 phút, không cần đối soát: 720x1280, 6,04 giây, đúng nội dung và nhất quán nhân vật |
 | 11:18 | Video Omni **khung đầu + khung cuối** nối scene 1 sang scene 2 (`chain`, `transition_prompt`) | Gắn ô Start và End, gửi và tải về đều chạy ngay lần đầu (720x1280, 6,04 giây). **Nhưng khung cuối sai ảnh:** ảnh sửa của scene 3 giữ nguyên tiêu đề Flow của ảnh scene 2 ("Mai turns lamp on"), hộp chọn chỉ hiện ảnh mới nhất nên gắn nhầm. Đã tốn credit cho video này. Sửa server: khung hoặc ingredient có tiêu đề trùng với ảnh khác trong project thì scene bị bỏ qua trước khi xếp hàng, kèm cách đổi tên (`sw-doctor` có hướng dẫn). Chạy lại đúng cần đổi tên ảnh trên Flow |
+| 11:23 | Video Omni **text** (Ep 2, khổ ngang, 5 giây) | **Đạt trọn quy trình ngay lần đầu**: 1280x720, 5,03 giây |
+
+## Tổng kết (11:25)
+
+Đã chạy thật trên Flow từ tạo project, nhân vật tới phim hoàn chỉnh, SEO và thumbnail. Suốt buổi **không có cảnh báo thật nào từ Flow** (một lần dừng vì nhận nhầm dòng chữ reCAPTCHA ở chân trang, đã sửa). Đã tốn credit cho 5 video Omni 1.2 Flash (ước tối đa 24 mỗi video); ảnh miễn phí.
+
+Giao diện Flow ngày 04/12 khác nhiều so với bản thử 03/12. Đã sửa trong buổi (mỗi sửa có test, đã commit; extension tự nạp lại từ lần thứ 3):
+
+- Kết nối: service worker MV3 ngủ thì không kết nối lại; extension tự nạp lại khi có bản build mới.
+- Ô prompt: "Describe your goal" và "What’s next?" (Flow Agent), "What do you want to change?" (trang sửa).
+- Lưới kết quả: ô `flow-grid-tile-container` với `data-media-id` (ảnh), ô video không có mã (khóa theo tiêu đề, dùng mã edit khi mở); mã trên URL trang chi tiết khác mã của ô; ô hiện ngay khi bắt đầu tạo.
+- Tải file: không còn menu trên ô, tải từ trang chi tiết; Chrome chặn tải tự động từ file thứ hai nên nút Download dùng cú bấm thật qua debugger.
+- Hộp chọn tài sản: danh sách "Asset list" và ô "Search assets", mục tên "<tiêu đề> Image".
+- Bảng settings: không ghi tên model; độ dài là thanh trượt theo vị trí; kiểm độ dài trước khi bấm tạo.
+- Upload: không có ô chọn file, thả file vào trang.
+- Server: đối soát lại job hoặc lô đã gửi (`POST /jobs/:id/reconcile`, `POST /batches/:id/reconcile`); chặn khung video có tiêu đề Flow trùng; phụ đề vừa khung dọc.
+
+Câu hỏi checklist đã có câu trả lời:
+
+- Tên file Flow tải về có mã media: `<tiêu đề>_<8 ký tự đầu mã>.png`.
+- Flow Agent **không làm theo khổ ghi trong tin nhắn** (luôn ra 16:9); lô ảnh dọc sẽ bị xếp lại cho `click`.
+- Bấm bằng script không đủ cho nút Download (Chrome chặn tải tự động); đã chuyển sang cú bấm qua debugger.
+- Độ lệch độ dài video thực tế: 6,04 giây cho 6 giây và 5,03 cho 5 (trong dung sai ±0,25).
+
+Chưa làm:
+
+- TTS (máy không có Python 3.10), Veo 3.1 Lite (chỉ thử Omni), video qua Flow Agent.
+- Tắt extension giữa job, bỏ một prompt khỏi lô, phản ứng của Flow Agent với `UNSAFE_GENERATION`.
+- Chạy `sw-pipeline` bằng skill từ đầu tới cuối; mở dashboard trên trình duyệt thật (server trả `/dashboard/` 200).
+- Video khung đầu + khung cuối đúng ảnh: cần đổi tên một trong hai ảnh "Mai turns lamp on" trên Flow rồi chạy lại.
+- "Clear prompt" có gỡ ingredient không: chưa quan sát.
