@@ -58,3 +58,9 @@ Chrome Profile 6, extension nạp unpacked từ `apps/extension/dist`.
 | 10:08 | Lần 5: **video gửi lên Flow** (10:08:25, ước 24 credit) | Model và độ dài đúng trước khi bấm. Flow tạo video, nhưng job `TIMEOUT` sau 600 giây: ô video trên lưới (`flow-video-tile`, ảnh "Generated video thumbnail") **không có `data-media-id`**, nên extension không thấy kết quả mới. Sửa: ô không có mã được nhận bằng khóa từ nguồn ảnh; khi mở thì dùng mã edit trên URL trang chi tiết (mã Flow thật). Đối soát job, không gửi lại |
 | 10:23 | Đối soát video | Lỗi "Result … is not on the page" (3 lần, không tốn credit): đối soát **đã tìm đúng video** theo prompt, nhưng quay về lưới trước khi tải, và từ lưới không mở lại được video theo mã edit. Thêm 2 sửa: khóa ô không mã theo tiêu đề (Flow ký lại URL ảnh mỗi lần hiện lưới), bỏ qua ứng viên đã rời trang. Sửa chính: tải ngay trên trang chi tiết khi trang có nút Download, và nhớ ô của từng mã edit |
 | 10:28 | **Video scene 1 đạt** | `video-48c4ec0d-d4168550.mp4`: h264 720x1280, 6,04 giây (trong dung sai ±0,25), có tiếng aac; gắn vào scene (`vertical_video_status: COMPLETED`). Khung giây 3: Mai ôm Bim trước hải đăng, đúng prompt. Đã tốn 1 video Omni (ước 24 credit) |
+| 10:28 | Video scene 2 | Gửi 10:28:45, Flow tạo xong nhưng job `TIMEOUT`: ô video hiện ngay khi bắt đầu tạo, extension mở lúc chưa xong, không khớp, rồi không xét lại. Sửa: ô mới chưa khớp được mở lại sau mỗi 60 giây. Đối soát: **đạt**, `video-2fb2d93d-f164535b.mp4` 720x1280, 6,04 giây; khung giây 3 đúng nội dung (Mai bật đèn, Bim ngồi bên chân). Tổng đã tốn 2 video Omni |
+
+## Phase 06: hậu kỳ
+
+| Giờ | Bước | Kết quả |
+|---|---|---|
