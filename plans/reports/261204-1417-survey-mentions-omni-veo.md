@@ -20,3 +20,30 @@ Danh sách model video hôm nay: Omni 1.2 Flash, Omni 1.1 Flash, Veo 3.1 - Lite,
 - Cả hai model đều nhận nhân vật theo hai cách: thẻ Ingredient (cách driver đang dùng) hoặc mention "@" ngay trong câu. Mention vừa thêm thẻ Ingredient, vừa đánh dấu đúng vị trí nhân vật trong câu, nên câu thoại gắn chặt với đúng người nói.
 - Giao diện chưa cho biết Veo 3.1 Lite có dùng **giọng** của nhân vật hay không. Chỉ có cách tạo thật một video (khoảng 10 credit) mới biết.
 - Câu hỏi còn mở từ buổi nghiệm thu sáng nay đã có lời đáp: "Clear prompt" có xoá nguyên liệu.
+
+## Chạy thật với mention (14:30–14:35)
+
+Sau khi khảo sát, đã làm thêm:
+- Driver gõ `@<tên>` thành mention của Flow. Nhân vật nào không được nhắc trong prompt thì vẫn gắn bằng thẻ Ingredient.
+- Veo 3.1 Lite dùng được chế độ tham chiếu và nhân vật. Model này không có nút độ phân giải hay thanh độ dài, video luôn dài 8 giây.
+- Danh mục model chỉ còn những model Flow tiếp tục hỗ trợ (commit 23f3c07).
+
+Scene mới "Mai and Bim on lighthouse steps…" (ảnh miễn phí). `video_prompt` ghi `@Mai points … "Bim, look! The fishing boats are coming home." @Bim wags his tail …: "Then let us light the lamp, Mai!"`. Chế độ tham chiếu, khổ dọc, 8 giây.
+
+| | Veo 3.1 - Lite (khoảng 10 credit) | Omni 1.2 Flash (khoảng 24 credit) |
+|---|---|---|
+| Kết quả | Đạt ngay lần đầu, khoảng 1,5 phút | Đạt ngay lần đầu, khoảng 1,5 phút |
+| Kích thước | 720x1280, 7,92 giây, có tiếng | 720x1280, 8,0 giây, có tiếng |
+| Lời thoại (whisper) | "Bim, look, the fishing boats are coming home! Then let us light the lamp, Mai!" | "Bim, look! The fishing boats are coming home. Then let us light the lamp, Mai." |
+| Ngoại hình | Mai và Bim đúng như nhân vật | Mai và Bim đúng như nhân vật |
+| Cao độ trung vị: Mai / Bim | 356 / 340 Hz, gần như cùng một giọng | 308 / 232 Hz, hai giọng khác hẳn nhau |
+
+Lần chạy Omni lúc 13:59 không dùng mention: Mai 390 Hz, Bim 281 Hz.
+
+### Kết luận
+- Cả hai model đều nhận mention và giữ đúng ngoại hình nhân vật.
+- Omni 1.2 Flash cho mỗi nhân vật một giọng riêng, ổn định qua hai lần chạy (Bim luôn thấp hơn Mai rõ rệt).
+- Veo 3.1 Lite đọc đúng lời thoại, nhưng giọng Mai và Bim gần như trùng nhau. Có thể Veo không dùng giọng đã gán cho nhân vật. Đo cao độ chỉ là gợi ý, người dùng nên nghe để xác nhận.
+- Đã tốn khoảng 34 credit.
+
+File: `video-81f2b2cb-fdb8dfb9.mp4` (Veo), `video-81f2b2cb-81f1f282.mp4` (Omni), trong `~/.scenewright/output/lighthouse_fox_e92c309e/`.
