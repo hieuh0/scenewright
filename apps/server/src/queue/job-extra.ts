@@ -27,6 +27,8 @@ export const JobExtraSchema = z.object({
       personality: z.string().nullable(),
       voice: z.string().nullable(),
       voice_style: z.string().nullable(),
+      /** Move this Flow character (listed under `name`) to Flow's trash instead of making one. */
+      discard_id: z.string().nullable().optional(),
     })
     .nullable()
     .default(null),

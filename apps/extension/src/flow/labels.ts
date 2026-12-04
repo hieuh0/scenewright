@@ -86,8 +86,16 @@ export interface FlowLabels {
     voiceSearch: RegExp;
     voicePerformance: RegExp;
     addToCharacter: RegExp;
+    /** A performance note turns the voice into a new custom voice with its own name (seen 04/12). */
+    voiceName: RegExp;
+    saveNewVoice: RegExp;
+    /** The page's voice button once a voice is set: "voice_selection <voice>". */
+    voiceSet: RegExp;
     done: RegExp;
     goBack: RegExp;
+    /** On a character's page (seen 04/12); the confirmation it may ask for is unverified. */
+    moveToTrash: RegExp;
+    confirmTrash: RegExp;
   };
 }
 
@@ -149,8 +157,13 @@ const EN: FlowLabels = {
     voiceSearch: /^Search/,
     voicePerformance: /^Describe the voice performance style/,
     addToCharacter: /^Add to character$/,
+    voiceName: /^Enter voice name$/,
+    saveNewVoice: /^(save )?Save new voice$/,
+    voiceSet: /^voice_selection (?!Select a voice$)\S/,
     done: /^Done$/,
     goBack: /^Go back$/,
+    moveToTrash: /^(delete )?Move to trash$/,
+    confirmTrash: /^(delete )?(Move to trash|Delete|Confirm|OK|Yes)$/i,
   },
 };
 

@@ -16,19 +16,27 @@ let page: FlowPage;
 
 /**
  * The character page as seen 04/12: the sidebar entry opens an empty
- * new-character page; picking a project image ("Add from project", "Add
- * media") creates a draft at /character/<uuid> whose picture appears a few
- * seconds later; name, personality and a voice dialog follow; Done saves.
+ * new-character page, or the project's character cards when it has some
+ * ("add New character" starts one); picking a project image ("Add from
+ * project", "Add media") creates a draft at /character/<uuid> whose picture
+ * appears a few seconds later; name, personality and a voice dialog follow;
+ * Done saves; "Move to trash" removes it.
  */
 class FakeCharacters {
   readonly saved: { name: string; personality: string; voice: string | null; style: string }[] = [];
+  readonly trashed: string[] = [];
   picked: string | null = null;
   voice: string | null = null;
+  private listing = false;
 
-  constructor(private readonly options: { existing?: boolean } = {}) {
+  constructor(readonly cards: { id: string; name: string }[] = []) {
     const nav = document.createElement('button');
     nav.setAttribute('aria-label', 'accessibility_new Characters');
-    nav.addEventListener('click', () => this.go('/character'));
+    nav.addEventListener('click', () => {
+      if (this.cards.length === 0) return this.go('/character');
+      this.listing = true;
+      this.render();
+    });
     document.body.append(nav);
     const page = document.createElement('section');
     page.id = 'charpage';
@@ -38,6 +46,7 @@ class FakeCharacters {
   }
 
   private go(path: string): void {
+    this.listing = false;
     history.pushState({}, '', `/project/${PROJECT_ID}${path}`);
     this.render();
   }
@@ -48,35 +57,67 @@ class FakeCharacters {
     const path = location.pathname;
     const onPage = path.includes('/character');
     flow.$('#composer').hidden = onPage;
-    flow.$('#grid').hidden = onPage;
+    flow.$('#grid').hidden = onPage || this.listing;
     const root = flow.$('#charpage');
-    root.hidden = !onPage;
-    if (!onPage) return;
-    queueMicrotask(() => root.querySelector('[aria-label="Go back"]')?.addEventListener('click', () => this.go('')));
-    const draft = /\/character\/[0-9a-f-]{36}$/.test(path);
-    if (!draft && this.options.existing && !path.endsWith('/new')) {
-      root.innerHTML = `<button aria-label="Go back"></button><button id="new">add New character</button><div>Bim</div>`;
-      root.querySelector('#new')!.addEventListener('click', () => this.go('/character/new'));
+    root.hidden = !onPage && !this.listing;
+    if (!onPage && !this.listing) return;
+    if (this.listing) {
+      root.innerHTML = `<button id="new">add New character</button>${this.cards
+        .map((card) => `<flow-grid-tile-container role="group" aria-label="${card.name}" data-id="${card.id}"><img alt="Character thumbnail"></flow-grid-tile-container>`)
+        .join('')}`;
+      root.querySelector('#new')!.addEventListener('click', () => this.go('/character'));
+      for (const card of root.querySelectorAll<HTMLElement>('flow-grid-tile-container')) {
+        card.addEventListener('click', () => this.go(`/character/${card.dataset.id}`));
+      }
       return;
     }
+    const draftId = /\/character\/([0-9a-f-]{36})$/.exec(path)?.[1];
+    const draft = draftId !== undefined;
+    queueMicrotask(() => {
+      root.querySelector('[aria-label="Go back"]')?.addEventListener('click', () => this.go(''));
+      root.querySelector('#trash')?.addEventListener('click', () => {
+        this.trashed.push(draftId!);
+        this.cards.splice(this.cards.findIndex((card) => card.id === draftId), 1);
+        this.go('');
+      });
+    });
     root.innerHTML = draft
-      ? `<button aria-label="Go back"></button><input aria-label="Character name" placeholder="Character name">
+      ? `<button aria-label="Go back"></button><button id="trash">delete Move to trash</button><input aria-label="Character name" placeholder="Character name">
          <textarea aria-label="Character personality" placeholder="Describe how your character acts..."></textarea>
          <button id="voice">voice_selection Select a voice</button><button id="done">Done</button>
          <div role="textbox" contenteditable="true" aria-label="What do you want to change?"></div><div id="pic"></div>
          <div id="voices" role="dialog" hidden><h2>Select a voice</h2><input aria-label="Search voices" placeholder="Search">
            <button>voice_selection Achernar Female, soft, high pitch</button><button>voice_selection Fenrir Male, excitable, younger pitch</button>
-           <textarea placeholder="Describe the voice performance style..."></textarea><button id="add-voice">Add to character</button></div>`
+           <textarea placeholder="Describe the voice performance style..."></textarea><button id="add-voice">Add to character</button>
+           <input id="vname" aria-label="Enter voice name" hidden><button id="save-voice" hidden>save Save new voice</button></div>`
       : `<button aria-label="Go back"></button><div role="textbox" contenteditable="true" aria-label="Describe your character…"></div>
          <button id="from">add Add from project</button>
          <div id="media" role="dialog" hidden><h2>Select media</h2><input aria-label="Search assets">
            <button id="opt">${MAI.title}</button><button id="add-media">Add media</button></div>`;
     if (draft) {
       root.querySelector('#voice')!.addEventListener('click', () => (root.querySelector<HTMLElement>('#voices')!.hidden = false));
-      for (const option of root.querySelectorAll<HTMLElement>('#voices button:not(#add-voice)')) {
-        option.addEventListener('click', () => (this.voice = /voice_selection (\w+)/.exec(option.textContent ?? '')![1]!));
+      // The first pick gives the voice and closes the list; the button then names the voice (seen 04/12).
+      for (const option of root.querySelectorAll<HTMLElement>('#voices button:not(#add-voice):not(#save-voice)')) {
+        option.addEventListener('click', () => {
+          const first = this.voice === null;
+          this.voice = /voice_selection (\w+)/.exec(option.textContent ?? '')![1]!;
+          root.querySelector('#voice')!.textContent = `voice_selection ${this.voice.toLowerCase()}`;
+          if (first) root.querySelector<HTMLElement>('#voices')!.hidden = true;
+        });
       }
       root.querySelector('#add-voice')!.addEventListener('click', () => (root.querySelector<HTMLElement>('#voices')!.hidden = true));
+      // A performance note turns the voice into a new one with a name and a save button (seen 04/12).
+      root.querySelector('#voices textarea')!.addEventListener('input', () => {
+        root.querySelector<HTMLElement>('#add-voice')!.hidden = true;
+        root.querySelector<HTMLInputElement>('#vname')!.hidden = false;
+        root.querySelector<HTMLInputElement>('#vname')!.value = `${this.voice} custom`;
+        root.querySelector<HTMLElement>('#save-voice')!.hidden = false;
+      });
+      root.querySelector('#save-voice')!.addEventListener('click', () => {
+        this.voice = root.querySelector<HTMLInputElement>('#vname')!.value;
+        root.querySelector('#voice')!.textContent = `voice_selection ${this.voice.toLowerCase()}`;
+        root.querySelector<HTMLElement>('#voices')!.hidden = true;
+      });
       root.querySelector('#done')!.addEventListener('click', () =>
         this.saved.push({
           name: root.querySelector<HTMLInputElement>('[aria-label="Character name"]')!.value,
@@ -129,7 +170,7 @@ describe('character driver', () => {
 
     expect(host.of('job.failed')).toEqual([]);
     expect(host.events).toEqual(['submit_intent', 'job.submitted', 'job.character_saved']);
-    expect(characters.saved).toEqual([{ name: 'Mai', personality: 'Brave and kind', voice: 'Achernar', style: 'Soft and curious' }]);
+    expect(characters.saved).toEqual([{ name: 'Mai', personality: 'Brave and kind', voice: 'Mai voice', style: 'Soft and curious' }]);
     expect(host.of('job.character_saved')[0]).toMatchObject({ flow_character_id: CHARACTER_ID, name: 'Mai', voice: 'Achernar' });
     // Back on the project grid for the next job; no real click was needed.
     expect(location.pathname).toBe(`/project/${PROJECT_ID}`);
@@ -137,20 +178,10 @@ describe('character driver', () => {
   });
 
   it('starts a new character when the project already lists some', async () => {
-    const characters = new FakeCharacters({ existing: true });
+    const characters = new FakeCharacters([{ id: newId(), name: 'Bim' }]);
     await runClickJob(page, host, spec({ character: { name: 'Mai', personality: null, voice: null, voice_style: null } }));
     expect(host.of('job.failed')).toEqual([]);
     expect(characters.saved).toEqual([{ name: 'Mai', personality: '', voice: null, style: '' }]);
-  });
-
-  it('names the started character instead of retrying when a step fails after the pick', async () => {
-    new FakeCharacters();
-    await runClickJob(page, host, spec({ character: { name: 'Mai', personality: null, voice: 'Zephyr', voice_style: null } }));
-    const [failed] = host.of('job.failed');
-    expect(failed).toMatchObject({ code: 'NOT_ACCEPTED' });
-    expect(failed!.message).toMatch(/Voice "Zephyr": expected 1 match, found 0/);
-    expect(failed!.message).toContain(`The character was started in Flow (${CHARACTER_ID})`);
-    expect(host.of('job.character_saved')).toEqual([]);
   });
 
   it('records nothing and picks nothing when the server refuses the intent', async () => {
@@ -181,6 +212,28 @@ describe('character driver', () => {
     );
     expect(host.of('job.failed')).toEqual([]);
     expect(flow.submissions[0]?.attached).toEqual(['ingredient:Mai Character', `ingredient:${MAI.title}`]);
+  });
+
+  it('moves the named character with the given id to the trash, skipping a namesake', async () => {
+    const keep = '11111111-2222-4333-8444-555555555555';
+    const stray = '66666666-7777-4888-8999-aaaaaaaaaaaa';
+    const characters = new FakeCharacters([
+      { id: keep, name: 'Mai' },
+      { id: stray, name: 'Mai' },
+    ]);
+    await runClickJob(page, host, spec({ source: null, character: { name: 'Mai', personality: null, voice: null, voice_style: null, discard_id: stray } }));
+    expect(host.of('job.failed')).toEqual([]);
+    expect(characters.trashed).toEqual([stray]);
+    expect(characters.cards).toEqual([{ id: keep, name: 'Mai' }]);
+    expect(host.of('job.character_discarded')).toEqual([{ type: 'job.character_discarded', job_id: 'char-1', flow_character_id: stray }]);
+    expect(host.events).not.toContain('submit_intent');
+  });
+
+  it('moves its own draft to the trash when a step fails after the pick', async () => {
+    const characters = new FakeCharacters();
+    await runClickJob(page, host, spec({ character: { name: 'Mai', personality: null, voice: 'Zephyr', voice_style: null } }));
+    expect(characters.trashed).toEqual([CHARACTER_ID]);
+    expect(host.of('job.failed')[0]!.message).toContain(`The draft character (${CHARACTER_ID}) was moved to Flow's trash`);
   });
 });
 

@@ -183,6 +183,8 @@ export const ClickJobSpecSchema = z.object({
       personality: z.string().max(1000).nullable(),
       voice: z.string().min(1).max(40).nullable(),
       voice_style: z.string().max(500).nullable(),
+      /** Instead of making one, move this Flow character (listed under `name`) to Flow's trash. */
+      discard_id: FlowMediaIdSchema.nullable().optional(),
     })
     .nullable()
     .optional(),
@@ -306,6 +308,8 @@ export const ExtensionMessageSchema = z.discriminatedUnion('type', [
     name: z.string().min(1).max(100),
     voice: z.string().max(40).nullable(),
   }),
+  /** A character job moved the named Flow character to Flow's trash. */
+  z.object({ type: z.literal('job.character_discarded'), ...JobRef, flow_character_id: FlowMediaIdSchema }),
   /** An upload finished; the new asset is in the Flow project. */
   z.object({ type: z.literal('job.uploaded'), ...JobRef, media: ObservedMediaSchema }),
   z.object({ type: z.literal('job.failed'), ...JobRef, code: JobErrorCodeSchema, message: z.string().max(4000), failure_text: z.string().max(4000).nullable() }),

@@ -63,11 +63,16 @@ async function openNewCharacter(run: CharacterRun): Promise<void> {
 async function fill(run: CharacterRun, pattern: RegExp, what: string, text: string): Promise<void> {
   const box = run.textbox(pattern, what);
   typeInto(box, text);
-  await run.sleep(300);
+  // Flow keeps a character field once it loses focus (a typed name was lost on reload otherwise, 04/12).
+  box.dispatchEvent(new Event('change', { bubbles: true }));
+  box.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+  box.blur();
+  box.dispatchEvent(new FocusEvent('blur'));
+  await run.sleep(500);
   if (boxText(box) !== text.replace(/\s+/g, ' ').trim()) throw new FlowUiError(`${what} did not take the text`);
 }
 
-async function chooseVoice(run: CharacterRun, voice: string, style: string | null): Promise<void> {
+async function chooseVoice(run: CharacterRun, voice: string, style: string | null, characterName: string): Promise<void> {
   const { page } = run;
   const l = page.labels.character;
   press(page.one(CONTROL_SELECTOR, l.selectVoice, 'Select a voice button'));
@@ -88,10 +93,75 @@ async function chooseVoice(run: CharacterRun, voice: string, style: string | nul
   }
   if (options.length !== 1) throw new FlowUiError(`Voice "${voice}": expected 1 match, found ${options.length}; visible: ${run.visible()}`);
   press(options[0] as HTMLElement);
-  await run.sleep(500);
-  if (style) await fill(run, l.voicePerformance, 'Voice performance box', style);
-  press(page.one(CONTROL_SELECTOR, l.addToCharacter, 'Add to character button'));
-  if (!(await page.waitFor(() => !dialogOpen(), PAGE_MS))) throw new FlowUiError('The voice list stayed open after "Add to character"');
+  // The first pick gives the character the voice and closes the list (seen 04/12); the page
+  // then shows a voice button named after it, which reopens the list with the performance box.
+  const chosen = new RegExp(`^(voice_selection )?${escapeRegExp(voice)}$`, 'i');
+  const voiceButton = () => findAll(page.doc, CONTROL_SELECTOR, l.voiceSet).find((el) => !el.closest('[role="dialog"]'));
+  const applied = () => !dialogOpen() && voiceButton() !== undefined;
+  if (await page.waitFor(() => !dialogOpen() && findAll(page.doc, CONTROL_SELECTOR, chosen).length > 0, 3000)) {
+    if (!style) return;
+    press(page.one(CONTROL_SELECTOR, chosen, `Voice button "${voice}"`));
+    if (!(await page.waitFor(dialogOpen, PAGE_MS))) throw new FlowUiError(`The voice list did not reopen; visible: ${run.visible()}`);
+  }
+  if (style) {
+    await fill(run, l.voicePerformance, 'Voice performance box', style);
+    // The note makes a new voice: name it after the character and save it.
+    const save = await page.waitFor(() => findAll(page.doc, CONTROL_SELECTOR, l.saveNewVoice)[0], 5000);
+    if (save) {
+      if (findAll(page.doc, TEXTBOX_SELECTOR, l.voiceName).length) await fill(run, l.voiceName, 'Voice name box', `${characterName} voice`);
+      press(findAll(page.doc, CONTROL_SELECTOR, l.saveNewVoice)[0] ?? save);
+      await page.waitFor(() => applied() || findAll(page.doc, CONTROL_SELECTOR, l.addToCharacter)[0], 60_000, 500);
+    }
+  }
+  const add = findAll(page.doc, CONTROL_SELECTOR, l.addToCharacter)[0];
+  if (add && dialogOpen()) press(add);
+  if (!(await page.waitFor(applied, 60_000, 500))) throw new FlowUiError(`The voice "${voice}" was not given to the character; visible: ${run.visible()}`);
+}
+
+/**
+ * Move the open character page's character to Flow's trash (restorable from
+ * there). Confirms if Flow asks; true once the page is gone.
+ */
+async function trashOpenCharacter(run: CharacterRun): Promise<boolean> {
+  const { page } = run;
+  const l = page.labels.character;
+  const id = page.onCharacterPage();
+  if (!id) return false;
+  press(page.one(CONTROL_SELECTOR, l.moveToTrash, 'Move to trash button'));
+  await run.sleep(1500);
+  const confirm = [...page.doc.querySelectorAll<HTMLElement>('[role="dialog"], [role="alertdialog"]')]
+    .filter(isVisible)
+    .flatMap((dialog) => findAll(dialog, CONTROL_SELECTOR, l.confirmTrash));
+  if (confirm[0]) press(confirm[0]);
+  return (await page.waitFor(() => page.onCharacterPage() !== id, PAGE_MS)) === true;
+}
+
+/** Open each card named `name` in the Characters list until the one with `id`, then trash it. */
+async function discardCharacter(run: CharacterRun, id: string, name: string): Promise<void> {
+  const { page, spec } = run;
+  const l = page.labels.character;
+  const cards = () =>
+    [...page.doc.querySelectorAll<HTMLElement>('flow-grid-tile-container[role="group"]')].filter((card) => isVisible(card) && card.getAttribute('aria-label') === name);
+  const seen: string[] = [];
+  for (let index = 0; index < 10; index += 1) {
+    await page.backToGrid(spec.flow_project_url);
+    press(page.one(CONTROL_SELECTOR, l.nav, 'Characters entry'));
+    const list = await page.waitFor(() => (cards().length > index ? cards() : null), PAGE_MS);
+    if (!list) break;
+    const card = list[index] as HTMLElement;
+    press((card.querySelector('img') as HTMLElement | null) ?? card);
+    const opened = await page.waitFor(() => page.onCharacterPage() || null, PAGE_MS);
+    if (!opened) throw new FlowUiError(`The card "${name}" did not open a character page; visible: ${run.visible()}`);
+    if (opened !== id) {
+      seen.push(opened);
+      continue;
+    }
+    if (!(await trashOpenCharacter(run))) throw new FlowUiError(`"${name}" (${id}) stayed after Move to trash; visible: ${run.visible()}`);
+    run.host.send({ type: 'job.character_discarded', job_id: spec.job_id, flow_character_id: id });
+    await page.backToGrid(spec.flow_project_url).catch(() => undefined);
+    return;
+  }
+  throw new FlowUiError(`No character card "${name}" opens ${id}${seen.length ? ` (cards with that name open ${seen.join(', ')})` : ''}`);
 }
 
 /**
@@ -104,6 +174,12 @@ export async function runCharacterJob(page: FlowPage, host: DriverHost, spec: Cl
   const run = new CharacterRun(page, host, spec);
   const character = spec.character;
   try {
+    if (character?.discard_id) {
+      await ensureProjectGrid(page, spec.flow_project_url);
+      run.guard();
+      await discardCharacter(run, character.discard_id, character.name);
+      return;
+    }
     if (!character || !spec.source) throw new FlowUiError('Character job without a character or a reference image');
     await ensureProjectGrid(page, spec.flow_project_url);
     run.guard();
@@ -128,7 +204,7 @@ export async function runCharacterJob(page: FlowPage, host: DriverHost, spec: Cl
 
     await fill(run, l.name, 'Character name box', character.name);
     if (character.personality) await fill(run, l.personality, 'Character personality box', character.personality);
-    if (character.voice) await chooseVoice(run, character.voice, character.voice_style);
+    if (character.voice) await chooseVoice(run, character.voice, character.voice_style, character.name);
     run.guard();
     press(page.one(CONTROL_SELECTOR, l.done, 'Done button'));
     await run.sleep(2000);
@@ -138,9 +214,18 @@ export async function runCharacterJob(page: FlowPage, host: DriverHost, spec: Cl
   } catch (error) {
     const failure = failureFor(error, run.phase);
     if (!failure) return;
+    if (run.phase !== 'after_submit' || character?.discard_id) {
+      run.fail(failure.code, failure.message);
+      return;
+    }
+    // After the pick Flow holds a draft character: move it to Flow's trash so it cannot be
+    // mistaken for the real one, or say where it is when that fails too.
     const where = page.onCharacterPage();
-    // After the pick Flow holds a (draft) character: say where, so a person can finish or remove it.
-    const hint = run.phase === 'after_submit' ? ` The character was started in Flow${where ? ` (${where})` : ''}; finish or remove it there before queueing it again.` : '';
-    run.fail(run.phase === 'after_submit' ? 'NOT_ACCEPTED' : failure.code, `${failure.message}${hint}`);
+    const trashed = where ? await trashOpenCharacter(run).catch(() => false) : false;
+    const hint = trashed
+      ? ` The draft character (${where}) was moved to Flow's trash; queue it again.`
+      : ` The character was started in Flow${where ? ` (${where})` : ''}; finish or remove it there before queueing it again.`;
+    if (trashed) await page.backToGrid(spec.flow_project_url).catch(() => undefined);
+    run.fail('NOT_ACCEPTED', `${failure.message}${hint}`);
   }
 }

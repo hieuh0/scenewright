@@ -157,6 +157,7 @@ function inventory(doc: Document): NonNullable<SelfCheckReport['inventory']> {
       placeholder: cut(el.getAttribute('placeholder'), 300),
       data_placeholder: cut(el.getAttribute('data-placeholder'), 300),
       text: cut(textOf(el), 120) ?? '',
+      value: el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? (cut(el.value, 120) ?? '') : null,
     }));
   const names = new Set<string>();
   for (const el of doc.querySelectorAll(CONTROL_SELECTOR)) {

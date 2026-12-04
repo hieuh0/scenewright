@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { Database } from 'better-sqlite3';
-import { IdSchema, type Project, type QueueJob } from '@scenewright/shared';
+import { FLOW_MEDIA_ID, IdSchema, type Project, type QueueJob } from '@scenewright/shared';
 import { HttpError } from '../http/errors.js';
 import { listProjectEntities } from '../repositories/entity-repository.js';
 import { referenceAssetFor } from '../repositories/flow-asset-repository.js';
@@ -14,6 +14,29 @@ export const FlowCharactersRequestSchema = z.strictObject({
   /** Make a new Flow character even when the entity already has one. */
   force: z.boolean().default(false),
 });
+
+export const DiscardFlowCharacterRequestSchema = z.strictObject({
+  /** The id in the character's Flow page URL. */
+  flow_character_id: z.string().regex(FLOW_MEDIA_ID, 'expected the uuid from the character page URL'),
+  /** The name its card shows in Flow's Characters list ("Untitled character" for an unnamed draft). */
+  name: z.string().trim().min(1).max(100),
+});
+
+/**
+ * Queue moving one Flow character to Flow's trash (a draft left by a failed
+ * job, or one made twice). Flow keeps it in the trash, so it can be restored.
+ */
+export function queueDiscardFlowCharacter(db: Database, project: Project, input: z.output<typeof DiscardFlowCharacterRequestSchema>): QueueJob {
+  return createRequestAndJob(db, {
+    request: null,
+    kind: 'character',
+    driver: 'click',
+    prompt: '',
+    orientation: null,
+    project_id: project.id,
+    extra: { character: { name: input.name, personality: null, voice: null, voice_style: null, discard_id: input.flow_character_id } },
+  });
+}
 
 /** Entity types that speak and act: they get a Flow character; places and props keep a plain reference image. */
 const CHARACTER_TYPES = new Set(['character', 'creature']);

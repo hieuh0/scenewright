@@ -26,6 +26,11 @@ export function getFlowCharacter(db: Database, projectId: string, characterId: s
     | undefined;
 }
 
+/** Forget a Flow character that was moved to Flow's trash. */
+export function deleteFlowCharacter(db: Database, projectId: string, flowCharacterId: string): boolean {
+  return db.prepare('DELETE FROM flow_character WHERE project_id = ? AND flow_character_id = ?').run(projectId, flowCharacterId).changes > 0;
+}
+
 export function listFlowCharacters(db: Database, projectId: string): FlowCharacter[] {
   return db.prepare('SELECT * FROM flow_character WHERE project_id = ? ORDER BY created_at, rowid').all(projectId) as FlowCharacter[];
 }

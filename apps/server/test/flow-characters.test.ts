@@ -108,4 +108,24 @@ describe('Flow characters', () => {
     expect((await getJob(env.app, spec.job_id)).error_message).toMatch(/check the Characters page in Flow/);
     expect(again.of('job.reconcile')).toHaveLength(0);
   });
+
+  it('queues moving a Flow character to the trash and forgets it once done', async () => {
+    const ext = await connect();
+    await makeReferences(ext);
+    json(await post(`/projects/${project.id}/flow-characters`, { entity_ids: [entities[0]!.id] }), 202);
+    await vi.waitFor(() => expect(ext.of('job.assign')).toHaveLength(entities.length + 1));
+    const made = ext.of('job.assign').at(-1)!.job;
+    await env.app.queue.receive(ext, { type: 'job.submit_intent', job_id: made.job_id, visible_cost: 0, model_label: null, known_media_ids: [] });
+    await env.app.queue.receive(ext, { type: 'job.character_saved', job_id: made.job_id, flow_character_id: uuid(901), name: 'Pip', voice: null });
+
+    expect((await post(`/projects/${project.id}/flow-characters/discard`, { flow_character_id: 'not-a-uuid', name: 'Pip' })).statusCode).toBe(400);
+    const job = json<QueueJob>(await post(`/projects/${project.id}/flow-characters/discard`, { flow_character_id: uuid(901), name: 'Pip' }), 202);
+    expect(job).toMatchObject({ kind: 'character', driver: 'click' });
+    await vi.waitFor(() => expect(ext.of('job.assign')).toHaveLength(entities.length + 2));
+    expect(ext.of('job.assign').at(-1)!.job.character).toMatchObject({ name: 'Pip', discard_id: uuid(901) });
+    await env.app.queue.receive(ext, { type: 'job.character_discarded', job_id: job.id, flow_character_id: uuid(901) });
+    expect(await getJob(env.app, job.id)).toMatchObject({ status: 'SUCCEEDED' });
+    expect(json<FlowCharacter[]>(await env.app.inject({ method: 'GET', url: `/projects/${project.id}/flow-characters` }), 200)).toEqual([]);
+  });
 });
+

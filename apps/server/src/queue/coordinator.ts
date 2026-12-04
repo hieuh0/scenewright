@@ -19,7 +19,7 @@ import {
   type RestrictionKind,
   type ServerMessage,
 } from '@scenewright/shared';
-import { upsertFlowCharacter } from '../repositories/flow-character-repository.js';
+import { deleteFlowCharacter, upsertFlowCharacter } from '../repositories/flow-character-repository.js';
 import { projectOutputDir } from '../config/paths.js';
 import { readImageInfo } from '../media/image-size.js';
 import { expectedVideoSize, validateVideo, type VideoExpectation, type VideoInfo } from '../media/video-check.js';
@@ -776,6 +776,16 @@ export class QueueCoordinator {
         return this.onUploaded(message.job_id, message.media);
       case 'job.character_saved':
         return this.onCharacterSaved(message);
+      case 'job.character_discarded': {
+        const job = this.activeJob(message.job_id);
+        if (!job || job.kind !== 'character' || !job.project_id) return;
+        const result = { flow_character_id: message.flow_character_id, discarded: true };
+        if (completeQueueJob(this.db, job.id, { media_id: message.flow_character_id, flow_title: null, output_path: null, result })) {
+          deleteFlowCharacter(this.db, job.project_id, message.flow_character_id);
+        }
+        this.finishUnit();
+        return;
+      }
       case 'job.failed':
         return this.onJobFailed(message);
       case 'batch.send_intent':

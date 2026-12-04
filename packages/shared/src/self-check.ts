@@ -52,7 +52,7 @@ export const SelfCheckReportSchema = z.object({
    */
   inventory: z
     .object({
-      textboxes: z.array(z.object({ tag: z.string().max(40), role: z.string().max(40).nullable(), aria_label: z.string().max(300).nullable(), placeholder: z.string().max(300).nullable(), data_placeholder: z.string().max(300).nullable(), text: z.string().max(120) })).max(20),
+      textboxes: z.array(z.object({ tag: z.string().max(40), role: z.string().max(40).nullable(), aria_label: z.string().max(300).nullable(), placeholder: z.string().max(300).nullable(), data_placeholder: z.string().max(300).nullable(), text: z.string().max(120), value: z.string().max(120).nullable().optional() })).max(20),
       controls: z.array(z.string().max(120)).max(200),
       /** Paths of links inside the project (result cards and the like), query and hash dropped. */
       project_links: z.array(z.string().max(200)).max(50).optional(),
