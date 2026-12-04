@@ -9,8 +9,6 @@ Flow warning.
 - API used by the skills: [reference/api.md](reference/api.md). `apps/server/test/skills.test.ts`
   checks every route a skill names against the routes the server registers, the
   frontmatter of every `sw-*` file, and that nothing of the old transport remains.
-- Song templates for `/sw-gen-music`: [song-templates/](song-templates/). Point
-  `SONG_TEMPLATES_DIR` at this directory, or copy it to `~/.scenewright/song-templates`.
 - Every skill starts with YAML frontmatter (`name`, `description`) so tools can
   discover it. In Claude Code, invoke a skill as `/sw-<name>` once the file is
   installed as a command or skill; other tools read `skills/sw-<name>.md` directly.
@@ -73,7 +71,6 @@ Videos, CONTINUATION edits and uploads always use `click`.
 | Skill | File | Description |
 |---|---|---|
 | `sw-sound-design` | [sw-sound-design.md](sw-sound-design.md) | Multi-layer sound design and loudness mastering rules (voice, Foley, ambience, score, sub-bass, ducking, EBU R128) for Scenewright films, mapped to the film endpoint's mixing options plus optional manual ffmpeg steps; use it when planning or fixing a film's audio. |
-| `sw-gen-music` | [sw-gen-music.md](sw-gen-music.md) | Generate background music or songs with Suno through the Scenewright server (templates, custom lyrics, descriptions, extend, stems), download them into the project and lay them under the film; use it when a video needs music. |
 | `sw-gen-narrator` | [sw-gen-narrator.md](sw-gen-narrator.md) | Write documentary-style narrator text for every scene from its prompts, save it, then speak it with OmniVoice using a voice template; use it before /sw-concat-fit-narrator. |
 | `sw-gen-tts-template` | [sw-gen-tts-template.md](sw-gen-tts-template.md) | Create a reusable OmniVoice voice template (a designed voice plus its transcript) so every scene's narration sounds like the same narrator; use it before /sw-gen-narrator. |
 | `sw-import-voice` | [sw-import-voice.md](sw-import-voice.md) | Register an existing voice recording as a reusable OmniVoice voice template, with a confirmed transcript, so narration clones that real voice; use it when the user has a WAV of the voice they want. |
@@ -83,11 +80,10 @@ Videos, CONTINUATION edits and uploads always use `click`.
 
 | Skill | File | Description |
 |---|---|---|
-| `sw-brand-logo` | [sw-brand-logo.md](sw-brand-logo.md) | Apply channel branding to a finished film (intro, outro, logo over the watermark corner, 4K badge) and optionally stamp the logo on thumbnails, via the server's brand endpoints; use it before uploading to YouTube. |
+| `sw-brand-logo` | [sw-brand-logo.md](sw-brand-logo.md) | Apply channel branding to a finished film (intro, outro, logo over the watermark corner, 4K badge) and optionally stamp the logo on thumbnails, via the server's brand endpoints; use it on the finished film. |
 | `sw-thumbnail-guide` | [sw-thumbnail-guide.md](sw-thumbnail-guide.md) | Design rules, formulas, psychology hooks and specs for hook-worthy YouTube thumbnails; use it when writing thumbnail prompts for /sw-thumbnail or choosing the text lines for thumbnail composing. |
 | `sw-thumbnail` | [sw-thumbnail.md](sw-thumbnail.md) | Generate 4 YouTube-optimized thumbnail variants for a project video in the visible Flow tab, then compose them to 1280x720; use when a video needs a thumbnail. |
-| `sw-youtube-seo` | [sw-youtube-seo.md](sw-youtube-seo.md) | Generate SEO-optimized YouTube metadata (hook titles, 3-zone description, hashtags, tags, chapter timestamps) for a project video; use before uploading to YouTube. |
-| `sw-youtube-upload` | [sw-youtube-upload.md](sw-youtube-upload.md) | Upload videos (Shorts and long-form) to a YouTube channel with channel-rule enforcement, auto-scheduling, batch and dry-run support; use when a finished video is ready to publish. |
+| `sw-youtube-seo` | [sw-youtube-seo.md](sw-youtube-seo.md) | Generate SEO-optimized YouTube metadata (hook titles, 3-zone description, hashtags, tags, chapter timestamps) for a project video; use it when the film is ready to publish. |
 
 ## Operations, monitoring and configuration
 
@@ -115,3 +111,5 @@ through the visible Flow UI only.
 | Flow Kit skill | Reason |
 |---|---|
 | `fk-refresh-urls` | Not needed: Scenewright downloads every result into the project output folder and stores the local path, so there are no signed URLs that expire. Imported projects list media to download again by hand (`NEEDS_REDOWNLOAD`) instead |
+| `fk-gen-music` | Not needed: music is not generated. The film endpoint lays an existing track under the film (`music.path`) |
+| `fk-youtube-upload` | Not needed: Scenewright does not upload. It prepares the film, the SEO metadata (`youtube_seo.json`) and the thumbnail; the user uploads them in YouTube Studio |

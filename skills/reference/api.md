@@ -105,14 +105,6 @@ and makes one real click on Generate per job). Answers are
 | `GET /tts/templates` / `POST /tts/templates` | List, or create a voice template: `name`, `text`, `instruct`, `speed` |
 | `POST /tts/templates/import` | Import a recording: `name`, `audio_path`, `ref_text` or `transcribe: true`, `instruct` |
 | `GET /tts/templates/:name` / `DELETE /tts/templates/:name` | Read or delete one template |
-| `GET /music/templates` / `GET /music/templates/:id` | Song templates (`SONG_TEMPLATES_DIR`, see `skills/song-templates/`) |
-| `POST /music/generate` | `prompt`, `style`, `title`, `instrumental`, `model`, `custom_mode`, `template_id`, `poll` |
-| `POST /music/generate-lyrics` | `prompt`, `template_id`, `poll` |
-| `POST /music/extend` | `audio_id`, `prompt`, `continue_at`, `model`, `poll` |
-| `POST /music/vocal-removal` / `POST /music/convert-to-wav` | `task_id`, `audio_id`, `poll` |
-| `GET /music/tasks/:taskId` / `POST /music/tasks/:taskId/poll` | Task state |
-| `POST /music/tasks/:taskId/download` | `{"project_id": "<PID>"}`; saves the tracks into the project's `music/` |
-| `GET /music/credits` | Remaining Suno credits |
 
 ## Review
 
@@ -133,15 +125,12 @@ and makes one real click on Generate per job). Answers are
 | `POST /thumbnails/compose` | `image_path`, `line1` (hook), `line2` (context), `channel` or `logo_path`, `output_path`; 1280x720 |
 | `POST /brand/video` | `channel`, `video_path`, `intro`, `outro`, `logo_size`, `output_path` |
 | `POST /videos/:id/seo` | `channel`, `language`, `niche`, `draft` (or omit it to let the `seo_writer` CLI role write one) |
-| `GET /youtube/channels/:channel` | Channel status (OAuth present) and rules |
-| `POST /youtube/channels/:channel/schedule` | `count`, `is_short`; next free slots under the channel rules |
-| `POST /youtube/channels/:channel/upload` | `video_path`, `title`, `description`, `tags[]`, `privacy_status` (default `private`), `schedule_at`, `thumbnail_path`, `is_short`, `video_id` |
-
-Channel authorisation is a CLI step: `scenewright youtube-auth <channel>`.
+| `GET /youtube/channels/:channel` | Channel icon path (`null` if missing) and SEO rules from `channel_rules.json` |
 
 ## Not in the API on purpose
 
 - Creating a Flow project: do it in the Flow UI, then `PUT /projects/:id/flow-project`.
 - Refreshing media URLs: files are stored locally and never expire.
+- Music generation and YouTube upload: the film takes an existing music file, and the user uploads the film, SEO text and thumbnail in YouTube Studio.
 - Video upscale and Veo reference-to-video: the Flow UI has neither (422).
 - Any direct call to Flow: every generation goes through the visible UI.

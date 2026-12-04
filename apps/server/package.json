@@ -22,7 +22,6 @@
   },
   "dependencies": {
     "@fastify/websocket": "^11.3.8",
-    "@googleapis/youtube": "^40.1.0",
     "@scenewright/shared": "workspace:*",
     "better-sqlite3": "^13.2.0",
     "fastify": "^5.12.8",

@@ -2,15 +2,11 @@ import { z } from 'zod';
 import { DriverSchema, OrientationSchema } from '../enums.js';
 import { LocalPathSchema } from './post-production.js';
 
-export const PrivacyStatusSchema = z.enum(['private', 'unlisted', 'public']);
-export type PrivacyStatus = z.infer<typeof PrivacyStatusSchema>;
-
 /** Channel directory name under ~/.scenewright/youtube/channels/. */
 export const ChannelNameSchema = z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/, 'use letters, digits, - and _ (max 64)');
 
 /** YouTube's limit on the tag field, counted the way the API counts it. */
 export const YOUTUBE_TAGS_MAX_CHARS = 500;
-export const YOUTUBE_TITLE_MAX_CHARS = 100;
 export const YOUTUBE_DESCRIPTION_MAX_CHARS = 5000;
 export const YOUTUBE_MAX_HASHTAGS = 15;
 
@@ -84,22 +80,3 @@ export const BrandVideoSchema = z.strictObject({
   output_path: LocalPathSchema.optional(),
 });
 export type BrandVideo = z.input<typeof BrandVideoSchema>;
-
-// ─── YouTube upload ───────────────────────────────────────────
-
-export const YoutubeUploadSchema = z.strictObject({
-  video_path: LocalPathSchema,
-  title: z.string().trim().min(1).max(YOUTUBE_TITLE_MAX_CHARS),
-  description: z.string().max(YOUTUBE_DESCRIPTION_MAX_CHARS).default(''),
-  tags: z.array(z.string().trim().min(1).max(100)).max(100).default([]),
-  category_id: z.string().regex(/^\d{1,3}$/).optional(),
-  privacy_status: PrivacyStatusSchema.default('private'),
-  /** ISO-8601 time; scheduled uploads are private until then. */
-  schedule_at: z.iso.datetime({ offset: true }).optional(),
-  thumbnail_path: LocalPathSchema.optional(),
-  /** Detected from duration and aspect ratio when omitted. */
-  is_short: z.boolean().optional(),
-  /** Scenewright video to record the YouTube id on. */
-  video_id: z.string().min(1).max(128).optional(),
-});
-export type YoutubeUpload = z.input<typeof YoutubeUploadSchema>;

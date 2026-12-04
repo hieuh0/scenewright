@@ -21,9 +21,9 @@ reply that did not follow the message, or a person cancelling the debugger bar.
   `DEBUGGER_CANCELED`, `DEBUGGER_FAILED`, `FLOW_REJECTED`, `UNSAFE_GENERATION`,
   `MINOR_INPUT_IMAGE`, `TIMEOUT`, `DOWNLOAD_FAILED`, `VALIDATION_FAILED`,
   `RECONCILE_NOT_FOUND`, `VERIFICATION_FAILED`, `UNSUPPORTED`, `duplicate_title`,
-  `unusual activity`, `captcha`, `invalidTags`, `quotaExceeded`, `invalid_grant`
+  `unusual activity`, `captcha`
 - The user asks "why did X fail", "why is this stuck", "tại sao X lỗi", "lỗi gì vậy"
-- A `/sw-review-video`, `/sw-gen-narrator`, `/sw-gen-music` or `/sw-youtube-upload` run fails
+- A `/sw-review-video`, `/sw-gen-narrator`, `/sw-youtube-seo` or `/sw-brand-logo` run fails
 
 **DO NOT use when:**
 - Jobs are `QUEUED` and the queue simply waits out its random gap (`next_dispatch_at` is set)
@@ -218,23 +218,17 @@ made more than one).
 | Error | Cause | Fix |
 |---|---|---|
 | 503 from `/tts/*` or `/videos/<VID>/narrate` | No Python 3.10 with `omnivoice`, `torch`, `torchaudio` | Install them, or set `TTS_PYTHON_BIN` to an interpreter that has them. Voice import with `transcribe: true` also needs `faster-whisper` |
-| 503 from `/music/*` | `SUNO_API_KEY` not set | Export it and restart the server |
 | 502 from `/videos/<VID>/review` | The review CLI failed or answered badly (missing binary, out of credits, timeout, non-JSON answer) | `GET /cli-providers/roles` shows which binaries are installed. Switch the `video_review` role with `/sw-change-provider`, or score by hand: `POST /videos/<VID>/review-sheets`, then `POST /videos/<VID>/review-submit` (see `/sw-review-video`) |
 | "agy CLI had tools auto-denied headlessly" | agy tried to run a shell command to read the sheet | The answer is rejected on purpose. Do not grant agy shell access; switch provider or retry |
 | "review answer had an error entry with no usable severity" | The model ignored the CRITICAL/HIGH/MINOR rubric | Switch the role to another model |
 | 409 "Scene has no local ... clip" | The scene's video was never downloaded | Generate or attach the clip first |
 
-## L. YouTube
+## L. Publishing
 
 | Error | Cause | Fix |
 |---|---|---|
-| 409 channel has no OAuth | No authorisation yet | Put `client_secrets.json` in `~/.scenewright/youtube/channels/<CHANNEL>/`, run `scenewright youtube-auth <CHANNEL>` |
-| `invalid_grant` | The saved authorisation was revoked or expired | Run `scenewright youtube-auth <CHANNEL>` again |
-| `invalidTags` (400) | Over 500 characters with quote overhead (tags with spaces count +2) | `POST /videos/<VID>/seo` fits tags automatically; reuse its `tags` |
-| `invalidCategoryId` (400) | Unknown category | Use `"22"` (People & Blogs) or `"24"` (Entertainment) |
-| `quotaExceeded` (403) | YouTube API daily quota spent (an upload costs 1600 of 10,000) | Wait until Pacific midnight |
-| `uploadLimitExceeded` (400) | Channel daily upload cap | Wait 24 h |
-| `scheduledPublishTimeInPast` | `schedule_at` is not in the future | Use `POST /youtube/channels/<CHANNEL>/schedule` to pick a slot |
+| YouTube Studio rejects the tags | Over 500 characters with quote overhead (tags with spaces count +2) | `POST /videos/<VID>/seo` fits tags automatically; reuse its `tags` |
+| 400 "Icon not found" from `/brand/video` or `/thumbnails/compose` | No `<CHANNEL>_icon.png` | Put it in `~/.scenewright/youtube/channels/<CHANNEL>/` (`GET /youtube/channels/<CHANNEL>` shows `icon`) |
 
 ## M. Plain-language symptoms
 

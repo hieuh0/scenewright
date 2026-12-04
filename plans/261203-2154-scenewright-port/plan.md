@@ -1,6 +1,6 @@
 # Scenewright: chuyển Flow Kit sang dự án mới, điều khiển giao diện web
 
-Trạng thái: **Code xong cả 10 phase (offline), chờ nghiệm thu live** theo [checklist](live-acceptance-checklist.md). Ngày lập: 03/12/2026. Cập nhật: 03/12/2026 (thêm Flow Agent, bỏ tương thích API Flow Kit).
+Trạng thái: **Code xong cả 10 phase (offline), chờ nghiệm thu live** theo [checklist](live-acceptance-checklist.md). Ngày lập: 03/12/2026. Cập nhật: 03/12/2026 (thêm Flow Agent, bỏ tương thích API Flow Kit); 04/12/2026 (bỏ tạo nhạc Suno và upload YouTube theo yêu cầu, xem bảng đối chiếu).
 Nguồn: `/Users/hieuho/Desktop/flowkit` (Flow Kit 1.3.1, khoảng 16.400 dòng Python
 trong `agent/`, 43 skill, dashboard React, extension MV3).
 
@@ -73,7 +73,7 @@ Vitest, extension MV3 build bằng Vite, dashboard React + Vite chuyển từ `f
 
 ```
 scenewright/
-  apps/server      Fastify: REST API, hàng đợi job, SQLite, hậu kỳ (ffmpeg, TTS, nhạc, YouTube)
+  apps/server      Fastify: REST API, hàng đợi job, SQLite, hậu kỳ (ffmpeg, TTS, nhạc nền có sẵn, SEO YouTube)
   apps/extension   MV3: nhận job từ server, chạy driver `agent` hoặc `click` trên tab Flow, gửi kết quả về
   apps/dashboard   React: trạng thái project, review board
   packages/shared  Kiểu dữ liệu và schema zod dùng chung (job, entity, scene)
@@ -96,8 +96,8 @@ thật, chờ agent báo xong, đọc trang chi tiết từng ảnh (mã media U
 | 03b | [Driver `agent`: Flow Agent](phase-03b-flow-agent-driver.md) | 03 | Code xong (04/12), chờ nghiệm thu live |
 | 04 | [Tạo ảnh: tham chiếu, scene, chỉnh sửa, upload](phase-04-image-pipeline.md) | 03, 03b | Code xong (04/12), chờ nghiệm thu live |
 | 05 | [Tạo video: i2v, Omni, nối cảnh](phase-05-video-pipeline.md) | 04 | Code xong (04/12), chờ nghiệm thu live |
-| 06 | [Hậu kỳ: ghép, thuyết minh, nhạc, review](phase-06-post-production.md) | 01 | Code xong (04/12), chờ nghiệm thu live |
-| 07 | [Xuất bản: SEO, thumbnail, YouTube](phase-07-publishing.md) | 06 | Code xong (04/12), chờ nghiệm thu live |
+| 06 | [Hậu kỳ: ghép, thuyết minh, nhạc nền có sẵn, review](phase-06-post-production.md) (không tạo nhạc Suno) | 01 | Code xong (04/12), chờ nghiệm thu live |
+| 07 | [Xuất bản: SEO, thumbnail, logo](phase-07-publishing.md) (không upload YouTube) | 06 | Code xong (04/12), chờ nghiệm thu live |
 | 08 | [Skill, dashboard, chẩn đoán](phase-08-skills-dashboard.md) | 03 | Code xong (04/12), chờ nghiệm thu live |
 | 09 | [Chuyển dữ liệu từ Flow Kit](phase-09-data-migration.md) | 01 | Xong (04/12): import project 72da1ed2 đủ 5 entity, 1 video, 2 scene |
 

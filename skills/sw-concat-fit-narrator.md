@@ -108,7 +108,7 @@ curl -s -X POST http://127.0.0.1:8787/videos/<VID>/film \
 Optional additions:
 - `"subtitles": {"style": "cinematic_gold"}`: burn subtitles (see Step 8).
 - `"music": {"path": "<absolute path to track>", "volume": 0.3, "fade_in_s": 2, "fade_out_s": 3}`:
-  lay a music bed under the whole film (see `/sw-gen-music`).
+  lay a music bed (a track you supply) under the whole film.
 
 The call renders synchronously (minutes for long videos; renders run one at a time). Do not add a
 short `-m` timeout to curl.
@@ -240,7 +240,7 @@ Per-scene breakdown:
 Note: the older tool named this file `<slug>_narrator_cut.mp4`; Scenewright writes `<title-slug>_final.mp4`
 in the video's folder for both plain and narration-fitted films.
 
-Next: `/sw-brand-logo`, then `/sw-youtube-seo` and `/sw-youtube-upload`.
+Next: `/sw-brand-logo`, then `/sw-youtube-seo`.
 
 ## Step 10: Multi-chapter master film (`--master`)
 
@@ -289,5 +289,5 @@ and 48 kHz stereo AAC before concatenating.
 | Video is 1080p not 4K | Source clips are 1080p | Expected: Scenewright cannot upscale |
 | Scene order wrong | `display_order` wrong | Fix with `PATCH /scenes/<SID>` and render again |
 | Overlays missing | Nothing saved for this video | Run `/sw-gen-text-overlays` |
-| 400 "Music file not found" | Wrong `music.path` | Use the absolute path from the music download |
+| 400 "Music file not found" | Wrong `music.path` | Use the absolute path of an existing track |
 | Any other error | | Run `/sw-doctor` |

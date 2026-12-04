@@ -5,7 +5,6 @@ import { flowPipelineRoutes } from './flow-pipelines.js';
 import { healthRoutes } from './health.js';
 import { materialRoutes } from './materials.js';
 import { modelRoutes } from './models.js';
-import { musicRoutes } from './music.js';
 import { postProductionRoutes } from './post-production.js';
 import { projectRoutes } from './projects.js';
 import { publishingRoutes } from './publishing.js';
@@ -29,7 +28,6 @@ export const routeModules: readonly RouteModule[] = [
   materialRoutes,
   modelRoutes,
   postProductionRoutes,
-  musicRoutes,
   reviewRoutes,
   publishingRoutes,
   queueRoutes,

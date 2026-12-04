@@ -29,7 +29,7 @@ Usage: `/sw-brand-logo <channel_name> <video_path> [--size 220] [--thumbnails] [
   intro_1080.mp4              # 1080p intro (optional)
   outro_4k.mp4                # 4K outro video (optional)
   outro_1080.mp4              # 1080p outro (optional)
-  channel_rules.json          # Upload rules (see /sw-youtube-upload)
+  channel_rules.json          # SEO rules (see /sw-youtube-seo)
 ```
 
 The directory lives under `$SCENEWRIGHT_HOME` (default `~/.scenewright`), outside the repository —
@@ -147,7 +147,7 @@ Channel branding applied: <channel_name>
   Size: XXX MB
 ```
 
-Next: `/sw-youtube-upload` with the branded file.
+Next: `/sw-youtube-seo`, then upload the branded file in YouTube Studio.
 
 ## Common Issues
 

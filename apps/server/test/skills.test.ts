@@ -120,7 +120,8 @@ describe('skills', () => {
       return ported === dropped; // exactly one of the two
     });
     expect(missing).toEqual([]);
-    expect(skillFiles.length).toBe(FLOWKIT_SKILLS.length - 1);
+    const droppedCount = (removed.match(/^\|\s*`fk-[a-z0-9-]+`/gm) ?? []).length;
+    expect(skillFiles.length).toBe(FLOWKIT_SKILLS.length - droppedCount);
   });
 
   it('gives every sw-* skill frontmatter with its name and a description', () => {

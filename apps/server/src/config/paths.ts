@@ -41,11 +41,7 @@ export function voiceTemplatesDir(): string {
   return join(scenewrightHome(), 'tts-templates');
 }
 
-export function musicSharedDir(): string {
-  return join(outputRoot(), '_shared', 'music');
-}
-
-/** Channel assets, OAuth client secrets and tokens: never inside the repo. */
+/** Channel assets (icon, cover, SEO rules): never inside the repo. */
 export function youtubeChannelsDir(): string {
   return join(scenewrightHome(), 'youtube', 'channels');
 }

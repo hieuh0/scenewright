@@ -152,7 +152,7 @@ Concat complete: <project_name>
   Scenes: N
 ```
 
-Next: `/sw-brand-logo` for intro, outro and logo, then `/sw-youtube-upload`.
+Next: `/sw-brand-logo` for intro, outro and logo, then `/sw-youtube-seo`.
 
 ## Common Issues
 

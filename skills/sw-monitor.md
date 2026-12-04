@@ -413,5 +413,5 @@ Print a compact status line to console each check so progress is visible:
 | All videos done | `/sw-concat` |
 | Need narration first | `/sw-gen-narrator` → `/sw-concat` |
 | Check quality | `/sw-review-video` or the review board (`/sw-review-board`) |
-| Upload to YouTube | `/sw-youtube-seo` → `/sw-youtube-upload` |
+| Prepare for YouTube | `/sw-youtube-seo`, then upload in YouTube Studio |
 | Queue paused or jobs failed | `/sw-doctor` |

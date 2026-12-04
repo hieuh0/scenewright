@@ -4,7 +4,6 @@ import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { buildCrossfadeFilter, computeCut, concatListLine, groupChainSegments } from '../src/post-production/clip-ops.js';
 import { buildCues, toSrt, toVtt, wrapSubtitleText } from '../src/post-production/subtitles.js';
-import { SunoClient, SunoError, SunoTimeoutError, clipFileName, type SunoConfig } from '../src/post-production/suno-client.js';
 import { overlayLines, overlayWindow } from '../src/post-production/text-overlays.js';
 import { buildTtsInvocation, TtsEngine, TtsUnavailableError, type TtsConfig } from '../src/post-production/tts.js';
 import { VoiceService, VoiceTemplateStore } from '../src/post-production/voice.js';
@@ -139,20 +138,19 @@ describe('OmniVoice TTS', () => {
   });
 });
 
-describe('TTS and music routes without the external tools', () => {
+describe('TTS routes without the external tools', () => {
   let app: FastifyInstance;
-  const saved = { python: process.env.TTS_PYTHON_BIN, key: process.env.SUNO_API_KEY, home: process.env.SCENEWRIGHT_HOME };
+  const saved = { python: process.env.TTS_PYTHON_BIN, home: process.env.SCENEWRIGHT_HOME };
 
   beforeEach(() => {
     process.env.TTS_PYTHON_BIN = 'python3.10-definitely-missing';
-    delete process.env.SUNO_API_KEY;
     process.env.SCENEWRIGHT_HOME = tempDir('sw-routes-');
     app = createTestApp();
   });
 
   afterEach(async () => {
     await app.close();
-    for (const [key, value] of [['TTS_PYTHON_BIN', saved.python], ['SUNO_API_KEY', saved.key], ['SCENEWRIGHT_HOME', saved.home]] as const) {
+    for (const [key, value] of [['TTS_PYTHON_BIN', saved.python], ['SCENEWRIGHT_HOME', saved.home]] as const) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }
@@ -164,52 +162,8 @@ describe('TTS and music routes without the external tools', () => {
     expect((JSON.parse(response.body) as { error: string }).error).toMatch(/python3.10-definitely-missing/);
   });
 
-  it('answers 503 when SUNO_API_KEY is not configured', async () => {
-    const response = await app.inject({ method: 'POST', url: '/music/generate', payload: { prompt: 'calm piano', custom_mode: false } });
-    expect(response.statusCode).toBe(503);
-    expect((JSON.parse(response.body) as { error: string }).error).toMatch(/SUNO_API_KEY/);
-  });
-
   it('validates voice template names and lists none initially', async () => {
     expect(json<unknown[]>(await app.inject({ method: 'GET', url: '/tts/templates' }), 200)).toEqual([]);
     expect((await app.inject({ method: 'GET', url: '/tts/templates/..%2Fetc' })).statusCode).toBe(400);
-  });
-});
-
-describe('Suno client', () => {
-  const config: SunoConfig = { apiKey: 'test-key', baseUrl: 'https://suno.test', model: 'V4', callbackUrl: 'http://127.0.0.1:8787/music/callback', pollIntervalMs: 1, pollTimeoutMs: 50 };
-
-  function fakeFetch(responses: unknown[], calls: { url: string; init: RequestInit | undefined }[]): typeof fetch {
-    return ((url: URL | string, init?: RequestInit) => {
-      calls.push({ url: String(url), init });
-      const body = responses.shift();
-      return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
-    }) as typeof fetch;
-  }
-
-  it('submits a custom-mode generation with the callback and bearer key', async () => {
-    const calls: { url: string; init: RequestInit | undefined }[] = [];
-    const client = new SunoClient(config, fakeFetch([{ code: 200, data: { taskId: 't-1' } }], calls));
-    expect(await client.generate({ prompt: '[Verse] ...', style: 'lo-fi', title: 'Night' })).toBe('t-1');
-    expect(calls[0]?.url).toBe('https://suno.test/api/v1/generate');
-    expect(JSON.parse(calls[0]?.init?.body as string)).toEqual({
-      model: 'V4', instrumental: false, customMode: true, prompt: '[Verse] ...', style: 'lo-fi', title: 'Night', callBackUrl: 'http://127.0.0.1:8787/music/callback',
-    });
-    expect((calls[0]?.init?.headers as Record<string, string>).Authorization).toBe('Bearer test-key');
-  });
-
-  it('polls until SUCCESS, and fails on FAILED, error envelopes and timeouts', async () => {
-    const calls: { url: string; init: RequestInit | undefined }[] = [];
-    const done = await new SunoClient(config, fakeFetch([{ code: 200, data: { status: 'PENDING' } }, { code: 200, data: { status: 'SUCCESS', response: { sunoData: [{ id: 'c1' }] } } }], calls), () => Promise.resolve()).pollTask('t-1');
-    expect(done.status).toBe('SUCCESS');
-    expect(calls[0]?.url).toBe('https://suno.test/api/v1/generate/record-info?taskId=t-1');
-    await expect(new SunoClient(config, fakeFetch([{ code: 200, data: { status: 'FAILED' } }], [])).pollTask('t')).rejects.toThrow(/failed/);
-    await expect(new SunoClient(config, fakeFetch([{ code: 429, msg: 'quota' }], [])).getCredits()).rejects.toThrow(SunoError);
-    const pending = Array.from({ length: 1000 }, () => ({ code: 200, data: { status: 'PENDING' } }));
-    await expect(new SunoClient(config, fakeFetch(pending, []), () => new Promise((r) => setTimeout(r, 5))).pollTask('t')).rejects.toThrow(SunoTimeoutError);
-  });
-
-  it('names downloaded clips safely', () => {
-    expect(clipFileName({ id: 'abcdef1234', title: 'Đêm / bão ../x' })).toBe('Đêm_bão_x_abcdef12.mp3');
   });
 });

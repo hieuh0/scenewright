@@ -55,12 +55,12 @@ lại bằng TypeScript.
 |---|---|---|---|
 | Ghép video, ghép theo độ dài thuyết minh | `services/post_process.py`, `/fk-concat*` | Chuyển thẳng (ffmpeg) | 06 |
 | Thuyết minh TTS, mẫu giọng, nhập giọng | `services/tts.py` (OmniVoice, Python 3.10) | Gọi OmniVoice qua tiến trình con như cũ | 06 |
-| Nhạc Suno | `services/suno.py`, `api/music.py` | Chuyển thẳng | 06 |
+| Nhạc Suno | `services/suno.py`, `api/music.py` | **Bỏ** (04/12, theo yêu cầu): không tạo nhạc. Phim nhận một file nhạc có sẵn (`music.path`) | 06 |
 | Chữ trên video, phụ đề | `/fk-gen-text-overlays`, `scripts/generate_subtitles.py` | Chuyển thẳng | 06 |
 | Review video bằng AI | `services/video_reviewer.py`, `api/reviews.py` | Chuyển thẳng | 06 |
 | Review board | `tools/review_board.html`, `review_server.py` | Gộp vào dashboard | 08 |
 | Thumbnail, logo kênh | `/fk-thumbnail`, `/fk-brand-logo` | Thumbnail tạo qua UI như ảnh thường; logo chuyển thẳng | 07 |
-| SEO và upload YouTube | `youtube/`, `/fk-youtube-*` | Chuyển thẳng (googleapis) | 07 |
+| SEO và upload YouTube | `youtube/`, `/fk-youtube-*` | SEO chuyển thẳng. **Bỏ upload** (04/12, theo yêu cầu): không OAuth, không lên lịch; người dùng tự upload trong YouTube Studio | 07 |
 
 ## Skill, công cụ
 

@@ -265,7 +265,7 @@ Pipeline complete for <project_name>
   Film:      ~/.scenewright/output/harbor_tales_1a2b3c4d/videos/<VID>/harbor_tales_ep1_final.mp4
   Failed:    0
 
-Next: /sw-brand-logo, /sw-youtube-seo, /sw-youtube-upload
+Next: /sw-brand-logo, /sw-youtube-seo, then upload in YouTube Studio
 ```
 
 ---
@@ -317,4 +317,4 @@ and watches it.
 | Add branding watermark | `/sw-brand-logo` |
 | Thumbnails | `/sw-thumbnail` |
 | Generate YouTube SEO | `/sw-youtube-seo` |
-| Upload to YouTube | `/sw-youtube-upload` |
+| Prepare for YouTube | `/sw-youtube-seo` (upload by hand in YouTube Studio) |

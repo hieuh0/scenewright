@@ -4,7 +4,6 @@ import { databasePath } from './config/paths.js';
 import { openDatabase } from './db/database.js';
 import { importFlowkit, type ImportReport } from './import/flowkit-import.js';
 import { runPairExtension } from './pair-extension-cli.js';
-import { authorizeChannel } from './publishing/youtube.js';
 import { runCli as runQueueCli } from './queue-cli.js';
 import { runSelfCheckCli } from './selfcheck-cli.js';
 
@@ -21,7 +20,6 @@ Commands:
   pair-extension [<id>]            Trust the Scenewright Chrome extension with this id (from chrome://extensions);
                                    without an id, show the paired id (or, before pairing, the unverified ids seen)
   selfcheck [--project <id>] [--json]  Check that the extension finds every Flow control it needs (no clicks)
-  youtube-auth <channel>           Authorise a YouTube channel (needs client_secrets.json in its channel directory)
   help                             Show this message
 `;
 
@@ -75,26 +73,11 @@ async function importCommand(args: string[]): Promise<number> {
   }
 }
 
-async function youtubeAuthCommand(args: string[]): Promise<number> {
-  const [channel] = args;
-  if (!channel) {
-    console.error('youtube-auth needs a channel name');
-    return 2;
-  }
-  const tokenPath = await authorizeChannel(channel, (url) => {
-    console.log(`Open this URL in a browser signed in to the channel's Google account:\n\n${url}\n`);
-  });
-  console.log(`Saved token: ${tokenPath}`);
-  return 0;
-}
-
 async function main(argv: string[]): Promise<number> {
   const [command, ...rest] = argv;
   switch (command) {
     case 'import-flowkit':
       return importCommand(rest);
-    case 'youtube-auth':
-      return youtubeAuthCommand(rest);
     case 'pair-extension': {
       const db = openDatabase(databasePath());
       try {

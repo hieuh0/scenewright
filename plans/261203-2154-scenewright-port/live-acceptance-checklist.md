@@ -1,7 +1,7 @@
 # Checklist nghiệm thu live (cần người theo dõi)
 
 Mọi mục dưới đây đã có code và test offline trên `main`. Mỗi mục chỉ được tính là
-xong khi chạy thật trên Flow (hoặc Suno, YouTube) với người theo dõi, đúng ràng buộc 6
+xong khi chạy thật trên Flow với người theo dõi, đúng ràng buộc 6
 và 7 của [plan](plan.md). Chi tiết kỹ thuật nằm ở các báo cáo trong `plans/reports/`.
 
 ## Chuẩn bị
@@ -102,17 +102,14 @@ Kiểm bằng `scenewright selfcheck` hoặc trong lần chạy thật, rồi s�
 - [ ] OmniVoice TTS: cài Python 3.10 cùng `omnivoice`, `torch`, `torchaudio`
       (thêm `faster-whisper` nếu nhập giọng với `transcribe: true`), hoặc đặt
       `TTS_PYTHON_BIN`. Rồi thử `POST /tts/templates` và `POST /videos/:id/narrate`.
-- [ ] Suno (tốn credit Suno): đặt `SUNO_API_KEY`, rồi thử `POST /music/generate`
-      và `POST /music/tasks/:id/download`.
 - [ ] Review bằng AI qua từng CLI định dùng (claude, agy, codex):
       `POST /videos/:id/review`.
 
 ## Phase 07: xuất bản
 
-- [ ] Đặt `client_secrets.json` (OAuth Desktop) vào
-      `~/.scenewright/youtube/channels/<channel>/`, chạy
-      `scenewright youtube-auth <channel>`, rồi upload một video ở chế độ riêng tư,
-      có tiêu đề, mô tả, tag và thumbnail.
+- [ ] Tạo thumbnail bằng `/sw-thumbnail` trên Flow thật (tốn credit), rồi ghép chữ
+      và logo kênh. Upload YouTube đã bỏ: tự upload phim, SEO và thumbnail trong
+      YouTube Studio.
 
 ## Phase 08: toàn quy trình
 

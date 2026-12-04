@@ -4,7 +4,6 @@ import {
   RoleEntrySchema,
   TextOverlayMapSchema,
   VoiceTemplateImportSchema,
-  YoutubeUploadSchema,
 } from '../src/index.js';
 
 describe('post-production and publishing schemas', () => {
@@ -27,9 +26,7 @@ describe('post-production and publishing schemas', () => {
     expect(VoiceTemplateImportSchema.safeParse({ name: '../x', audio_path: '/a.wav', ref_text: 't' }).success).toBe(false);
   });
 
-  it('uploads default to private and reject model slugs that look like flags', () => {
-    expect(YoutubeUploadSchema.parse({ video_path: '/v.mp4', title: 't' }).privacy_status).toBe('private');
-    expect(YoutubeUploadSchema.safeParse({ video_path: '/v.mp4', title: 't', privacy_status: 'friends' }).success).toBe(false);
+  it('reviewer roles reject model slugs that look like flags', () => {
     expect(RoleEntrySchema.safeParse({ provider: 'claude', model: '--dangerously-skip-permissions' }).success).toBe(false);
     expect(RoleEntrySchema.parse({ provider: 'codex' })).toEqual({ provider: 'codex', model: null, effort: null });
   });

@@ -388,7 +388,7 @@ Print each section with clear separators so they can copy individual parts.
 
 The server already saved a backup: `file` in the answer (`youtube_seo.json` in the
 video's folder under the project output dir). The primary output is the terminal
-print in Step 9. `/sw-youtube-upload` can reuse the title, description and tags.
+print in Step 9. Paste the title, description and tags into YouTube Studio when you upload.
 
 ## SEO Best Practices Reference
 

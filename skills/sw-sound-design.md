@@ -5,7 +5,7 @@ description: Multi-layer sound design and loudness mastering rules (voice, Foley
 
 # Sound Design & Audio Mastering — AI Cinematic Soundscapes
 
-Industry standards for multi-layer sound design, automated dynamic ducking, sub-bass rumble synthesis, and EBU R128 loudness mastering for Google Veo 3 (native clip audio), Scenewright TTS narration, Suno music, and AI cinematic productions.
+Industry standards for multi-layer sound design, automated dynamic ducking, sub-bass rumble synthesis, and EBU R128 loudness mastering for Google Veo 3 (native clip audio), Scenewright TTS narration, a music track you supply, and AI cinematic productions.
 
 ---
 
@@ -25,7 +25,7 @@ Every professional AI cinematic scene must be constructed from four independent 
 LAYER 1: NARRATOR / DIALOGUE ────► Center (Mid/Mono), Crisp clarity, High presence (+2.5dB to +3.5dB)
 LAYER 2: VEO 3 FOLEY & SFX ──────► Discrete impacts, Footsteps, Clashing steel, Bowstring release
 LAYER 3: AMBIENCE & ROOM TONE ──► Wind howling, Falling rain, Campfire crackle, Night cicadas
-LAYER 4: SCORE & SUB-BASS DRONE ─► Orchestral themes (Suno AI), War drums, 40-60Hz tactile rumble
+LAYER 4: SCORE & SUB-BASS DRONE ─► Orchestral themes (your music track), War drums, 40-60Hz tactile rumble
 ```
 
 ### Acoustic Balance Matrix:
@@ -35,7 +35,7 @@ LAYER 4: SCORE & SUB-BASS DRONE ─► Orchestral themes (Suno AI), War drums, 4
 | **Layer 1: Voice (Dialogue & Narration)** | Scenewright TTS (`/sw-gen-narrator`, voice templates from `/sw-gen-tts-template` or `/sw-import-voice`) | Story progression, emotional anchoring | `1.30 – 1.50` (+2.5dB to +3.5dB) |
 | **Layer 2: Foley & SFX (Physical Action)** | Veo 3 Native Audio / SFX Library | Physical weight, combat impact | `0.60 – 0.80` (When dialogue absent) |
 | **Layer 3: Ambience (World Acoustic)** | Veo 3 Background Audio / Field Recordings | Environmental scale & space | `0.20 – 0.30` (Auto-ducked during dialogue) |
-| **Layer 4: Score & Sub-Bass Drone** | Suno AI (`/sw-gen-music`) & Brown noise | Emotional pulse & visceral tension | `0.35 – 0.50` (Score), `0.60` (Bumper drone) |
+| **Layer 4: Score & Sub-Bass Drone** | Your music track (`music.path`) & Brown noise | Emotional pulse & visceral tension | `0.35 – 0.50` (Score), `0.60` (Bumper drone) |
 
 ---
 
@@ -51,7 +51,7 @@ When dialogue or voice narration is active, ambient sound and background music m
 curl -s -X POST http://127.0.0.1:8787/videos/<VID>/film -H 'Content-Type: application/json' \
   -d '{"orientation": "HORIZONTAL", "sfx_volume": 0.25, "narration_volume": 1.4, "music": {"path": "/abs/path/score.mp3", "volume": 0.4, "fade_in_s": 2, "fade_out_s": 3}}'
 ```
-Narration comes from `POST /videos/<VID>/narrate`; music from `/sw-gen-music` (`POST /music/tasks/<TASK_ID>/download` saves it into the project's `music/` folder).
+Narration comes from `POST /videos/<VID>/narrate`; music is a file you supply, passed to the film as `music.path` (an absolute path).
 
 ### FFmpeg Sidechain Ducking Formula (manual, optional):
 For a single clip outside the film endpoint, mix by hand:
@@ -88,7 +88,7 @@ Before final distribution on YouTube (Shorts or Long-form) or streaming platform
 - **Loudness Range (LRA):** `7.0 to 10.0 LU` (maintains cinematic dynamic range between whispers and explosions).
 
 ### Mastering Command via FFmpeg (manual, optional):
-The film endpoint does not loudness-normalize. Run this on the finished film before `/sw-youtube-upload`:
+The film endpoint does not loudness-normalize. Run this on the finished film before uploading it:
 ```bash
 ffmpeg -i input_master.mp4 \
   -af "loudnorm=I=-14:LRA=7:TP=-1.0" \

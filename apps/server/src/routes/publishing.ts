@@ -7,7 +7,6 @@ import {
   SeoRequestSchema,
   ThumbnailComposeSchema,
   ThumbnailJobRequestSchema,
-  YoutubeUploadSchema,
 } from '@scenewright/shared';
 import { outputRoot } from '../config/paths.js';
 import { HttpError, notFound, parseInput } from '../http/errors.js';
@@ -17,24 +16,19 @@ import { Semaphore } from '../media/semaphore.js';
 import { loadVideoWorkspace, requireFile } from '../post-production/workspace.js';
 import { listProjectEntities } from '../repositories/entity-repository.js';
 import { getProject } from '../repositories/project-repository.js';
-import { getVideo, updateVideo } from '../repositories/video-repository.js';
 import { resolveRole } from '../review/cli-providers.js';
 import { CliProviderError, CliRunner } from '../review/cli-runner.js';
 import { BrandAssetError, brandVideo, channelIcon } from '../publishing/brand.js';
-import { autoSchedule, ChannelRulesSchema, loadChannelRules, loadUploadHistory } from '../publishing/channel-rules.js';
+import { ChannelRulesSchema, loadChannelRules } from '../publishing/channel-rules.js';
 import { buildSeoMetadata, buildSeoPrompt, parseSeoDraft } from '../publishing/seo.js';
 import { composeThumbnail, queueThumbnailJob } from '../publishing/thumbnail.js';
-import { channelOAuthClient, channelStatus, googleYoutubeApi, UploadRejectedError, uploadVideo, YoutubeAuthError } from '../publishing/youtube.js';
 import type { RouteModule } from './route-module.js';
 
 const ChannelParamsSchema = z.object({ channel: ChannelNameSchema });
-const ScheduleSchema = z.strictObject({ count: z.number().int().min(1).max(50).default(1), is_short: z.boolean().default(true) });
 
 const PUBLISHING_ERRORS: readonly ErrorMapping[] = [
   { type: BrandAssetError, status: 400 },
   { type: CliProviderError, status: 502 },
-  { type: YoutubeAuthError, status: 409 },
-  { type: UploadRejectedError, status: 409 },
 ];
 
 /**
@@ -56,7 +50,7 @@ export function checkedOutputPath(path: string | undefined, extensions: readonly
   return full;
 }
 
-/** Thumbnails, channel branding, SEO metadata and YouTube upload. */
+/** Thumbnails, channel branding and SEO metadata. */
 export const publishingRoutes: RouteModule = (app) => {
   const cli = new CliRunner();
   const renderSlot = new Semaphore(1);
@@ -123,24 +117,6 @@ export const publishingRoutes: RouteModule = (app) => {
 
   app.get('/youtube/channels/:channel', async (request) => {
     const { channel } = parseInput(ChannelParamsSchema, request.params);
-    return { ...channelStatus(channel), rules: await loadChannelRules(channel) };
-  });
-
-  app.post('/youtube/channels/:channel/schedule', async (request) => {
-    const { channel } = parseInput(ChannelParamsSchema, request.params);
-    const input = parseInput(ScheduleSchema, request.body);
-    const slots = autoSchedule(await loadChannelRules(channel), await loadUploadHistory(channel), input.count, input.is_short);
-    return { channel, slots };
-  });
-
-  app.post('/youtube/channels/:channel/upload', async (request) => {
-    const { channel } = parseInput(ChannelParamsSchema, request.params);
-    const input = parseInput(YoutubeUploadSchema, request.body);
-    if (input.video_id && !getVideo(app.db, input.video_id)) throw notFound('Video');
-    const result = await call(async () => uploadVideo(channel, input, googleYoutubeApi(await channelOAuthClient(channel))));
-    if (input.video_id) {
-      updateVideo(app.db, input.video_id, { youtube_id: result.youtube_id, privacy: result.privacy_status, tags: result.tags.join(', ') });
-    }
-    return result;
+    return { channel, icon: channelIcon(channel), rules: await loadChannelRules(channel) };
   });
 };
