@@ -7,6 +7,7 @@ import {
   isChecked,
   isDisabled,
   isVisible,
+  nameOf,
   press,
   textOf,
   typeInto,
@@ -90,7 +91,12 @@ export class FlowPage {
 
   private one(selector: string, pattern: RegExp, what: string): HTMLElement {
     const hits = findAll(this.doc, selector, pattern);
-    if (hits.length !== 1) throw new FlowUiError(`${what}: expected 1 match, found ${hits.length}`);
+    if (hits.length !== 1) {
+      // Name what is there, so a label Flow changed can be read off the job's error.
+      const seen = [...this.doc.querySelectorAll(selector)].filter(isVisible).map((el) => JSON.stringify(nameOf(el).slice(0, 60)));
+      const visible = seen.length ? `; visible: ${[...new Set(seen)].slice(0, 8).join(', ')}` : '; nothing visible';
+      throw new FlowUiError(`${what}: expected 1 match, found ${hits.length}${hits.length === 0 ? visible : ''}`);
+    }
     return hits[0] as HTMLElement;
   }
 
