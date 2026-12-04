@@ -5,7 +5,7 @@ import type { ClickJobSpec } from '@scenewright/shared';
 import { reconcileClickJob, runClickJob } from '../src/content/click-driver.js';
 import { FlowPage } from '../src/flow/flow-page.js';
 import { labelsFor } from '../src/flow/labels.js';
-import { FakeFlow, PROJECT_URL, TestHost, installLayout, newId, type Media } from './fake-flow.js';
+import { FakeFlow, PROJECT_ID, PROJECT_URL, TestHost, installLayout, newId, type Media } from './fake-flow.js';
 
 const PIP: Media = { id: newId(), prompt: 'A fox in a yellow raincoat', title: 'Fox wearing yellow raincoat standing', width: 768, height: 1376, ingredients: 0 };
 const MIRA: Media = { id: newId(), prompt: 'An otter captain', title: 'Otter wearing jacket and cap', width: 768, height: 1376, ingredients: 0 };
@@ -202,6 +202,20 @@ describe('FlowPage', () => {
     expect(page.tileTitle(tileId)).toBe('Girl in yellow raincoat');
     expect(page.cardFor(tileId)?.tagName.toLowerCase()).toBe('flow-grid-tile-container');
     expect(page.tileTitle(PIP.id)).toBeNull();
+  });
+
+  it('opens a tile whose detail URL carries a different edit id and keeps the tile media id', async () => {
+    const tileId = '8a9ad19e-7e29-45b1-b6df-ae81f8e15f70';
+    const editId = '8b444756-603c-4261-b3ac-1896b61cc6ea';
+    document.body.insertAdjacentHTML(
+      'afterbegin',
+      `<flow-grid-tile-container role="group" aria-label="Girl in yellow raincoat"><img id="tile" alt="Tile" data-media-id="${tileId}" data-rect="0,0,150,270"></flow-grid-tile-container>`,
+    );
+    flow.$('#tile').addEventListener('click', () => window.history.pushState({}, '', `/project/${PROJECT_ID}/edit/${editId}`));
+    await page.openDetail(tileId);
+    expect(page.onDetailPage()).toBe(editId);
+    expect(page.detailMediaId()).toBe(tileId);
+    expect(page.readDetail([]).media_id).toBe(tileId);
   });
 
   it('refuses to locate Generate while covered or disabled', () => {

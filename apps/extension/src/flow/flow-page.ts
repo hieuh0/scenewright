@@ -44,6 +44,9 @@ const MENU_ITEM_SELECTOR = '[role="menuitem"], [role="menuitemradio"], [role="op
  * scripts, network requests or reCAPTCHA.
  */
 export class FlowPage {
+  /** The detail page this page opened, and the grid media id it was opened for. */
+  private opened: { url: string; mediaId: string } | null = null;
+
   constructor(
     readonly doc: Document,
     readonly labels: FlowLabels,
@@ -354,14 +357,42 @@ export class FlowPage {
 
   /** Open a result's /edit/<uuid> page through its link (navigation, not generation). */
   async openDetail(mediaId: string): Promise<void> {
-    if (this.onDetailPage() === mediaId) return;
+    if (this.detailMediaId() === mediaId) return;
     const element = this.resultElement(mediaId);
     if (!element) throw new FlowUiError(`Result ${mediaId} is not on the page`);
+    const before = this.onDetailPage();
     press(element);
-    if (!(await this.waitFor(() => this.onDetailPage() === mediaId, 8000))) {
-      throw new FlowUiError(`Detail page of ${mediaId} did not open`);
-    }
+    // The detail URL carries Flow's edit id, which differs from the tile's media id (seen 04/12).
+    const opened = await this.waitFor(() => {
+      const url = this.onDetailPage();
+      return url !== null && url !== before ? url : null;
+    }, 8000);
+    if (!opened) throw new FlowUiError(`Detail page of ${mediaId} did not open`);
     await this.sleep(800);
+    const shown = this.mainDetailMediaId();
+    if (shown !== null && shown !== mediaId) throw new FlowUiError(`Opened the detail page of ${shown}, not ${mediaId}`);
+    this.opened = { url: opened, mediaId };
+  }
+
+  /** The media id (grid tile id) of the detail page that is open, or null. */
+  detailMediaId(): string | null {
+    const url = this.onDetailPage();
+    if (!url) return null;
+    if (this.opened?.url === url) return this.opened.mediaId;
+    return this.mainDetailMediaId() ?? url;
+  }
+
+  /** The `data-media-id` of the largest visible image or video, the one the detail page shows. */
+  private mainDetailMediaId(): string | null {
+    const area = (el: Element) => {
+      const r = el.getBoundingClientRect();
+      return r.width * r.height;
+    };
+    const main = [...this.doc.querySelectorAll<HTMLElement>('img[data-media-id], video[data-media-id]')]
+      .filter(isVisible)
+      .sort((a, b) => area(b) - area(a))[0];
+    const id = main?.getAttribute('data-media-id') ?? '';
+    return MEDIA_ID.test(id) ? id : null;
   }
 
   async backToGrid(projectUrl: string): Promise<void> {
@@ -378,7 +409,7 @@ export class FlowPage {
    * expected prompts it shows verbatim, ingredient count and image size.
    */
   readDetail(expectedPrompts: readonly string[]): ObservedMedia {
-    const mediaId = this.onDetailPage();
+    const mediaId = this.detailMediaId();
     if (!mediaId) throw new FlowUiError('Not on a result detail page');
     const text = this.bodyText();
     const normalized = normalizePrompt(text);

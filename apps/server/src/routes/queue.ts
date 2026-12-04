@@ -12,8 +12,8 @@ import {
 import { outputRoot } from '../config/paths.js';
 import { HttpError, notFound, parseInput } from '../http/errors.js';
 import { idParam } from '../http/params.js';
-import { getAgentBatch, listAgentBatches } from '../repositories/agent-batch-repository.js';
-import { getQueueJob, insertQueueJob, listQueueJobs } from '../repositories/queue-job-repository.js';
+import { getAgentBatch, listAgentBatches, reopenSentBatch } from '../repositories/agent-batch-repository.js';
+import { getQueueJob, insertQueueJob, listQueueJobs, reopenSubmittedJob } from '../repositories/queue-job-repository.js';
 import { checkExtensionOrigin, isExtensionId, pairingStatus, recordUnpairedExtension } from '../repositories/extension-pin-repository.js';
 import { updateQueueConfig } from '../repositories/queue-state-repository.js';
 import { QueueCoordinator, type ExtensionConnection } from '../queue/coordinator.js';
@@ -109,6 +109,20 @@ export const queueRoutes: RouteModule = (app) => {
     return reply.code(201).send(copy);
   });
 
+  /**
+   * A person decided to look on Flow for a failed job that was already
+   * submitted, instead of generating it again: it is reconciled, never resent.
+   * A job sent in a Flow Agent batch is reconciled through its batch.
+   */
+  app.post('/jobs/:id/reconcile', (request, reply) => {
+    const job = getQueueJob(app.db, idParam(request.params));
+    if (!job) throw notFound('Job');
+    if (job.batch_id) throw new HttpError(409, `Reconcile its batch: POST /batches/${job.batch_id}/reconcile`);
+    if (!reopenSubmittedJob(app.db, job.id)) throw new HttpError(409, 'Only a failed job that reached Flow (submit intent recorded) can be reconciled; use retry otherwise');
+    queue.kick();
+    return reply.code(202).send(getQueueJob(app.db, job.id));
+  });
+
   /** The local file of an upload job, fetched by the extension while the job runs. */
   app.get('/jobs/:id/upload-file', (request, reply) => {
     const job = getQueueJob(app.db, idParam(request.params));
@@ -124,6 +138,16 @@ export const queueRoutes: RouteModule = (app) => {
     const batch = getAgentBatch(app.db, idParam(request.params));
     if (!batch) throw notFound('Batch');
     return { ...batch, jobs: listQueueJobs(app.db, { batch_id: batch.id }) };
+  });
+
+  /** Look on Flow for what a sent batch made, instead of sending it again (see the job route). */
+  app.post('/batches/:id/reconcile', (request, reply) => {
+    const batch = getAgentBatch(app.db, idParam(request.params));
+    if (!batch) throw notFound('Batch');
+    const reopened = reopenSentBatch(app.db, batch.id);
+    if (reopened === null) throw new HttpError(409, 'Only a finished batch whose message reached Flow (send intent recorded) can be reconciled');
+    queue.kick();
+    return reply.code(202).send({ ...getAgentBatch(app.db, batch.id), jobs: listQueueJobs(app.db, { batch_id: batch.id }), reopened_jobs: reopened });
   });
 
   /**

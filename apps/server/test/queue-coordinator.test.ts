@@ -799,3 +799,41 @@ describe('agent batch timeouts and ceilings', () => {
     for (const item of batch.items) expect(await getJob(env.app, item.job_id)).toMatchObject({ status: 'FAILED', error_code: 'CREDIT_CEILING', submit_intent_at: null });
   });
 });
+
+describe('reconciling a unit that failed after it reached Flow', () => {
+  it('reopens a sent agent batch for reconcile instead of sending it again', async () => {
+    await queueReferences('agent', [entity('Pip').id]);
+    const ext = await connect('ext-1');
+    await vi.waitFor(() => expect(ext.of('batch.assign')).toHaveLength(1));
+    const batch = ext.of('batch.assign')[0]!.batch;
+    await env.app.queue.receive(ext, { type: 'batch.send_intent', batch_id: batch.batch_id, visible_cost: null, known_media_ids: [uuid(10)] });
+    await env.app.queue.receive(ext, { type: 'batch.failed', batch_id: batch.batch_id, code: 'DOWNLOAD_FAILED', message: 'Detail page did not open' });
+    expect((await getJob(env.app, batch.items[0]!.job_id)).status).toBe('FAILED');
+
+    const reopened = json<{ status: string; reopened_jobs: number }>(
+      await env.app.inject({ method: 'POST', url: `/batches/${batch.batch_id}/reconcile` }),
+      202,
+    );
+    expect(reopened).toMatchObject({ status: 'SENT', reopened_jobs: 1 });
+    await vi.waitFor(() => expect(ext.of('batch.reconcile')).toHaveLength(1));
+    expect(ext.of('batch.reconcile')[0]).toMatchObject({ known_media_ids: [uuid(10)] });
+    expect(ext.of('batch.assign')).toHaveLength(1); // never sent again
+    // A job of a batch is reconciled through its batch.
+    const viaJob = await env.app.inject({ method: 'POST', url: `/jobs/${batch.items[0]!.job_id}/reconcile` });
+    expect(viaJob.statusCode).toBe(409);
+  });
+
+  it('refuses to reconcile what never reached Flow, and reopens a submitted click job', async () => {
+    const [job] = await queueReferences('click', [entity('Pip').id]);
+    const ext = await connect('ext-1');
+    await vi.waitFor(() => expect(ext.of('job.assign')).toHaveLength(1));
+    expect((await env.app.inject({ method: 'POST', url: `/jobs/${job!.id}/reconcile` })).statusCode).toBe(409);
+    await env.app.queue.receive(ext, submitIntent(job!.id));
+    await env.app.queue.receive(ext, { type: 'job.failed', job_id: job!.id, code: 'DOWNLOAD_FAILED', message: 'Detail page did not open', failure_text: null });
+    expect((await getJob(env.app, job!.id)).status).toBe('FAILED');
+
+    expect((await env.app.inject({ method: 'POST', url: `/jobs/${job!.id}/reconcile` })).statusCode).toBe(202);
+    await vi.waitFor(() => expect(ext.of('job.reconcile')).toHaveLength(1));
+    expect(ext.of('job.assign')).toHaveLength(1);
+  });
+});

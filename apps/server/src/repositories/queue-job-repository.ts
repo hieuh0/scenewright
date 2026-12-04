@@ -290,3 +290,20 @@ export function liveJobsWithoutIntent(db: Database): QueueJob[] {
     .all() as QueueJobRow[];
   return rows.map(toJob);
 }
+
+/**
+ * A person asked to look again for a failed job that reached Flow (its submit
+ * intent is recorded): it becomes live without a worker, so the dispatcher
+ * reconciles it against Flow and never submits it again.
+ */
+export function reopenSubmittedJob(db: Database, id: string): boolean {
+  return (
+    db
+      .prepare(
+        `UPDATE provider_job SET status = 'RUNNING', error_code = NULL, error_message = NULL, claimed_by = NULL,
+           lease_expires_at = NULL, progress_message = 'reopened for reconcile', updated_at = @now
+         WHERE id = @id AND status = 'FAILED' AND submit_intent_at IS NOT NULL`,
+      )
+      .run({ id, now: nowIso() }).changes === 1
+  );
+}

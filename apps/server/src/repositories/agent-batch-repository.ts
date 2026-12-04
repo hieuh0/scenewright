@@ -156,3 +156,29 @@ export function openBatchesWithoutIntent(db: Database): AgentBatch[] {
     .all() as AgentBatchRow[];
   return rows.map(toBatch);
 }
+
+/**
+ * Reopen a finished batch whose message reached Flow (send intent recorded) so
+ * the dispatcher reconciles it: its failed jobs become live again and nothing
+ * is sent twice. Returns the number of jobs reopened, or null when the batch
+ * was never sent.
+ */
+export function reopenSentBatch(db: Database, id: string): number | null {
+  return db.transaction(() => {
+    const now = nowIso();
+    const changed = db
+      .prepare(
+        `UPDATE agent_batch SET status = 'SENT', claimed_by = NULL, lease_expires_at = NULL, updated_at = @now
+         WHERE id = @id AND status IN ('FAILED','DONE') AND send_intent_at IS NOT NULL`,
+      )
+      .run({ id, now }).changes;
+    if (changed !== 1) return null;
+    return db
+      .prepare(
+        `UPDATE provider_job SET status = 'RUNNING', error_code = NULL, error_message = NULL, claimed_by = NULL,
+           lease_expires_at = NULL, progress_message = 'reopened for reconcile', updated_at = @now
+         WHERE batch_id = @id AND status = 'FAILED' AND submit_intent_at IS NOT NULL`,
+      )
+      .run({ id, now }).changes;
+  })();
+}

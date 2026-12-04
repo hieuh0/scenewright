@@ -38,7 +38,9 @@ Conventions:
 | `GET /jobs/:id` | One job |
 | `POST /jobs/:id/cancel` | Cancel a job that Flow does not have yet (409 once submitted: it will be reconciled) |
 | `POST /jobs/:id/retry` | `{"driver": "click"}` (default) or `{"driver": "agent"}` for image jobs; a person decides to retry a FAILED or CANCELLED job |
+| `POST /jobs/:id/reconcile` | A failed job that already reached Flow (submit intent recorded): look for its result on Flow and download it instead of generating again. 409 for a job sent in a batch (use its batch) or never submitted |
 | `GET /batches` / `GET /batches/:id` | Flow Agent batches with their message, verification and jobs |
+| `POST /batches/:id/reconcile` | A finished batch whose message reached Flow: reopen its failed jobs and reconcile against Flow, never sending again |
 | `POST /selfcheck` | `{"project_id": "<PID>"}` optional; asks the extension to check the Flow tab's controls (no clicks). 409 when the extension is not connected |
 | `GET /selfcheck` | Latest self-check: `status` (`pending`, `done`, `expired`) and its `result` |
 | `GET /extension/pairing?id=<extension id>` | `{paired, trusted}`: whether any extension is paired and whether it is this id (the extension uses it to show "not paired" instead of "server not reachable") |
