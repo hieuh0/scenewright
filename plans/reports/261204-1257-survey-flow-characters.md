@@ -38,4 +38,4 @@ Trang nhân vật có:
   - Nút `Add to character`.
 - `Done` để lưu nhân vật.
 
-Ở lần bấm này, cấu trúc hộp chọn ảnh dùng `mat-dialog-container` > `flow-add-menu-popover-content`, gồm `flow-add-menu-asset-list` và `flow-add-menu-detail-pane`.
+Hộp "Select a voice" dùng chung khung với hộp chọn ảnh: `mat-dialog-container` > `flow-add-menu-popover-content`, gồm `flow-add-menu-asset-list` và `flow-add-menu-detail-pane`.
