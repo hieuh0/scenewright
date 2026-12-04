@@ -178,6 +178,8 @@ export function queueSceneImages(
             target: { type: 'scene', scene_id: scene.id, slot: 'image' },
             model_label: modelLabel,
             source: { name: `scene ${parent?.display_order ?? ''}`.trim(), title: parentAsset.title, media_id: parentAsset.media_id },
+            // The edit page takes character mentions too (seen 04/12).
+            ingredients: withMentionedCharacters(db, video.project_id, prompt),
           },
         }),
       );

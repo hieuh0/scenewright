@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Entity, FlowCharacter, Project, QueueJob } from '@scenewright/shared';
+import type { Entity, FlowCharacter, Project, QueueJob, Scene } from '@scenewright/shared';
 import { json } from './helpers.js';
 import { FakeExtension, createQueueTestEnv, getJob, observed, seedProject, seedVideo, uuid, writePng, type QueueTestEnv } from './queue-helpers.js';
 
@@ -165,6 +165,19 @@ describe('Flow characters', () => {
     await env.app.queue.receive(ext, { type: 'job.failed', job_id: frames.queued[0]!.id, code: 'TIMEOUT', message: 'test', failure_text: null });
     await vi.waitFor(() => expect(ext.of('batch.assign')).toHaveLength(1));
     expect(ext.of('batch.assign')[0]!.batch.characters).toEqual(['Pip']);
+
+    // An edit of that image (a CONTINUATION scene) carries the mention as well.
+    const edit = json<Scene>(
+      await env.app.inject({
+        method: 'POST',
+        url: `/videos/${video.id}/scenes`,
+        payload: { prompt: '@Pip now holds a lantern', chain_type: 'CONTINUATION', parent_scene_id: scenes[0]!.id, character_names: [] },
+      }),
+      201,
+    );
+    const edits = json<Queued>(await post(`/videos/${video.id}/scene-images`, { orientation: 'VERTICAL', driver: 'click', scene_ids: [edit.id] }), 202);
+    expect(edits.queued[0]).toMatchObject({ kind: 'edit_image' });
+    expect((edits.queued[0]!.extra as { ingredients: unknown[] }).ingredients).toEqual([pip]);
   });
 });
 
