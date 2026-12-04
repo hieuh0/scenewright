@@ -1,5 +1,5 @@
 import type { ExtensionMessage, QueuePause, ServerMessage } from '@scenewright/shared';
-import type { BackgroundRequest, ContentRequest, FetchUploadResponse, LocateResponse, UnitIds } from '../runtime-messages.js';
+import type { BackgroundRequest, ContentRequest, FetchUploadResponse, LocateResponse, RealClickTarget, UnitIds } from '../runtime-messages.js';
 import { isRunnable } from '../runtime-messages.js';
 import { chromeDebugger, guardInput, pressEnter, withInputDebugger } from './cdp-input.js';
 import { DownloadWatcher } from './downloads.js';
@@ -163,7 +163,7 @@ const NOT_RUNNING = 'not the tab and page running this work (it was aborted, los
  * again before every input event: once the unit is aborted, lost or ended,
  * nothing more is pressed.
  */
-async function realInput(tab: chrome.tabs.Tab | undefined, kind: 'click' | 'key', doc: string, ids: UnitIds, run: string) {
+async function realInput(tab: chrome.tabs.Tab | undefined, kind: 'click' | 'key', doc: string, ids: UnitIds, run: string, target: RealClickTarget = 'submit') {
   if (!tab?.id || !tab.url) return { ok: false as const, code: 'DEBUGGER_FAILED' as const, message: 'no Flow tab' };
   const tabId = tab.id;
   if (!work.runs(tabId, doc, ids)) return { ok: false as const, code: 'DEBUGGER_FAILED' as const, message: NOT_RUNNING };
@@ -178,7 +178,7 @@ async function realInput(tab: chrome.tabs.Tab | undefined, kind: 'click' | 'key'
     }
     // Positions are computed only now, with the debugger attached: Chrome's bar moves the page.
     await sleep(400);
-    const located = await chrome.tabs.sendMessage<BackgroundRequest, LocateResponse>(tabId, { kind: 'locate', target: 'submit', ids, run });
+    const located = await chrome.tabs.sendMessage<BackgroundRequest, LocateResponse>(tabId, { kind: 'locate', target, ids, run });
     if (!located.ok) throw new Error(located.error);
     const plan = planHumanClick(located.rect, located.viewport, lastPointer);
     await runClickPlan(send, plan, sleep);
@@ -222,7 +222,7 @@ async function handleContent(request: ContentRequest, sender: chrome.runtime.Mes
       return awaitDecision(`batch:${request.message.batch_id}`, request.message);
     }
     case 'real-click':
-      return realInput(tab, 'click', request.doc, request.ids, request.run);
+      return realInput(tab, 'click', request.doc, request.ids, request.run, request.target);
     case 'real-key':
       return realInput(tab, 'key', request.doc, request.ids, request.run);
     case 'download-begin':

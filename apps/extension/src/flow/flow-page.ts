@@ -221,6 +221,16 @@ export class FlowPage {
     return { x: r.x, y: r.y, width: r.width, height: r.height };
   }
 
+  /** Where a real click on a detail page's Download button must land; throws if it is disabled or covered. */
+  downloadRect(): PageRect {
+    const button = this.one(CONTROL_SELECTOR, this.labels.downloadMedia, 'Download media button');
+    if (isDisabled(button)) throw new FlowUiError('Download button is disabled');
+    const r = button.getBoundingClientRect();
+    const hit = this.doc.elementFromPoint?.(r.x + r.width / 2, r.y + r.height / 2);
+    if (!hit || !(hit === button || button.contains(hit))) throw new FlowUiError('Download button is covered');
+    return { x: r.x, y: r.y, width: r.width, height: r.height };
+  }
+
   // ------------------------------------------------------------ settings
 
   settingsOpen(): boolean {
@@ -601,7 +611,7 @@ export class FlowPage {
    * where the card has one, else from the result's detail page (grid tiles have
    * no menu button, seen 04/12). Either way a size option is picked when offered.
    */
-  async startDownload(mediaId: string, kind: 'image' | 'video'): Promise<void> {
+  async startDownload(mediaId: string, kind: 'image' | 'video', realPress?: () => Promise<{ ok: boolean; message?: string }>): Promise<void> {
     const sizePattern = kind === 'video' ? this.labels.downloadVideo : this.labels.downloadImage;
     const card = this.cardFor(mediaId);
     const more = card ? findAll(card, CONTROL_SELECTOR, this.labels.moreOptions)[0] : undefined;
@@ -610,9 +620,15 @@ export class FlowPage {
       const button = this.one(CONTROL_SELECTOR, this.labels.downloadMedia, 'Download media button');
       if (!(await this.waitFor(() => !isDisabled(button), 5000))) throw new FlowUiError('Download media button stays disabled');
       await this.sleep(500);
-      press(button);
+      if (realPress) {
+        // Chrome blocks a second download a page starts without a real click.
+        const pressed = await realPress();
+        if (!pressed.ok) throw new FlowUiError(`Download click failed: ${pressed.message ?? 'refused'}`);
+      } else {
+        press(button);
+      }
       let size = await this.waitFor(() => findAll(this.doc, MENU_ITEM_SELECTOR, sizePattern)[0], 3000);
-      if (!size && !this.openMenuItems().length) {
+      if (!size && !realPress && !this.openMenuItems().length) {
         // Seen 04/12: a press on a freshly shown detail page was sometimes ignored. A second
         // press at most starts a second download, and only the first is taken.
         press(button);

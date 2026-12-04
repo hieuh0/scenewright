@@ -90,7 +90,7 @@ chrome.runtime.onMessage.addListener((request: BackgroundRequest, _sender, sendR
         hostFor(run).send({ type: 'warning', kind: restriction.kind, text: restriction.text, ...run.ids });
         throw new Error(`Flow warning visible (${restriction.kind}); not clicking`);
       }
-      const rect = page.submitRect();
+      const rect = request.target === 'download' ? page.downloadRect() : page.submitRect();
       response = { ok: true, rect, viewport: { width: window.innerWidth, height: window.innerHeight } };
     } catch (error) {
       response = { ok: false, error: (error as Error).message };

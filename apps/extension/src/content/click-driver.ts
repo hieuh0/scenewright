@@ -91,7 +91,7 @@ async function deliver(run: JobRun, media: ObservedMedia): Promise<void> {
     return;
   }
   const kind = VIDEO_KINDS.has(spec.kind) ? 'video' : 'image';
-  const result = await host.download(kind, () => page.startDownload(media.media_id, kind), DOWNLOAD_TIMEOUT_MS);
+  const result = await host.download(kind, () => page.startDownload(media.media_id, kind, () => host.realClick('download')), DOWNLOAD_TIMEOUT_MS);
   if (!result.ok) {
     run.fail('DOWNLOAD_FAILED', `Generated as ${media.media_id} but the download failed: ${result.error}`);
     return;

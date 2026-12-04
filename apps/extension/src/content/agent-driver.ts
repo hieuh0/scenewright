@@ -159,7 +159,7 @@ export async function downloadBatchItems(
         await page.backToGrid(batch.flow_project_url);
       }
       const kind = item.kind === 'i2v' || item.kind === 'r2v' || item.kind === 't2v' ? 'video' : 'image';
-      const result = await host.download(kind, () => page.startDownload(item.media_id, kind), DOWNLOAD_TIMEOUT_MS);
+      const result = await host.download(kind, () => page.startDownload(item.media_id, kind, () => host.realClick('download')), DOWNLOAD_TIMEOUT_MS);
       if (result.ok) host.send({ type: 'job.downloaded', job_id: item.job_id, media, file_path: result.path });
       else host.send({ type: 'job.failed', job_id: item.job_id, code: 'DOWNLOAD_FAILED', message: result.error, failure_text: null });
     } catch (error) {

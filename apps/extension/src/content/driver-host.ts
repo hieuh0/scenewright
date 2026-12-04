@@ -1,5 +1,6 @@
 import type { ExtensionMessage, JobErrorCode } from '@scenewright/shared';
 import { FlowUiError, type Clock, type FlowPage } from '../flow/flow-page.js';
+import type { RealClickTarget } from '../runtime-messages.js';
 
 export type RealInputResult = { ok: true } | { ok: false; code: 'DEBUGGER_CANCELED' | 'DEBUGGER_FAILED'; message: string };
 export type DownloadResult = { ok: true; path: string } | { ok: false; error: string };
@@ -21,7 +22,7 @@ export interface DriverHost {
   submitIntent(message: SubmitIntent): Promise<Decision>;
   sendIntent(message: SendIntent): Promise<Decision>;
   /** Real click on Generate through chrome.debugger (positions computed after attach). */
-  realClick(target: 'submit'): Promise<RealInputResult>;
+  realClick(target: RealClickTarget): Promise<RealInputResult>;
   /** Real key press in the focused element through chrome.debugger. */
   realKey(key: 'Enter'): Promise<RealInputResult>;
   /** Run `start` (which opens Flow's download menu) and wait for Chrome to save that `media` file from Flow. */
