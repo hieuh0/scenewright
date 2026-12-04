@@ -41,7 +41,7 @@ function parseRequest(data: unknown): SelfCheckRequest | null {
   if (typeof id !== 'string' || !/^[\w-]{1,128}$/.test(id)) return null;
   if (url !== null && (typeof url !== 'string' || !PROJECT_URL.test(url))) return null;
   const raw = (data as Record<string, unknown>).open ?? [];
-  if (!Array.isArray(raw) || raw.length > 4 || !raw.every((name) => typeof name === 'string' && name.length > 0 && name.length <= 120)) return null;
+  if (!Array.isArray(raw) || raw.length > 8 || !raw.every((name) => typeof name === 'string' && name.length > 0 && name.length <= 200)) return null;
   return { id, flow_project_url: url, open: raw as string[] };
 }
 

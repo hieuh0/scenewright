@@ -1,5 +1,5 @@
 import { SURVEY_FORBIDDEN, type ControlCheck, type ControlGroup, type ControlNeed, type SelfCheckReport } from '@scenewright/shared';
-import { CONTROL_SELECTOR, TEXTBOX_SELECTOR, findAll, isVisible, nameOf, press, textOf } from './dom.js';
+import { CONTROL_SELECTOR, TEXTBOX_SELECTOR, findAll, isVisible, nameOf, press, textOf, typeInto } from './dom.js';
 import type { Clock, FlowPage } from './flow-page.js';
 
 /**
@@ -254,6 +254,11 @@ function inventory(doc: Document): NonNullable<SelfCheckReport['inventory']> {
     headings: [...headings],
     dialogs,
     dialog_outlines: dialogOutlines,
+    // The prompt box's structure: mentions and attachment chips show up here.
+    composer_outline: [...doc.querySelectorAll(TEXTBOX_SELECTOR)]
+      .filter((el) => isVisible(el) && el.getAttribute('contenteditable') === 'true')
+      .slice(0, 2)
+      .map((el) => outline(el, 0).slice(0, 4000)),
   };
 }
 
@@ -320,8 +325,21 @@ export async function runSelfCheck(
  */
 async function openForSurvey(page: FlowPage, clock: Clock, open: string[]): Promise<void> {
   for (const name of open) {
-    if (SURVEY_FORBIDDEN.test(name)) throw new Error(`A survey does not press "${name}"`);
     if (page.restriction()) throw new Error('Flow shows a warning; the survey pressed nothing more');
+    if (name.startsWith('type:')) {
+      // Typed into the prompt box only; a survey never presses Generate.
+      typeInto(page.composer(), name.slice('type:'.length));
+      await clock.sleep(2_000);
+      continue;
+    }
+    if (name === 'key:Escape') {
+      const target = page.doc.activeElement ?? page.doc.body;
+      target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
+      target.dispatchEvent(new KeyboardEvent('keyup', { key: 'Escape', code: 'Escape', bubbles: true }));
+      await clock.sleep(1_000);
+      continue;
+    }
+    if (SURVEY_FORBIDDEN.test(name)) throw new Error(`A survey does not press "${name}"`);
     const exact = (el: Element) => isVisible(el) && nameOf(el).trim() === name;
     let hits: HTMLElement[] = [];
     await page.waitFor(() => (hits = [...page.doc.querySelectorAll<HTMLElement>(CONTROL_SELECTOR)].filter(exact)).length > 0, 5_000, 250);

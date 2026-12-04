@@ -110,7 +110,9 @@ describe('self-check API', () => {
     for (const name of ['Start generation', 'Create', 'Delete', 'Download media', 'Send', 'Save']) {
       expect((await post('/selfcheck', { open: [name] })).statusCode, name).toBe(400);
     }
-    expect((await post('/selfcheck', { open: ['a', 'b', 'c', 'd', 'e'] })).statusCode).toBe(400);
+    expect((await post('/selfcheck', { open: Array(9).fill('a') })).statusCode).toBe(400);
+    // Typing into the prompt box and Escape are allowed steps, whatever the text says.
+    expect((await post('/selfcheck', { open: ['type:@', 'key:Escape', 'type:send it'] })).statusCode).toBe(202);
   });
 
   it('validates the long-poll wait', async () => {

@@ -80,8 +80,10 @@ export const SelfCheckReportSchema = z.object({
       dialogs: z.array(z.string().max(3000)).max(5).optional(),
       /** Structure of the first open dialog: tags and attributes only, long values redacted. */
       dialog_outlines: z.array(z.string().max(6000)).max(1).optional(),
+      /** Structure of the visible prompt boxes, so mentions and chips can be read. */
+      composer_outline: z.array(z.string().max(4000)).max(2).optional(),
       /** Controls pressed, in order, before the page was read (a survey); empty for a plain check. */
-      opened: z.array(z.string().max(120)).max(4).optional(),
+      opened: z.array(z.string().max(200)).max(8).optional(),
     })
     .optional(),
   /** True when every required control was found and Flow shows no warning. */
@@ -96,9 +98,20 @@ export type SelfCheckReport = z.infer<typeof SelfCheckReportSchema>;
  * content is refused here and again in the extension.
  */
 export const SURVEY_FORBIDDEN = /generat|submit|send|delete|remove|trash|download|upload|share|publish|sign out|log out|^(create|save|done|ok|confirm|apply|continue)$/i;
+/**
+ * Survey steps, in order: a control name to press, `type:<text>` to type into
+ * the prompt box (never submitted), or `key:Escape` to close a menu.
+ */
 export const SurveyOpenSchema = z
-  .array(z.string().trim().min(1).max(120).refine((name) => !SURVEY_FORBIDDEN.test(name), 'a survey only opens views and panels'))
-  .max(4);
+  .array(
+    z
+      .string()
+      .trim()
+      .min(1)
+      .max(200)
+      .refine((step) => /^(type:|key:Escape$)/.test(step) || !SURVEY_FORBIDDEN.test(step), 'a survey only opens views and panels'),
+  )
+  .max(8);
 
 /** Either a report, or why the extension could not produce one (no tab, unreachable content script). */
 export const SelfCheckResultBodySchema = z
