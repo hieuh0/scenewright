@@ -1,23 +1,25 @@
 # Checklist nghiệm thu live (cần người theo dõi)
 
+Lần chạy 04/12/2026: xem [nhật ký](../reports/261204-0832-live-acceptance-run-log.md) cho kết quả và cách sửa từng mục.
+
 Mọi mục dưới đây đã có code và test offline trên `main`. Mỗi mục chỉ được tính là
 xong khi chạy thật trên Flow với người theo dõi, đúng ràng buộc 6
 và 7 của [plan](plan.md). Chi tiết kỹ thuật nằm ở các báo cáo trong `plans/reports/`.
 
 ## Chuẩn bị
 
-- [ ] `pnpm install && pnpm -r build`, chạy server: `node apps/server/dist/index.js`
+- [x] `pnpm install && pnpm -r build`, chạy server: `node apps/server/dist/index.js`
       (cổng `SCENEWRIGHT_PORT`, mặc định 8787).
-- [ ] Nạp `apps/extension/dist` dạng unpacked trong Chrome. Chrome chấp nhận
+- [x] Nạp `apps/extension/dist` dạng unpacked trong Chrome. Chrome chấp nhận
       extension, badge và thông báo hoạt động.
-- [ ] Ghép cặp extension: mở `chrome://extensions`, bật Developer mode, chép ID của
+- [x] Ghép cặp extension: mở `chrome://extensions`, bật Developer mode, chép ID của
       Scenewright, rồi chạy `scenewright pair-extension <id>` (hoặc khởi động server
       với `SCENEWRIGHT_EXTENSION_ID=<id>`). `GET /queue` phải báo
       `extension_connected: true`. Nạp extension từ thư mục khác thì ID đổi và phải
       ghép lại.
 - [ ] Request có `Host: evil.example:8787` bị từ chối với mã 421. Nếu chạy dashboard
       bằng Vite dev, khởi động API với `SCENEWRIGHT_DASHBOARD_DEV=1`.
-- [ ] File Flow tải về khớp bộ lọc tải xuống (gốc Flow, `blob:` của Flow,
+- [x] File Flow tải về khớp bộ lọc tải xuống (gốc Flow, `blob:` của Flow,
       `storage.googleapis.com`, `*.googleusercontent.com`, `labs.google`, hoặc referrer
       là Flow). Nếu không khớp, job báo không tìm thấy file; sửa
       `apps/extension/src/background/downloads.ts`.
@@ -26,27 +28,27 @@ và 7 của [plan](plan.md). Chi tiết kỹ thuật nằm ở các báo cáo tr
 - [ ] Captcha chỉ hiện trong iframe reCAPTCHA (không có chữ trên trang chính) có được
       phát hiện không. Nếu không, ghi lại để quyết cách phát hiện mà vẫn giữ ràng
       buộc 2.
-- [ ] Khai giá credit ước tính cho từng model qua `PATCH /queue/config`
+- [x] Khai giá credit ước tính cho từng model qua `PATCH /queue/config`
       (`credit_cost_estimates`). Chưa khai thì mọi lệnh tạo bị chặn với
       `CREDIT_COST_UNKNOWN`. Đây là chủ ý, do ràng buộc 7.
-- [ ] `scenewright selfcheck` với tab Flow đang mở, rồi lặp lại khi mở bảng
+- [x] `scenewright selfcheck` với tab Flow đang mở, rồi lặp lại khi mở bảng
       settings và khi mở Flow Agent. Mọi nút cần dùng báo `found`.
-- [ ] Server nhận kết quả selfcheck, tức Chrome có gửi header
+- [x] Server nhận kết quả selfcheck, tức Chrome có gửi header
       `Origin: chrome-extension://<id>` trong POST trả kết quả.
-- [ ] Hàng đợi không tự dừng ngay khi mở Flow. Nếu dừng vì mẫu `captcha` khớp với
+- [x] Hàng đợi không tự dừng ngay khi mở Flow. Nếu dừng vì mẫu `captcha` khớp với
       dòng chữ "protected by reCAPTCHA" cố định trên trang, cần thu hẹp mẫu trong
       `apps/extension/src/flow/labels.ts`.
 
 ## Phase 03: hàng đợi và driver `click`
 
-- [ ] Driver `click` tạo 3 ảnh cách nhau vài phút, khi thanh thông báo debug đang
+- [x] Driver `click` tạo 3 ảnh cách nhau vài phút, khi thanh thông báo debug đang
       hiện, không có cảnh báo.
 - [ ] Tắt extension giữa lúc job đang chạy rồi bật lại: job được đối soát trên lưới
       thật và không bị tạo trùng.
 
 ## Phase 03b: driver `agent`
 
-- [ ] Một lô 10 ảnh scene của project mẫu (2 nhân vật) được gửi bằng một lần nhấn
+- [x] Một lô 10 ảnh scene của project mẫu (2 nhân vật) được gửi bằng một lần nhấn
       Enter. Đối chiếu đạt 10/10, file nằm trong thư mục output, mỗi scene có
       mã media.
 - [ ] Bỏ một prompt khỏi lô: ảnh thiếu được phát hiện và tạo lại bằng `click`.
@@ -55,16 +57,16 @@ và 7 của [plan](plan.md). Chi tiết kỹ thuật nằm ở các báo cáo tr
 
 ## Phase 04: ảnh
 
-- [ ] Project mẫu 2 scene, 2 nhân vật có đủ ảnh tham chiếu và ảnh scene, và nhân vật
+- [x] Project mẫu 2 scene, 2 nhân vật có đủ ảnh tham chiếu và ảnh scene, và nhân vật
       trông nhất quán giữa hai scene.
-- [ ] Một lần sửa ảnh CONTINUATION và một lần upload ảnh từ máy.
+- [x] Một lần sửa ảnh CONTINUATION và một lần upload ảnh từ máy.
 
 ## Phase 05: video
 
-- [ ] Cả 2 scene mẫu có video đúng độ dài và kích thước, gắn đúng vào scene.
+- [x] Cả 2 scene mẫu có video đúng độ dài và kích thước, gắn đúng vào scene.
 - [ ] Thử từng chế độ: i2v (Veo), Omni khung đầu và cuối nối bằng
       `transition_prompt`, Omni tham chiếu, Omni text.
-- [ ] Xác nhận dung sai độ dài ±0,25 giây phù hợp với file Flow trả về.
+- [x] Xác nhận dung sai độ dài ±0,25 giây phù hợp với file Flow trả về.
 - [ ] (Tùy chọn, tốn credit) Thử tạo video qua Flow Agent, để quyết định có cho
       video dùng driver `agent` hay không.
 
@@ -74,18 +76,18 @@ Kiểm bằng `scenewright selfcheck` hoặc trong lần chạy thật, rồi s�
 `apps/extension/src/flow/labels.ts` nếu sai:
 
 - [ ] Ô khung "Start" và "End".
-- [ ] Tiêu đề hộp chọn tài sản và nút "Add to prompt".
+- [x] Tiêu đề hộp chọn tài sản và nút "Add to prompt".
 - [ ] Nút "Clear prompt".
-- [ ] Mục upload trong menu.
+- [x] Mục upload trong menu.
 - [ ] Tùy chọn tải video ("Original size").
 - [ ] Câu báo lỗi trên thẻ kết quả.
 - [ ] Câu Flow Agent dùng để báo xong và báo lỗi.
 - [ ] Chữ hiển thị giá credit, nếu có.
 - [ ] Phần tử tiêu đề trên trang chi tiết.
-- [ ] Ô soạn prompt và nút Generate trên trang `/edit/<uuid>`.
+- [x] Ô soạn prompt và nút Generate trên trang `/edit/<uuid>`.
 - [ ] Tên model khác ngoài "Nano Banana 2.1" và "Omni 1.2 Flash", và các tùy chọn
       độ dài video của Veo.
-- [ ] Bấm bằng script có hoạt động với menu Download, hộp chọn tài sản và ô upload
+- [x] Bấm bằng script có hoạt động với menu Download, hộp chọn tài sản và ô upload
       không. Nếu không, chuyển các cú bấm đó sang cú bấm qua debugger.
 
 ## Hành vi Flow cần xác nhận cho ràng buộc 7
@@ -94,7 +96,7 @@ Kiểm bằng `scenewright selfcheck` hoặc trong lần chạy thật, rồi s�
       Nếu không, một job bị huỷ giữa chừng có thể để lại ảnh tham chiếu trong ô soạn
       và job sau sẽ gửi kèm. Khi đó cần thêm bước gỡ ingredient trước mỗi job trong
       `apps/extension/src/flow/flow-page.ts`.
-- [ ] URL tải file của Flow có chứa mã media không. Nếu có, nên khớp file tải về theo
+- [x] URL tải file của Flow có chứa mã media không. Nếu có, nên khớp file tải về theo
       mã media để job sau không nhận nhầm file của job vừa bị huỷ.
 
 ## Phase 06: hậu kỳ
@@ -102,7 +104,7 @@ Kiểm bằng `scenewright selfcheck` hoặc trong lần chạy thật, rồi s�
 - [ ] OmniVoice TTS: cài Python 3.10 cùng `omnivoice`, `torch`, `torchaudio`
       (thêm `faster-whisper` nếu nhập giọng với `transcribe: true`), hoặc đặt
       `TTS_PYTHON_BIN`. Rồi thử `POST /tts/templates` và `POST /videos/:id/narrate`.
-- [ ] Review bằng AI qua từng CLI định dùng (claude, agy, codex):
+- [x] Review bằng AI qua từng CLI định dùng (claude, agy, codex):
       `POST /videos/:id/review`.
 
 ## Phase 07: xuất bản
