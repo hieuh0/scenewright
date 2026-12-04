@@ -530,7 +530,9 @@ export class FlowPage {
     await this.sleep(800);
     // Only a grid tile without a data-media-id (a video) lacks an id of its own; a link names its result.
     const tileHasId = element.hasAttribute('data-media-id') || !element.closest(TILE_SELECTOR);
-    const shown = tileHasId ? this.mainDetailMediaId() : null;
+    // The page must show the tile's media somewhere: an edited image's page shows its source largest (seen 04/12).
+    const showsIt = [...this.doc.querySelectorAll(`[data-media-id="${mediaId}"]`)].some(isVisible);
+    const shown = tileHasId && !showsIt ? this.mainDetailMediaId() : null;
     if (shown !== null && shown !== mediaId) throw new FlowUiError(`Opened the detail page of ${shown}, not ${mediaId}`);
     // A tile without a media id (a video) is known by its detail page's edit id from now on.
     this.opened = { url: opened, mediaId: tileHasId ? mediaId : opened };
