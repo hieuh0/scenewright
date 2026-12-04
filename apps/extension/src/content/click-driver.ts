@@ -121,11 +121,14 @@ async function watchForResult(run: JobRun, known: readonly string[], failuresBef
         throw error;
       }
       const media = page.readDetail(spec.prompt ? [spec.prompt] : []);
-      await page.backToGrid(spec.flow_project_url);
       if (spec.kind === 'upload' || media.prompt !== null) {
+        // Download from the detail page when it offers one (a video cannot be reopened by its edit id).
+        if (!page.canDownloadHere()) await page.backToGrid(spec.flow_project_url);
         await deliver(run, media);
+        await page.backToGrid(spec.flow_project_url);
         return 'delivered';
       }
+      await page.backToGrid(spec.flow_project_url);
     }
     const fresh = page.failureTexts().filter((text) => !failuresBefore.includes(text));
     if (fresh.length) {

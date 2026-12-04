@@ -70,6 +70,8 @@ export class ResultGoneError extends FlowUiError {}
 export class FlowPage {
   /** The detail page this page opened, and the grid media id it was opened for. */
   private opened: { url: string; mediaId: string } | null = null;
+  /** Edit id of each opened tile that shows no media id, to its tile key: such a result is reopened by its tile. */
+  private readonly tileOfEditId = new Map<string, string>();
 
   constructor(
     readonly doc: Document,
@@ -434,6 +436,8 @@ export class FlowPage {
   /** The element that opens a result: its tile image, or its `/edit/<uuid>` link. */
   private resultElement(mediaId: string): HTMLElement | null {
     if (!MEDIA_ID.test(mediaId)) return null;
+    const tile = this.tileOfEditId.get(mediaId);
+    if (tile && tile !== mediaId) return this.resultElement(tile);
     return (
       this.doc.querySelector<HTMLElement>(`[data-media-id="${mediaId}"]`) ??
       this.doc.querySelector<HTMLAnchorElement>(`a[href*="/edit/${mediaId}"]`) ??
@@ -490,11 +494,13 @@ export class FlowPage {
     }, 8000);
     if (!opened) throw new FlowUiError(`Detail page of ${mediaId} did not open`);
     await this.sleep(800);
-    const tileHasId = element.hasAttribute('data-media-id');
+    // Only a grid tile without a data-media-id (a video) lacks an id of its own; a link names its result.
+    const tileHasId = element.hasAttribute('data-media-id') || !element.closest(TILE_SELECTOR);
     const shown = tileHasId ? this.mainDetailMediaId() : null;
     if (shown !== null && shown !== mediaId) throw new FlowUiError(`Opened the detail page of ${shown}, not ${mediaId}`);
     // A tile without a media id (a video) is known by its detail page's edit id from now on.
     this.opened = { url: opened, mediaId: tileHasId ? mediaId : opened };
+    if (!tileHasId) this.tileOfEditId.set(opened, mediaId);
   }
 
   /** The media id (grid tile id) of the detail page that is open, or null. */
@@ -619,6 +625,11 @@ export class FlowPage {
       if (name && !/^Google Account/i.test(name)) names.add(`${tag}:${name}`);
     }
     return [...names];
+  }
+
+  /** Whether the open detail page offers its own Download button (results without a menu, seen 04/12). */
+  canDownloadHere(): boolean {
+    return this.onDetailPage() !== null && findAll(this.doc, CONTROL_SELECTOR, this.labels.downloadMedia).length > 0;
   }
 
   /** Names of the menu items that are open now. */
