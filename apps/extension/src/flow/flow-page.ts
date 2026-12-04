@@ -20,6 +20,21 @@ import type { FlowLabels } from './labels.js';
  * not named here: the extension never refers to it.
  */
 const PROTECTION_NOTICE = /This site is protected by \S+ and the Google Privacy Policy and Terms of Service apply\.?/gi;
+/**
+ * A stable UUID-shaped key for a grid tile that shows no media id (video tiles,
+ * seen 04/12), from its image source. It only has to tell tiles apart within
+ * one page; once opened, the tile is known by its detail page's edit id.
+ */
+function tileKey(src: string): string {
+  const parts = [0x811c9dc5, 0x01000193, 0x9e3779b9, 0x85ebca6b].map((seed) => {
+    let h = seed >>> 0;
+    for (let i = 0; i < src.length; i += 1) h = Math.imul(h ^ src.charCodeAt(i), 0x01000193) >>> 0;
+    return h.toString(16).padStart(8, '0');
+  });
+  const hex = parts.join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+}
+
 /** A Flow media id. */
 const MEDIA_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /** One result in Flow's grid (seen 04/12); its aria-label is Flow's title for the result. */
@@ -375,9 +390,17 @@ export class FlowPage {
    */
   resultIds(): string[] {
     const ids: string[] = [];
-    // Where tiles carry media ids, /edit/ links (a detail page's strip) name edit ids instead: ignore them.
-    const selector = this.doc.querySelector('[data-media-id]') ? '[data-media-id]' : 'a[href*="/edit/"]';
-    for (const el of this.doc.querySelectorAll<HTMLElement>(selector)) {
+    const tiles = [...this.doc.querySelectorAll(TILE_SELECTOR)];
+    if (tiles.length) {
+      // Image tiles carry the media id; video tiles do not (seen 04/12) and get a key from their image.
+      for (const tile of tiles) {
+        const img = tile.querySelector('img');
+        const id = MEDIA_ID.exec(img?.getAttribute('data-media-id') ?? '')?.[0] ?? (img?.getAttribute('src') ? tileKey(img.getAttribute('src') ?? '') : null);
+        if (id && !ids.includes(id)) ids.push(id);
+      }
+      return ids;
+    }
+    for (const el of this.doc.querySelectorAll<HTMLElement>('[data-media-id], a[href*="/edit/"]')) {
       const id = el.hasAttribute('data-media-id')
         ? MEDIA_ID.exec(el.getAttribute('data-media-id') ?? '')?.[0]
         : this.labels.editLink.exec(el.getAttribute('href') ?? '')?.[1];
@@ -410,7 +433,12 @@ export class FlowPage {
   private resultElement(mediaId: string): HTMLElement | null {
     if (!MEDIA_ID.test(mediaId)) return null;
     return (
-      this.doc.querySelector<HTMLElement>(`[data-media-id="${mediaId}"]`) ?? this.doc.querySelector<HTMLAnchorElement>(`a[href*="/edit/${mediaId}"]`)
+      this.doc.querySelector<HTMLElement>(`[data-media-id="${mediaId}"]`) ??
+      this.doc.querySelector<HTMLAnchorElement>(`a[href*="/edit/${mediaId}"]`) ??
+      [...this.doc.querySelectorAll<HTMLImageElement>(`${TILE_SELECTOR} img:not([data-media-id])`)].find(
+        (img) => tileKey(img.getAttribute('src') ?? '') === mediaId,
+      ) ??
+      null
     );
   }
 
@@ -447,9 +475,11 @@ export class FlowPage {
     }, 8000);
     if (!opened) throw new FlowUiError(`Detail page of ${mediaId} did not open`);
     await this.sleep(800);
-    const shown = this.mainDetailMediaId();
+    const tileHasId = element.hasAttribute('data-media-id');
+    const shown = tileHasId ? this.mainDetailMediaId() : null;
     if (shown !== null && shown !== mediaId) throw new FlowUiError(`Opened the detail page of ${shown}, not ${mediaId}`);
-    this.opened = { url: opened, mediaId };
+    // A tile without a media id (a video) is known by its detail page's edit id from now on.
+    this.opened = { url: opened, mediaId: tileHasId ? mediaId : opened };
   }
 
   /** The media id (grid tile id) of the detail page that is open, or null. */

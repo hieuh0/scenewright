@@ -253,13 +253,32 @@ describe('FlowPage', () => {
   it('sets a length slider whose positions are not seconds from the settings summary', async () => {
     flow.$('#trigger').textContent = 'Video · 720p · 9s crop_9_16 x1';
     document.body.insertAdjacentHTML('beforeend', '<input id="np-length" type="range" min="0" max="12" step="1" value="6" aria-label="Length" data-rect="10,10,200,20">');
-    const slider = flow.$('#np-length') as HTMLInputElement;
+    const slider = flow.$<HTMLInputElement>('#np-length');
     slider.addEventListener('input', () => (flow.$('#trigger').textContent = `Video · 720p · ${3 + Number(slider.value)}s crop_9_16 x1`));
     await page.setLength(6);
     expect(slider.value).toBe('3');
     await page.setLength(15);
     expect(slider.value).toBe('12');
     await expect(page.setLength(20)).rejects.toThrow(/Length shows 15s, not 20s/);
+  });
+
+  it('finds video tiles that show no media id and knows them by their edit id once opened', async () => {
+    const editId = '956e3380-eeb8-4b05-8115-7bec23ff02f0';
+    document.body.insertAdjacentHTML(
+      'afterbegin',
+      '<flow-grid-tile-container role="group" aria-label="Mai lifts Bim"><flow-video-tile><img id="np-video" alt="Generated video thumbnail" src="https://flow.google.com/asb/abc" data-rect="0,0,150,270"></flow-video-tile></flow-grid-tile-container>' +
+        '<flow-grid-tile-container role="group" aria-label="Girl"><img alt="Tile" data-media-id="8a9ad19e-7e29-45b1-b6df-ae81f8e15f70" src="https://flow.google.com/asb/def" data-rect="0,300,150,270"></flow-grid-tile-container>',
+    );
+    flow.$('#np-video').addEventListener('click', () => window.history.pushState({}, '', `/project/${PROJECT_ID}/edit/${editId}`));
+    const ids = page.resultIds();
+    expect(ids).toHaveLength(2);
+    expect(ids).toContain('8a9ad19e-7e29-45b1-b6df-ae81f8e15f70');
+    const videoKey = ids.find((id) => id !== '8a9ad19e-7e29-45b1-b6df-ae81f8e15f70');
+    expect(videoKey).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+    expect(page.resultIds()).toEqual(ids); // stable while the page shows the same tiles
+    await page.openDetail(videoKey!);
+    expect(page.detailMediaId()).toBe(editId);
+    expect(page.readDetail([]).media_id).toBe(editId);
   });
 
   it("ignores Flow's footer protection notice but still stops on any other captcha text", () => {
