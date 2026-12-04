@@ -27,7 +27,7 @@ Bằng chứng giao diện: [khảo sát 04/12](../reports/261204-1257-survey-fl
 ## Ngoài phạm vi
 - Flow Agent vẫn dùng ảnh tham chiếu theo tên như cũ.
 - Sửa ảnh nhân vật bằng lời, Create body, Reroll.
-- Xoá nhân vật trên Flow.
+- Xoá nhân vật trên Flow. Sau đó người dùng đã chọn "Tôi tự dọn" (13:50) nên đã thêm việc bỏ vào Thùng rác của Flow, khôi phục được: job tạo nhân vật bị lỗi tự bỏ nháp của nó, và có route `discard`.
 
 ## Các phase
 | # | Việc | Trạng thái |
