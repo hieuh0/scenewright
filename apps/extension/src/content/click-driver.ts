@@ -104,16 +104,23 @@ async function deliver(run: JobRun, media: ObservedMedia): Promise<void> {
  * page shows the job's prompt (uploads take the first new card). Never counts
  * images on the page. Reports progress, failures and warnings on the way.
  */
+/** How long before a new tile that did not match is opened again. */
+const RECHECK_MS = 60_000;
+
 async function watchForResult(run: JobRun, known: readonly string[], failuresBefore: readonly string[]): Promise<'delivered' | 'timeout'> {
   const { page, host, spec } = run;
   const clock = host.clock;
   const deadline = clock.now() + spec.timeout_s * 1000;
   const seen = new Set(known);
+  // A new tile that did not match yet may still be generating (a video's tile shows up at once):
+  // look at it again a minute later instead of never.
+  const checkedAt = new Map<string, number>();
   let lastStatus = clock.now();
   while (clock.now() < deadline) {
     run.guard();
-    for (const id of page.newResultIds([...seen])) {
-      seen.add(id);
+    const due = page.newResultIds([...seen]).filter((id) => clock.now() - (checkedAt.get(id) ?? -Infinity) >= RECHECK_MS);
+    for (const id of due) {
+      checkedAt.set(id, clock.now());
       try {
         await page.openDetail(id);
       } catch (error) {
