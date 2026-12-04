@@ -34,6 +34,9 @@ export interface FlowLabels {
   frameStart: RegExp;
   frameEnd: RegExp;
   assetPickerHeading: RegExp;
+  /** The asset picker's list and search box (seen 04/12: the picker has no heading). */
+  assetPickerList: RegExp;
+  assetSearch: RegExp;
   addToPrompt: RegExp;
   clearPrompt: RegExp;
   /** Result card menu: "More options" > "Download" > "1K Original size". Seen 03/12 for images. */
@@ -80,6 +83,8 @@ const EN: FlowLabels = {
   frameStart: /^Start$/,
   frameEnd: /^End$/,
   assetPickerHeading: /^(Select|Choose) (an? )?(frame |reference )?(image|asset|media|ingredient)/i,
+  assetPickerList: /^Asset list$/,
+  assetSearch: /^Search assets$/,
   addToPrompt: /^Add to prompt$/i,
   clearPrompt: /^Clear prompt$/i,
   moreOptions: /^More options$/,

@@ -261,9 +261,16 @@ export class FlowPage {
   // ------------------------------------------------------------ attachments
 
   private pickerOpen(): boolean {
-    return [...this.doc.querySelectorAll('h1, h2, h3, [role="heading"]')].some(
-      (el) => isVisible(el) && this.labels.assetPickerHeading.test(textOf(el)),
+    return (
+      findAll(this.doc, '[role="listbox"]', this.labels.assetPickerList).length > 0 ||
+      [...this.doc.querySelectorAll('h1, h2, h3, [role="heading"]')].some((el) => isVisible(el) && this.labels.assetPickerHeading.test(textOf(el)))
     );
+  }
+
+  /** Picker entries for a title; entries may add the media type ("<title> Image", seen 04/12). */
+  private pickerOptions(title: string): HTMLElement[] {
+    const exact = new RegExp(`^${escapeRegExp(title)}( (Image|Video))?$`);
+    return findAll(this.doc, '[role="option"], [role="button"], button', exact);
   }
 
   /**
@@ -272,10 +279,24 @@ export class FlowPage {
    * option, confirm with "Add to prompt" if Flow asks, wait for the picker to close.
    */
   async attachAsset(opener: HTMLElement, title: string): Promise<void> {
+    const before = new Set(this.visibleNames());
     press(opener);
-    if (!(await this.waitFor(() => this.pickerOpen(), 5000))) throw new FlowUiError('Asset picker did not open');
-    const exact = new RegExp(`^${escapeRegExp(title)}$`);
-    const options = findAll(this.doc, '[role="option"], [role="button"], button', exact);
+    if (!(await this.waitFor(() => this.pickerOpen(), 5000))) {
+      // Name what the press opened, so the picker's labels can be read off the job's error.
+      const appeared = this.visibleNames().filter((name) => !before.has(name));
+      const shown = appeared.length ? appeared.slice(0, 15).map((n) => JSON.stringify(n.slice(0, 60))).join(', ') : 'nothing new';
+      throw new FlowUiError(`Asset picker did not open; the press showed: ${shown}`);
+    }
+    let options = this.pickerOptions(title);
+    const search = findAll(this.doc, TEXTBOX_SELECTOR, this.labels.assetSearch)[0];
+    if (options.length === 0 && search) {
+      // The list shows recent assets only; search for the title.
+      typeInto(search, title);
+      options = (await this.waitFor(() => {
+        const found = this.pickerOptions(title);
+        return found.length ? found : null;
+      }, 5000)) ?? [];
+    }
     if (options.length !== 1) throw new FlowUiError(`Asset "${title}": expected 1 match, found ${options.length}`);
     press(options[0] as HTMLElement);
     await this.sleep(500);
@@ -492,6 +513,19 @@ export class FlowPage {
     const size = await this.waitFor(() => findAll(this.doc, MENU_ITEM_SELECTOR, sizePattern)[0], 3000);
     if (!size) throw new FlowUiError('Download size option not found');
     press(size);
+  }
+
+  /** Names of visible controls, headings, dialogs and text boxes, for error messages. */
+  private visibleNames(): string[] {
+    const names = new Set<string>();
+    const selector = `${CONTROL_SELECTOR}, h1, h2, h3, [role="heading"], [role="dialog"], [role="listbox"], ${TEXTBOX_SELECTOR}`;
+    for (const el of this.doc.querySelectorAll(selector)) {
+      if (!isVisible(el)) continue;
+      const tag = el.getAttribute('role') ?? el.tagName.toLowerCase();
+      const name = nameOf(el);
+      if (name && !/^Google Account/i.test(name)) names.add(`${tag}:${name}`);
+    }
+    return [...names];
   }
 
   /** Names of the menu items that are open now. */

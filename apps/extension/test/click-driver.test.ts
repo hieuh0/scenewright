@@ -235,6 +235,21 @@ describe('FlowPage', () => {
     expect(pressed).toBe(2);
   });
 
+  it('attaches an ingredient through the picker seen 04/12 (asset list, search box, "<title> Image" entries)', async () => {
+    document.body.insertAdjacentHTML('beforeend', '<button id="np-opener" aria-label="Open the picker" data-rect="10,10,30,30"></button><div id="np-picker"></div>');
+    flow.$('#np-opener').addEventListener('click', () => {
+      flow.$('#np-picker').innerHTML =
+        '<input id="np-search" aria-label="Search assets" data-rect="10,60,200,30"><div role="listbox" aria-label="Asset list" data-rect="10,100,300,300">' +
+        '<div role="option" data-rect="10,100,100,100">Other asset Image</div></div>';
+      flow.$('#np-search').addEventListener('input', () => {
+        flow.$('[role="listbox"]').insertAdjacentHTML('beforeend', '<div role="option" id="np-hit" data-rect="120,100,100,100">Small red fox standing Image</div>');
+        flow.$('#np-hit').addEventListener('click', () => (flow.$('#np-picker').innerHTML = ''));
+      });
+    });
+    await page.attachAsset(flow.$('#np-opener'), 'Small red fox standing');
+    expect(flow.$('#np-picker').innerHTML).toBe('');
+  });
+
   it("ignores Flow's footer protection notice but still stops on any other captcha text", () => {
     document.body.insertAdjacentHTML('beforeend', '<footer>This site is protected by reCAPTCHA and the Google Privacy Policy and Terms of Service apply.</footer>');
     expect(page.restriction()).toBeNull();
