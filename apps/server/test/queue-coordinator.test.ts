@@ -1,4 +1,5 @@
-import { existsSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Entity, Project, QueueJob, Scene } from '@scenewright/shared';
@@ -835,5 +836,34 @@ describe('reconciling a unit that failed after it reached Flow', () => {
     expect((await env.app.inject({ method: 'POST', url: `/jobs/${job!.id}/reconcile` })).statusCode).toBe(202);
     await vi.waitFor(() => expect(ext.of('job.reconcile')).toHaveLength(1));
     expect(ext.of('job.assign')).toHaveLength(1);
+  });
+});
+
+describe('offering a rebuilt extension', () => {
+  it('asks an extension running an older build to reload, at most once a minute, and not one already current', async () => {
+    const dist = mkdtempSync(join(tmpdir(), 'sw-extension-dist-'));
+    writeFileSync(join(dist, 'build-id.txt'), 'bbbbbbbbbbbb\n');
+    await env.cleanup();
+    process.env.SCENEWRIGHT_EXTENSION_DIST = dist;
+    try {
+      env = await createQueueTestEnv();
+    } finally {
+      delete process.env.SCENEWRIGHT_EXTENSION_DIST;
+    }
+    const old = new FakeExtension('ext-old');
+    env.app.queue.connect(old);
+    await env.app.queue.receive(old, { type: 'hello', extension_version: '0.1.0+aaaaaaaaaaaa', flow_tab_url: null });
+    await vi.waitFor(() => expect(old.of('extension.reload')).toEqual([{ type: 'extension.reload', build: 'bbbbbbbbbbbb' }]));
+    env.app.queue.kick();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(old.of('extension.reload')).toHaveLength(1); // not again within a minute
+
+    const current = new FakeExtension('ext-new');
+    env.app.queue.connect(current);
+    await env.app.queue.receive(current, { type: 'hello', extension_version: '0.1.0+bbbbbbbbbbbb', flow_tab_url: null });
+    env.app.queue.kick();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(current.of('extension.reload')).toHaveLength(0);
+    rmSync(dist, { recursive: true, force: true });
   });
 });

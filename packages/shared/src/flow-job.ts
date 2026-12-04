@@ -242,6 +242,8 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
   }),
   z.object({ type: z.literal('queue.paused'), pause: QueuePauseSchema }),
   z.object({ type: z.literal('queue.resumed') }),
+  /** A newer build of the extension is on disk and the queue is idle: reload it and its Flow tabs. */
+  z.object({ type: z.literal('extension.reload'), build: z.string().max(40) }),
   /** Stop the named work now (for example after a user cancel). */
   z.object({ type: z.literal('abort'), job_id: z.string().nullable(), batch_id: z.string().nullable(), reason: z.string() }),
 ]);

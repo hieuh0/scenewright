@@ -2,7 +2,8 @@
 // script as self-contained IIFE bundles (content scripts cannot be ES
 // modules), the manifest, and a generated icon. Then runs the constraint
 // scanner on the result and fails the build on any violation.
-import { copyFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deflateSync } from 'node:zlib';
@@ -11,6 +12,7 @@ import { scanExtension } from '../tools/constraint-scanner.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const outDir = join(root, 'dist');
+const BUILD_PLACEHOLDER = 'scenewright-build-placeholder';
 rmSync(outDir, { recursive: true, force: true });
 mkdirSync(outDir, { recursive: true });
 
@@ -30,8 +32,19 @@ for (const [name, entry] of [
       sourcemap: false,
       lib: { entry: join(root, entry), formats: ['iife'], name: `scenewright_${name}`, fileName: () => `${name}.js` },
     },
+    define: { __SCENEWRIGHT_BUILD__: JSON.stringify(BUILD_PLACEHOLDER) },
   });
 }
+
+// The build id is a hash of what Chrome will load; the server compares it with
+// the id a connected extension reports and asks an older one to reload itself.
+const bundles = ['background.js', 'content.js'].map((file) => join(outDir, file));
+const buildId = createHash('sha256')
+  .update(bundles.map((file) => readFileSync(file, 'utf8')).join('\0'))
+  .update(readFileSync(join(root, 'manifest.json')))
+  .digest('hex')
+  .slice(0, 12);
+for (const file of bundles) writeFileSync(file, readFileSync(file, 'utf8').replaceAll(BUILD_PLACEHOLDER, buildId));
 
 copyFileSync(join(root, 'manifest.json'), join(outDir, 'manifest.json'));
 
@@ -74,4 +87,6 @@ if (violations.length) {
   for (const v of violations) console.error(`- ${v.where}: ${v.detail} [${v.rule}]`);
   throw new Error(`${violations.length} constraint violation(s); see above`);
 }
+// Written last, after the scan: the server offers a build only once it is complete.
+writeFileSync(join(outDir, 'build-id.txt'), `${buildId}\n`);
 console.log('extension built to dist/ and passed the constraint scan');

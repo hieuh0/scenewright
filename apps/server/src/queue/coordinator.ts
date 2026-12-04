@@ -90,7 +90,12 @@ export interface QueueCoordinatorOptions {
   validateVideo?: (path: string, expect?: VideoExpectation) => Promise<VideoInfo>;
   vision?: VisionVerifier | null;
   log?: QueueLogger;
+  /** Build id of the extension on disk (its dist/build-id.txt), or null when unknown. */
+  extensionBuild?: () => string | null;
 }
+
+/** At most one reload request per this interval, so a build that never loads cannot loop. */
+const RELOAD_INTERVAL_MS = 60_000;
 
 /**
  * `progressLimitMs` is fixed when the unit becomes active, from the same
@@ -144,6 +149,9 @@ class JobFailure extends Error {
 export class QueueCoordinator {
   private conn: ExtensionConnection | null = null;
   private ready = false;
+  /** Build id the connected extension reported in its hello. */
+  private runningBuild: string | null = null;
+  private reloadRequestedAt = Number.NEGATIVE_INFINITY;
   private active: ActiveWork | null = null;
   private timer: NodeJS.Timeout | null = null;
   private readonly watchdog: NodeJS.Timeout;
@@ -183,6 +191,7 @@ export class QueueCoordinator {
       }
       this.conn = conn;
       this.ready = false;
+      this.runningBuild = null;
     });
   }
 
@@ -314,6 +323,7 @@ export class QueueCoordinator {
   private dropConnection(): void {
     this.conn = null;
     this.ready = false;
+    this.runningBuild = null;
     this.releaseActive('the extension disconnected');
   }
 
@@ -433,9 +443,25 @@ export class QueueCoordinator {
     return flowId ? `https://flow.google.com/project/${flowId}` : null;
   }
 
+  /**
+   * Between units, ask an extension running an older build than the one on
+   * disk to reload itself (and its Flow tabs), so a rebuilt extension never
+   * needs a person at chrome://extensions. Never while a unit is active.
+   */
+  private reloadIfStale(): boolean {
+    const onDisk = this.options.extensionBuild?.() ?? null;
+    if (!onDisk || !this.runningBuild || onDisk === this.runningBuild) return false;
+    if (this.now() - this.reloadRequestedAt < RELOAD_INTERVAL_MS) return false;
+    this.reloadRequestedAt = this.now();
+    this.log.info({ running: this.runningBuild, on_disk: onDisk }, 'asking the extension to reload its newer build');
+    this.send({ type: 'extension.reload', build: onDisk });
+    return true;
+  }
+
   private dispatch(): void {
     this.dropIfDeleted();
     if (!this.conn || !this.ready || this.active || this.closed) return;
+    if (this.reloadIfStale()) return;
     if (getQueuePause(this.db).paused) return;
     const wait = this.nextAllowedAt - this.now();
     if (wait > 0) {
@@ -699,6 +725,7 @@ export class QueueCoordinator {
     switch (message.type) {
       case 'hello':
         this.ready = true;
+        this.runningBuild = /\+([0-9a-f]{6,40})$/.exec(message.extension_version)?.[1] ?? null;
         this.send({ type: 'welcome', worker_id: this.conn?.id ?? '', pause: getQueuePause(this.db) });
         this.log.info({ version: message.extension_version }, 'extension connected');
         this.schedule(0);

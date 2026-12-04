@@ -14,6 +14,12 @@ import {
 } from './dom.js';
 import type { FlowLabels } from './labels.js';
 
+/**
+ * The fixed "This site is protected by ... and the Google Privacy Policy and
+ * Terms of Service apply." notice in Flow's footer (seen 04/12). The service is
+ * not named here: the extension never refers to it.
+ */
+const PROTECTION_NOTICE = /This site is protected by \S+ and the Google Privacy Policy and Terms of Service apply\.?/gi;
 /** A Flow media id. */
 const MEDIA_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /** One result in Flow's grid (seen 04/12); its aria-label is Flow's title for the result. */
@@ -67,7 +73,8 @@ export class FlowPage {
 
   /** "unusual activity", a captcha or an extension warning anywhere on the page. */
   restriction(): { kind: RestrictionKind; text: string } | null {
-    const text = this.bodyText();
+    // Flow's footer always carries the standard protection notice; it is not a challenge.
+    const text = this.bodyText().replace(PROTECTION_NOTICE, ' ');
     for (const kind of ['unusual_activity', 'captcha', 'extension_warning'] as const) {
       const match = this.labels.restriction[kind].exec(text);
       if (match) {
@@ -299,7 +306,9 @@ export class FlowPage {
    */
   resultIds(): string[] {
     const ids: string[] = [];
-    for (const el of this.doc.querySelectorAll<HTMLElement>('[data-media-id], a[href*="/edit/"]')) {
+    // Where tiles carry media ids, /edit/ links (a detail page's strip) name edit ids instead: ignore them.
+    const selector = this.doc.querySelector('[data-media-id]') ? '[data-media-id]' : 'a[href*="/edit/"]';
+    for (const el of this.doc.querySelectorAll<HTMLElement>(selector)) {
       const id = el.hasAttribute('data-media-id')
         ? MEDIA_ID.exec(el.getAttribute('data-media-id') ?? '')?.[0]
         : this.labels.editLink.exec(el.getAttribute('href') ?? '')?.[1];

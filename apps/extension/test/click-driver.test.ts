@@ -198,7 +198,8 @@ describe('FlowPage', () => {
       `<flow-grid-tile-container role="group" aria-label="Girl in yellow raincoat"><div><img alt="Tile displaying a user's image" data-media-id="${tileId}"></div></flow-grid-tile-container>` +
         '<img data-media-id="not-a-uuid">',
     );
-    expect(page.resultIds()).toEqual([tileId, PIP.id, MIRA.id]);
+    // Tiles carry media ids, so the older /edit/ links are not read as results.
+    expect(page.resultIds()).toEqual([tileId]);
     expect(page.tileTitle(tileId)).toBe('Girl in yellow raincoat');
     expect(page.cardFor(tileId)?.tagName.toLowerCase()).toBe('flow-grid-tile-container');
     expect(page.tileTitle(PIP.id)).toBeNull();
@@ -216,6 +217,13 @@ describe('FlowPage', () => {
     expect(page.onDetailPage()).toBe(editId);
     expect(page.detailMediaId()).toBe(tileId);
     expect(page.readDetail([]).media_id).toBe(tileId);
+  });
+
+  it("ignores Flow's footer protection notice but still stops on any other captcha text", () => {
+    document.body.insertAdjacentHTML('beforeend', '<footer>This site is protected by reCAPTCHA and the Google Privacy Policy and Terms of Service apply.</footer>');
+    expect(page.restriction()).toBeNull();
+    document.body.insertAdjacentHTML('beforeend', '<p>Complete the captcha to continue</p>');
+    expect(page.restriction()?.kind).toBe('captcha');
   });
 
   it('refuses to locate Generate while covered or disabled', () => {

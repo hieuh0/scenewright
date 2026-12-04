@@ -10,7 +10,11 @@ import { SelfCheckPoller, runSelfCheckInTab, type TabsApi } from './self-check-p
 import { ServerLink } from './server-link.js';
 import { WorkTracker } from './work-tracker.js';
 
-const VERSION = chrome.runtime.getManifest().version;
+declare const __SCENEWRIGHT_BUILD__: string;
+/** Manifest version plus the build id the server compares with the build on disk. */
+const VERSION = `${chrome.runtime.getManifest().version}+${__SCENEWRIGHT_BUILD__}`;
+/** Set just before a server-requested reload: the new build reloads the Flow tabs the old one ran in. */
+const RELOAD_TABS_KEY = 'reload_flow_tabs';
 const DEFAULT_PORT = 8787;
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -74,6 +78,11 @@ function onServerMessage(message: ServerMessage): void {
       return;
     case 'queue.resumed':
       void setBadge('', '#000000', 'Scenewright: connected');
+      return;
+    case 'extension.reload':
+      // Sent only between units. Content scripts of the old build are cut off by
+      // the reload, so the new build reloads the Flow tabs once it starts.
+      void chrome.storage.local.set({ [RELOAD_TABS_KEY]: true }).then(() => chrome.runtime.reload());
       return;
     case 'job.submit_decision':
       decisions.get(`job:${message.job_id}`)?.({ allowed: message.allowed, reason: message.reason });
@@ -255,7 +264,18 @@ const selfCheckTabs: TabsApi = {
   sendMessage: (tabId, message) => chrome.tabs.sendMessage<BackgroundRequest, unknown>(tabId, message),
 };
 
+/** After a server-requested reload, give every Flow tab this build's content script. */
+async function reloadFlowTabsAfterUpdate(): Promise<void> {
+  const flag = await chrome.storage.local.get(RELOAD_TABS_KEY);
+  if (!flag[RELOAD_TABS_KEY]) return;
+  await chrome.storage.local.remove(RELOAD_TABS_KEY);
+  for (const tab of await chrome.tabs.query({ url: 'https://flow.google.com/*' })) {
+    if (tab.id !== undefined) await chrome.tabs.reload(tab.id);
+  }
+}
+
 async function start(): Promise<void> {
+  await reloadFlowTabsAfterUpdate().catch(() => undefined);
   const stored = await chrome.storage.local.get('serverPort');
   const port = Number(stored.serverPort) || DEFAULT_PORT;
   serverBaseUrl = `http://127.0.0.1:${port}`;

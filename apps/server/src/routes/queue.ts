@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { createReadStream } from 'node:fs';
+import { createReadStream, unwatchFile, watchFile } from 'node:fs';
 import fastifyWebsocket from '@fastify/websocket';
 import { z } from 'zod';
 import {
@@ -17,6 +17,7 @@ import { getQueueJob, insertQueueJob, listQueueJobs, reopenSubmittedJob } from '
 import { checkExtensionOrigin, isExtensionId, pairingStatus, recordUnpairedExtension } from '../repositories/extension-pin-repository.js';
 import { updateQueueConfig } from '../repositories/queue-state-repository.js';
 import { QueueCoordinator, type ExtensionConnection } from '../queue/coordinator.js';
+import { extensionBuildFile, extensionBuildReader } from '../queue/extension-build.js';
 import { parseJobExtra } from '../queue/job-extra.js';
 import type { RouteModule } from './route-module.js';
 
@@ -37,9 +38,17 @@ export const queueRoutes: RouteModule = (app) => {
     outputRoot: outputRoot(),
     serverBaseUrl: `http://127.0.0.1:${port}`,
     log: app.log,
+    extensionBuild: extensionBuildReader(),
   });
   app.decorate('queue', queue);
-  app.addHook('onClose', () => queue.close());
+  // A rebuilt extension is offered to the connected one between units.
+  const buildFile = extensionBuildFile();
+  const onBuild = () => queue.kick();
+  watchFile(buildFile, { interval: 3000 }, onBuild);
+  app.addHook('onClose', () => {
+    unwatchFile(buildFile, onBuild);
+    queue.close();
+  });
 
   app.get('/queue', () => queue.status());
 
