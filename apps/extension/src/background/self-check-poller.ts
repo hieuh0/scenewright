@@ -5,12 +5,15 @@ import type { SelfCheckReport } from '@scenewright/shared';
  * to the local server it long-polls `GET /selfcheck/next`; when a person asks
  * for a check (`scenewright selfcheck` or `POST /selfcheck`) it finds or opens
  * the Flow tab, asks the content script for a DOM-only report and posts it to
- * `POST /selfcheck/<id>/result`. Nothing here clicks or attaches the debugger.
+ * `POST /selfcheck/<id>/result`. Nothing here attaches the debugger; a survey
+ * only presses the named tabs or panels before the report is read.
  */
 
 export interface SelfCheckRequest {
   id: string;
   flow_project_url: string | null;
+  /** Tabs or panels to press before reading the page (a survey); empty for a plain check. */
+  open?: string[];
 }
 
 export interface SelfCheckOutcome {
@@ -37,7 +40,9 @@ function parseRequest(data: unknown): SelfCheckRequest | null {
   const { id, flow_project_url: url } = data as Record<string, unknown>;
   if (typeof id !== 'string' || !/^[\w-]{1,128}$/.test(id)) return null;
   if (url !== null && (typeof url !== 'string' || !PROJECT_URL.test(url))) return null;
-  return { id, flow_project_url: url };
+  const raw = (data as Record<string, unknown>).open ?? [];
+  if (!Array.isArray(raw) || raw.length > 4 || !raw.every((name) => typeof name === 'string' && name.length > 0 && name.length <= 120)) return null;
+  return { id, flow_project_url: url, open: raw as string[] };
 }
 
 export class SelfCheckPoller {
@@ -113,7 +118,7 @@ export interface TabsApi {
   query(info: { url: string }): Promise<{ id?: number; url?: string; status?: string; active?: boolean }[]>;
   create(props: { url: string; active: boolean }): Promise<{ id?: number }>;
   get(tabId: number): Promise<{ id?: number; url?: string; status?: string }>;
-  sendMessage(tabId: number, message: { kind: 'selfcheck'; expected_project_url: string | null }): Promise<unknown>;
+  sendMessage(tabId: number, message: { kind: 'selfcheck'; expected_project_url: string | null; open: string[] }): Promise<unknown>;
 }
 
 const TAB_LOAD_MS = 30_000;
@@ -139,7 +144,7 @@ export async function runSelfCheckInTab(tabs: TabsApi, request: SelfCheckRequest
     await sleep(500);
   }
   try {
-    const answer = (await tabs.sendMessage(tabId, { kind: 'selfcheck', expected_project_url: expected })) as
+    const answer = (await tabs.sendMessage(tabId, { kind: 'selfcheck', expected_project_url: expected, open: request.open ?? [] })) as
       | { ok: true; report: SelfCheckReport }
       | { ok: false; error: string }
       | undefined;

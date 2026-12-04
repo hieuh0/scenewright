@@ -74,6 +74,12 @@ export const SelfCheckReportSchema = z.object({
         .optional(),
       /** Structure of the first result tiles: tags and attributes only, long values redacted. */
       tile_outlines: z.array(z.string().max(6000)).max(3).optional(),
+      /** Visible headings and tabs, to tell which view or panel is showing. */
+      headings: z.array(z.string().max(200)).max(50).optional(),
+      /** Text of each visible dialog or popover, email addresses redacted. */
+      dialogs: z.array(z.string().max(3000)).max(5).optional(),
+      /** Controls pressed, in order, before the page was read (a survey); empty for a plain check. */
+      opened: z.array(z.string().max(120)).max(4).optional(),
     })
     .optional(),
   /** True when every required control was found and Flow shows no warning. */
@@ -81,6 +87,16 @@ export const SelfCheckReportSchema = z.object({
   summary: z.string().max(2000),
 });
 export type SelfCheckReport = z.infer<typeof SelfCheckReportSchema>;
+
+/**
+ * Names of controls a survey presses, in order, before reading the page: tabs,
+ * menus and panels to look inside. Anything that could make, change or remove
+ * content is refused here and again in the extension.
+ */
+export const SURVEY_FORBIDDEN = /generat|submit|send|delete|remove|trash|download|upload|share|publish|sign out|log out|^(create|save|done|ok|confirm|apply|continue)$/i;
+export const SurveyOpenSchema = z
+  .array(z.string().trim().min(1).max(120).refine((name) => !SURVEY_FORBIDDEN.test(name), 'a survey only opens views and panels'))
+  .max(4);
 
 /** Either a report, or why the extension could not produce one (no tab, unreachable content script). */
 export const SelfCheckResultBodySchema = z

@@ -1,5 +1,5 @@
-import type { ControlCheck, ControlGroup, ControlNeed, SelfCheckReport } from '@scenewright/shared';
-import { CONTROL_SELECTOR, TEXTBOX_SELECTOR, findAll, isVisible, nameOf, textOf } from './dom.js';
+import { SURVEY_FORBIDDEN, type ControlCheck, type ControlGroup, type ControlNeed, type SelfCheckReport } from '@scenewright/shared';
+import { CONTROL_SELECTOR, TEXTBOX_SELECTOR, findAll, isVisible, nameOf, press, textOf } from './dom.js';
 import type { Clock, FlowPage } from './flow-page.js';
 
 /**
@@ -226,10 +226,21 @@ function inventory(doc: Document): NonNullable<SelfCheckReport['inventory']> {
     return [head, ...[...el.children].slice(0, 12).map((child) => outline(child, depth + 1))].join('\n');
   };
   const tileOutlines = [...doc.querySelectorAll('flow-grid-tile-container')].slice(0, 2).map((tile) => outline(tile, 0).slice(0, 6000));
-  return { textboxes, controls: [...names], project_links: [...links], media, media_items: mediaItems, tile_outlines: tileOutlines };
+  const headings = new Set<string>();
+  for (const el of doc.querySelectorAll(`${HEADING}, [role="tab"]`)) {
+    if (headings.size >= 50) break;
+    const text = isVisible(el) ? (nameOf(el) || textOf(el)).replace(/\s+/g, ' ').trim().slice(0, 200) : '';
+    if (text) headings.add(text);
+  }
+  const email = /[\w.+-]+@[\w-]+(\.[\w-]+)+/g;
+  const dialogs = [...doc.querySelectorAll('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], dialog[open], [popover]')]
+    .filter(isVisible)
+    .slice(0, 5)
+    .map((el) => textOf(el).replace(email, '[email]').replace(/\s+/g, ' ').trim().slice(0, 3000));
+  return { textboxes, controls: [...names], project_links: [...links], media, media_items: mediaItems, tile_outlines: tileOutlines, headings: [...headings], dialogs };
 }
 
-export function inspectFlowPage(page: FlowPage, expectedProjectUrl: string | null, now: Date): SelfCheckReport {
+export function inspectFlowPage(page: FlowPage, expectedProjectUrl: string | null, now: Date, opened: string[] = []): SelfCheckReport {
   const href = page.href;
   const onProject = expectedProjectUrl ? page.onProject(expectedProjectUrl) : /^https:\/\/flow\.google\.com\/project\/[0-9a-f-]{36}/.test(href);
   const onDetail = page.onDetailPage() !== null;
@@ -260,7 +271,7 @@ export function inspectFlowPage(page: FlowPage, expectedProjectUrl: string | nul
     result_count: results,
     restriction: page.restriction(),
     controls,
-    inventory: inventory(page.doc),
+    inventory: { ...inventory(page.doc), opened },
   };
   return { ...partial, ...summarise(partial) };
 }
@@ -269,11 +280,39 @@ export function inspectFlowPage(page: FlowPage, expectedProjectUrl: string | nul
  * Wait (by looking, never by acting) for a freshly loaded tab to render its
  * prompt box, then check the page. A tab that never shows one is reported as is.
  */
-export async function runSelfCheck(page: FlowPage, clock: Clock, expectedProjectUrl: string | null, waitMs = 10_000): Promise<SelfCheckReport> {
+export async function runSelfCheck(
+  page: FlowPage,
+  clock: Clock,
+  expectedProjectUrl: string | null,
+  waitMs = 10_000,
+  open: string[] = [],
+): Promise<SelfCheckReport> {
   await page.waitFor(
     () => page.restriction() !== null || [...page.doc.querySelectorAll(TEXTBOX_SELECTOR)].some((el) => isVisible(el) && page.labels.composerTextbox.test(nameOf(el))),
     waitMs,
     500,
   );
-  return inspectFlowPage(page, expectedProjectUrl, new Date(clock.now()));
+  await openForSurvey(page, clock, open);
+  return inspectFlowPage(page, expectedProjectUrl, new Date(clock.now()), open);
+}
+
+/**
+ * Press each named control in turn (exact accessible name, one visible match)
+ * so the view or panel it opens can be read. Names that could make, change or
+ * remove content are refused, and nothing is pressed while Flow shows a warning.
+ */
+async function openForSurvey(page: FlowPage, clock: Clock, open: string[]): Promise<void> {
+  for (const name of open) {
+    if (SURVEY_FORBIDDEN.test(name)) throw new Error(`A survey does not press "${name}"`);
+    if (page.restriction()) throw new Error('Flow shows a warning; the survey pressed nothing more');
+    const exact = (el: Element) => isVisible(el) && nameOf(el).trim() === name;
+    let hits: HTMLElement[] = [];
+    await page.waitFor(() => (hits = [...page.doc.querySelectorAll<HTMLElement>(CONTROL_SELECTOR)].filter(exact)).length > 0, 5_000, 250);
+    if (hits.length !== 1) {
+      const seen = [...page.doc.querySelectorAll(CONTROL_SELECTOR)].filter(isVisible).map(nameOf).filter((n) => n && !/^Google Account/i.test(n));
+      throw new Error(`Survey: expected one control named "${name}", found ${hits.length}; visible: ${[...new Set(seen)].slice(0, 80).map((n) => JSON.stringify(n.slice(0, 60))).join(', ')}`);
+    }
+    press(hits[0] as HTMLElement);
+    await clock.sleep(2_000);
+  }
 }

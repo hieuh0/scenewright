@@ -65,7 +65,7 @@ describe('self-check API', () => {
     const waiting = env.app.inject({ method: 'GET', url: '/selfcheck/next?wait_s=5' });
     const requested = json<SelfCheckRecord>(await post('/selfcheck', { project_id: project.id }), 202);
     expect(requested).toMatchObject({ status: 'pending', flow_project_url: PROJECT_URL, report: null });
-    expect(json(await waiting, 200)).toEqual({ id: requested.id, flow_project_url: PROJECT_URL, requested_at: requested.requested_at });
+    expect(json(await waiting, 200)).toEqual({ id: requested.id, flow_project_url: PROJECT_URL, open: [], requested_at: requested.requested_at });
 
     // Without the extension's origin nobody can post a result (a page could forge a pass).
     expect((await post(`/selfcheck/${requested.id}/result`, { report: report(), error: null })).statusCode).toBe(403);
@@ -100,6 +100,17 @@ describe('self-check API', () => {
     const requested = json<SelfCheckRecord>(await post('/selfcheck', {}), 202);
     const done = json<SelfCheckRecord>(await post(`/selfcheck/${requested.id}/result`, { report: null, error: 'The Flow tab cannot be reached' }, ORIGIN), 200);
     expect(done).toMatchObject({ status: 'done', report: null, error: 'The Flow tab cannot be reached' });
+  });
+
+  it('passes the panels a survey opens, and refuses names that could make or remove content', async () => {
+    await connectExtension();
+    const requested = json<SelfCheckRecord>(await post('/selfcheck', { open: ['Characters', 'Create character'] }), 202);
+    expect(requested.open).toEqual(['Characters', 'Create character']);
+    expect(json<{ open: string[] }>(await env.app.inject({ method: 'GET', url: '/selfcheck/next?wait_s=0' }), 200).open).toEqual(['Characters', 'Create character']);
+    for (const name of ['Start generation', 'Create', 'Delete', 'Download media', 'Send', 'Save']) {
+      expect((await post('/selfcheck', { open: [name] })).statusCode, name).toBe(400);
+    }
+    expect((await post('/selfcheck', { open: ['a', 'b', 'c', 'd', 'e'] })).statusCode).toBe(400);
   });
 
   it('validates the long-poll wait', async () => {

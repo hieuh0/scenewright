@@ -31,7 +31,7 @@ describe('self-check poller', () => {
     expect(await poller.pollOnce()).toBe('idle');
 
     expect(run).toHaveBeenCalledTimes(1);
-    expect(run).toHaveBeenCalledWith({ id: 'chk-1', flow_project_url: PROJECT_URL });
+    expect(run).toHaveBeenCalledWith({ id: 'chk-1', flow_project_url: PROJECT_URL, open: [] });
     expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
       `GET ${BASE}/selfcheck/next?wait_s=25`,
       `GET ${BASE}/selfcheck/next?wait_s=25`,

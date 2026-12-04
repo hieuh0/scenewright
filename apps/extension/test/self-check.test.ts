@@ -150,4 +150,27 @@ describe('selector self-check', () => {
     expect(control(report, 'submitButton').status).toBe('missing');
     expect(report.ok).toBe(false);
   });
+
+  it('opens the named panel for a survey, then reads its headings and dialog text', async () => {
+    const tab = document.createElement('button');
+    tab.textContent = 'Characters';
+    tab.addEventListener('click', () => {
+      const dialog = document.createElement('div');
+      dialog.setAttribute('role', 'dialog');
+      dialog.innerHTML = '<h2>Your characters</h2><p>Made by someone@example.com</p>';
+      document.body.append(dialog);
+    });
+    document.body.append(tab);
+
+    const report = await runSelfCheck(page, host.clock, PROJECT_URL, 1_000, ['Characters']);
+
+    expect(report.inventory?.opened).toEqual(['Characters']);
+    expect(report.inventory?.headings).toContain('Your characters');
+    expect(report.inventory?.dialogs?.[0]).toBe('Your characters Made by [email]');
+  });
+
+  it('refuses to press anything that could make content, and names what it saw when a panel is missing', async () => {
+    await expect(runSelfCheck(page, host.clock, PROJECT_URL, 1_000, ['Start generation'])).rejects.toThrow(/does not press/);
+    await expect(runSelfCheck(page, host.clock, PROJECT_URL, 1_000, ['Characters'])).rejects.toThrow(/expected one control named "Characters", found 0; visible: .*Start generation/);
+  });
 });

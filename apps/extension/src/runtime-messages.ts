@@ -47,7 +47,7 @@ export type BackgroundRequest =
   | { kind: 'run'; message: RunnableMessage }
   /** Where to click for run `run` of the named unit; refused unless that run is current and not aborted. */
   | { kind: 'locate'; target: RealClickTarget; ids: UnitIds; run: string }
-  | { kind: 'selfcheck'; expected_project_url: string | null }
+  | { kind: 'selfcheck'; expected_project_url: string | null; open?: string[] }
   /** Stop the named unit's run; any later result from it is dropped. */
   | { kind: 'abort'; ids: UnitIds };
 

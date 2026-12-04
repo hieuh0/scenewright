@@ -99,8 +99,8 @@ chrome.runtime.onMessage.addListener((request: BackgroundRequest, _sender, sendR
     return false;
   }
   if (request.kind === 'selfcheck') {
-    // Read-only DOM lookup; safe to run beside a job because it never acts on the page.
-    runSelfCheck(pageFor('en'), clock, request.expected_project_url).then(
+    // A plain check is a read-only DOM lookup; a survey first presses the named tabs or panels.
+    runSelfCheck(pageFor('en'), clock, request.expected_project_url, 10_000, request.open ?? []).then(
       (report) => sendResponse({ ok: true, report } satisfies SelfCheckResponse),
       (error: unknown) => sendResponse({ ok: false, error: String(error) } satisfies SelfCheckResponse),
     );

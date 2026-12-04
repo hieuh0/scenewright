@@ -7,6 +7,8 @@ export interface SelfCheckRecord {
   id: string;
   status: SelfCheckStatus;
   flow_project_url: string | null;
+  /** Controls to press before reading the page (a survey). */
+  open: string[];
   requested_at: string;
   completed_at: string | null;
   report: SelfCheckReport | null;
@@ -59,11 +61,12 @@ export class SelfCheckStore {
     return record;
   }
 
-  request(flowProjectUrl: string | null): SelfCheckRecord {
+  request(flowProjectUrl: string | null, open: string[] = []): SelfCheckRecord {
     const record: SelfCheckRecord = {
       id: randomUUID(),
       status: 'pending',
       flow_project_url: flowProjectUrl,
+      open: [...open],
       requested_at: new Date(this.now()).toISOString(),
       completed_at: null,
       report: null,

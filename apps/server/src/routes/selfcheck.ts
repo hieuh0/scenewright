@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { IdSchema, SelfCheckResultBodySchema } from '@scenewright/shared';
+import { IdSchema, SelfCheckResultBodySchema, SurveyOpenSchema } from '@scenewright/shared';
 import { HttpError, notFound, parseInput } from '../http/errors.js';
 import { getFlowProjectId } from '../repositories/flow-asset-repository.js';
 import { checkExtensionOrigin } from '../repositories/extension-pin-repository.js';
@@ -8,7 +8,7 @@ import { getActiveProject } from '../services/active-project.js';
 import { SelfCheckError, SelfCheckStore } from '../selfcheck/self-check-store.js';
 import type { RouteModule } from './route-module.js';
 
-const RequestBodySchema = z.strictObject({ project_id: IdSchema.optional() });
+const RequestBodySchema = z.strictObject({ project_id: IdSchema.optional(), open: SurveyOpenSchema.default([]) });
 const NextQuerySchema = z.strictObject({ wait_s: z.coerce.number().int().min(0).max(30).default(25) });
 const ResultParamsSchema = z.object({ id: z.string().regex(/^[\w-]{1,128}$/) });
 
@@ -20,7 +20,9 @@ function flowProjectUrl(flowProjectId: string | undefined): string | null {
  * Selector self-check. A person asks for it (`POST /selfcheck` or
  * `scenewright selfcheck`); the extension, which long-polls
  * `GET /selfcheck/next`, checks the Flow tab's controls by DOM lookup only
- * (no clicks, no debugger) and posts the report back.
+ * (no clicks, no debugger) and posts the report back. A survey (`open`) first
+ * presses the named tabs or panels so their contents can be read; it never
+ * presses anything that makes, changes or removes content.
  */
 export const selfCheckRoutes: RouteModule = (app) => {
   const store = new SelfCheckStore();
@@ -30,14 +32,14 @@ export const selfCheckRoutes: RouteModule = (app) => {
   });
 
   app.post('/selfcheck', (request, reply) => {
-    const { project_id } = parseInput(RequestBodySchema, request.body);
+    const { project_id, open } = parseInput(RequestBodySchema, request.body);
     let projectId: string | null = project_id ?? null;
     if (projectId && !getProject(app.db, projectId)) throw notFound('Project');
     projectId ??= getActiveProject(app.db).project_id;
     if (!app.queue.status().extension_connected) {
       throw new HttpError(409, 'The Scenewright extension is not connected: open Chrome with the extension enabled, then try again');
     }
-    const record = store.request(projectId ? flowProjectUrl(getFlowProjectId(app.db, projectId)) : null);
+    const record = store.request(projectId ? flowProjectUrl(getFlowProjectId(app.db, projectId)) : null, open);
     return reply.code(202).send(record);
   });
 
@@ -52,7 +54,7 @@ export const selfCheckRoutes: RouteModule = (app) => {
     const { wait_s } = parseInput(NextQuerySchema, request.query);
     const record = await store.next(wait_s * 1000);
     if (!record) return reply.code(204).send();
-    return { id: record.id, flow_project_url: record.flow_project_url, requested_at: record.requested_at };
+    return { id: record.id, flow_project_url: record.flow_project_url, open: record.open, requested_at: record.requested_at };
   });
 
   /** Only the paired extension may answer (web pages or other extensions could otherwise forge a pass). */
