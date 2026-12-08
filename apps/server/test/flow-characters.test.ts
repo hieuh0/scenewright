@@ -54,15 +54,11 @@ describe('Flow characters', () => {
   it('makes a Flow character from each character reference, records it, and attaches it to click scenes', async () => {
     const ext = await connect();
     const [pip, mira, harbor] = entities as [Entity, Entity, Entity];
-    // Without references nothing can be made.
-    const early = json<Queued>(await post(`/projects/${project.id}/flow-characters`), 202);
-    expect(early.queued).toHaveLength(0);
-    expect(early.skipped.map((s) => s.reason)).toEqual(Array(2).fill('entity has no reference image in Flow yet (queue reference images first)'));
-
     await makeReferences(ext);
     json(await env.app.inject({ method: 'PATCH', url: `/entities/${pip.id}`, payload: { personality: 'Curious', flow_voice: 'Fenrir', voice_style: 'Excited' } }), 200);
 
-    const result = json<Queued>(await post(`/projects/${project.id}/flow-characters`), 202);
+    expect((await post(`/projects/${project.id}/flow-characters`, { views: ['body', 'body'] })).statusCode).toBe(400);
+    const result = json<Queued>(await post(`/projects/${project.id}/flow-characters`, { views: ['portrait', 'body'] }), 202);
     // Locations keep a plain reference image.
     expect(result.queued.map((j) => (j.extra as { target: { entity_id: string } }).target.entity_id)).toEqual([pip.id, mira.id]);
     expect(result.queued.every((j) => j.kind === 'character' && j.driver === 'click')).toBe(true);
@@ -75,11 +71,14 @@ describe('Flow characters', () => {
     expect(spec).toMatchObject({
       kind: 'character',
       source: { name: 'Pip', title: 'Pip portrait' },
-      character: { name: 'Pip', personality: 'Curious', voice: 'Fenrir', voice_style: 'Excited' },
+      character: { name: 'Pip', personality: 'Curious', voice: 'Fenrir', voice_style: 'Excited', views: ['portrait', 'body'] },
     });
+    expect(spec.character?.body_prompt).toBe(
+      'Full body view of Pip alone, head to toe, standing, on a plain neutral background, no other characters or props. A small red fox in a yellow raincoat.',
+    );
     await env.app.queue.receive(ext, { type: 'job.submit_intent', job_id: spec.job_id, visible_cost: 0, model_label: null, known_media_ids: [] });
-    await env.app.queue.receive(ext, { type: 'job.character_saved', job_id: spec.job_id, flow_character_id: uuid(900), name: 'Pip', voice: 'Fenrir' });
-    expect(await getJob(env.app, spec.job_id)).toMatchObject({ status: 'SUCCEEDED', media_id: uuid(900), flow_title: 'Pip' });
+    await env.app.queue.receive(ext, { type: 'job.character_saved', job_id: spec.job_id, flow_character_id: uuid(900), name: 'Pip', voice: 'Fenrir', views: ['portrait', 'body'] });
+    expect(await getJob(env.app, spec.job_id)).toMatchObject({ status: 'SUCCEEDED', media_id: uuid(900), flow_title: 'Pip', result: { views: ['portrait', 'body'] } });
 
     const saved = json<FlowCharacter[]>(await env.app.inject({ method: 'GET', url: `/projects/${project.id}/flow-characters` }), 200);
     expect(saved).toEqual([expect.objectContaining({ character_id: pip.id, flow_character_id: uuid(900), name: 'Pip', voice: 'Fenrir', job_id: spec.job_id })]);
@@ -95,6 +94,27 @@ describe('Flow characters', () => {
       { name: 'Pip', title: 'Pip', media_id: null, character: true },
       expect.objectContaining({ name: harbor.name, title: 'Harbor portrait' }),
     ]);
+  });
+
+  it('draws characters from their look when they have no reference, and then makes no reference for them', async () => {
+    const ext = await connect();
+    const [pip, mira, harbor] = entities as [Entity, Entity, Entity];
+    const result = json<Queued>(await post(`/projects/${project.id}/flow-characters`), 202);
+    expect(result.queued).toHaveLength(2);
+    await vi.waitFor(() => expect(ext.of('job.assign')).toHaveLength(1));
+    const spec = ext.of('job.assign')[0]!.job;
+    expect(spec.source).toBeNull();
+    expect(spec.character?.describe).toBe(pip.image_prompt);
+
+    // Characters get their Flow character instead; only the location needs a reference.
+    const refs = json<Queued>(await post(`/projects/${project.id}/reference-images`, { driver: 'click' }), 202);
+    expect(refs.queued.map((j) => j.prompt)).toEqual([harbor.image_prompt]);
+    expect(refs.skipped).toEqual([
+      { id: pip.id, reason: 'entity has a Flow character; it needs no reference image' },
+      { id: mira.id, reason: 'entity has a Flow character; it needs no reference image' },
+    ]);
+    // Named explicitly, one is made anyway.
+    expect(json<Queued>(await post(`/projects/${project.id}/reference-images`, { driver: 'click', entity_ids: [mira.id] }), 202).queued).toHaveLength(1);
   });
 
   it('never restarts a character job whose outcome is unknown', async () => {

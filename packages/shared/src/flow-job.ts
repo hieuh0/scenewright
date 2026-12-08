@@ -152,6 +152,8 @@ export const FlowMediaIdSchema = z.string().regex(FLOW_MEDIA_ID, 'expected a Flo
 
 export const FLOW_PROJECT_URL = /^https:\/\/flow\.google\.com\/project\/[0-9a-f-]{36}$/;
 export const FlowProjectUrlSchema = z.string().regex(FLOW_PROJECT_URL, 'expected https://flow.google.com/project/<uuid>');
+/** Where a `flow_project` job starts: Flow's home page, since its project does not exist yet. */
+export const FLOW_HOME_URL = 'https://flow.google.com/';
 
 export const VideoSettingsSchema = z.object({
   mode: VideoModeSchema,
@@ -163,10 +165,15 @@ export const VideoSettingsSchema = z.object({
 export type VideoSettings = z.infer<typeof VideoSettingsSchema>;
 
 /** Everything the extension needs to run one `click` job in the Flow UI. */
+/** Extra pictures a character job can make on Flow's character page. */
+export const CharacterViewSchema = z.enum(['portrait', 'body']);
+export type CharacterView = z.infer<typeof CharacterViewSchema>;
+
 export const ClickJobSpecSchema = z.object({
   job_id: IdSchema,
   kind: ProviderJobKindSchema,
-  flow_project_url: FlowProjectUrlSchema,
+  /** The project to work in; Flow's home page for a `flow_project` job. */
+  flow_project_url: z.union([FlowProjectUrlSchema, z.literal(FLOW_HOME_URL)]),
   ui_language: UiLanguageSchema,
   prompt: z.string(),
   aspect: FlowAspectSchema,
@@ -187,10 +194,21 @@ export const ClickJobSpecSchema = z.object({
       voice_style: z.string().max(500).nullable(),
       /** Instead of making one, move this Flow character (listed under `name`) to Flow's trash. */
       discard_id: FlowMediaIdSchema.nullable().optional(),
+      /** Extra pictures to make on the character page before Done, in order (Flow's "Portrait" and "Create body"). */
+      views: z.array(CharacterViewSchema).max(2).optional(),
+      /** What "Create body" is asked for: the body and outfit to draw. */
+      body_prompt: z.string().max(4000).nullable().optional(),
+      /** Without `source`: the look Flow draws the character from ("Describe your character…"). */
+      describe: z.string().max(8000).nullable().optional(),
     })
     .nullable()
     .optional(),
+  /** A `flow_project` job: make a new Flow project and give it this title. */
+  flow_project: z.object({ title: z.string().min(1).max(200) }).nullable().optional(),
   timeout_s: z.number().int().positive(),
+}).refine((spec) => (spec.flow_project_url === FLOW_HOME_URL) === (spec.kind === 'flow_project'), {
+  message: 'only a flow_project job starts on Flow\'s home page, and it always does',
+  path: ['flow_project_url'],
 });
 export type ClickJobSpec = z.infer<typeof ClickJobSpecSchema>;
 
@@ -311,7 +329,11 @@ export const ExtensionMessageSchema = z.discriminatedUnion('type', [
     flow_character_id: FlowMediaIdSchema,
     name: z.string().min(1).max(100),
     voice: z.string().max(40).nullable(),
+    /** The extra pictures Flow made on the character page. */
+    views: z.array(CharacterViewSchema).max(2).optional(),
   }),
+  /** A flow_project job made a Flow project (`flow_project_id` from its URL) and titled it. */
+  z.object({ type: z.literal('job.flow_project_created'), ...JobRef, flow_project_id: FlowMediaIdSchema, title: z.string().min(1).max(200) }),
   /** A character job moved the named Flow character to Flow's trash. */
   z.object({ type: z.literal('job.character_discarded'), ...JobRef, flow_character_id: FlowMediaIdSchema }),
   /** An upload finished; the new asset is in the Flow project. */

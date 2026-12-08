@@ -1,6 +1,6 @@
 ---
 name: sw-create-project
-description: Create a Scenewright project with its entities, video and scenes, link it to a Flow project made in the Flow UI, and make it the active project; use at the start of every new film.
+description: Create a Scenewright project with its entities, video and scenes, make (or link) its Flow project, and make it the active project; use at the start of every new film.
 ---
 
 Create a new Scenewright video project. Ask the user for:
@@ -11,7 +11,7 @@ Create a new Scenewright video project. Ask the user for:
 4. **Locations** — name + visual description of key places
 5. **Visual assets** — name + visual description of key props/objects
 6. **Number of scenes** and **orientation** (VERTICAL or HORIZONTAL)
-7. **The Flow project** — the user creates an empty project in the Flow UI (Scenewright cannot create one) and gives you its id: the 36-character uuid at the end of the Flow tab's address, after `project`.
+7. **The Flow project** — by default Scenewright makes a new one in the Flow tab (Step 2). Ask only whether to reuse an existing Flow project instead; then the user gives its id: the 36-character uuid at the end of the Flow tab's address, after `project`.
 
 Then execute:
 
@@ -112,7 +112,7 @@ Camera stays behind. Viewers see the leader's power through body language, not f
 
 ## Step 0: Project lifecycle
 
-A Scenewright project is local (database + output folder). Generation happens in a **Flow project** that the user creates in the Flow UI; Scenewright never creates Flow projects and never calls Flow directly. Every image and video job runs in the visible Flow tab of the linked project, so the link (Step 2) is required before `/sw-gen-refs`.
+A Scenewright project is local (database + output folder). Generation happens in a **Flow project**, which the extension makes in the Flow tab (Step 2) or the user makes by hand; Scenewright never calls Flow directly. Every image and video job runs in the visible Flow tab of the linked project, so the link (Step 2) is required before `/sw-gen-refs`.
 
 Files are stored locally under `$SCENEWRIGHT_OUTPUT_DIR` (default `~/.scenewright/output`), one folder `<project-slug>_<id8>/` per project. Nothing expires.
 
@@ -140,9 +140,18 @@ Other optional fields: `allow_music`, `allow_voice` (default false), `video_mode
 
 Save the returned `id` as `<PID>`.
 
-## Step 2: Link the Flow project
+## Step 2: Make or link the Flow project
 
-The user creates an empty project in the Flow UI, keeps that tab open, and gives you its uuid. Link it:
+**Make a new one (default).** The extension presses Flow's "Home", then "New project", titles the project and links it. Free; needs the extension connected and a Flow tab open (any Flow page).
+
+```bash
+curl -s http://127.0.0.1:8787/projects/<PID>/flow-project -X POST -H 'Content-Type: application/json' -d '{}'
+# optional: -d '{"title": "My series - pilot"}' (default: the project name)
+```
+
+The answer (HTTP 202) is the queued `flow_project` job. Wait until `GET /projects/<PID>/flow-project` shows a `flow_project_id`; the Flow tab is then on the new project. 409 if the project is already linked or one is being made. The job is never retried: if it fails after "New project" was pressed, its error names the Flow project that was made (link it with PUT below) or says to check Flow's home page.
+
+**Link an existing one.** The user keeps the Flow project open in the tab and gives you its uuid:
 
 ```bash
 curl -s http://127.0.0.1:8787/projects/<PID>/flow-project -X PUT -H 'Content-Type: application/json' \
@@ -153,7 +162,7 @@ curl -s http://127.0.0.1:8787/projects/<PID>/flow-project
 # {"flow_project_id": "<uuid>", "url": "..."}
 ```
 
-A value that is not a uuid is rejected with 400. Not available in Scenewright: creating a Flow project from the API — the user always does it in the Flow UI.
+A value that is not a uuid is rejected with 400.
 
 ## Step 3: Create video
 

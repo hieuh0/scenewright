@@ -5,6 +5,7 @@ import {
   queueFlowCharacters,
 } from '../pipelines/character-pipeline.js';
 import { listFlowCharacters } from '../repositories/flow-character-repository.js';
+import { CreateFlowProjectRequestSchema, queueCreateFlowProject } from '../pipelines/flow-project-pipeline.js';
 import { z } from 'zod';
 import { FLOW_MEDIA_ID } from '@scenewright/shared';
 import { notFound, parseInput } from '../http/errors.js';
@@ -46,6 +47,14 @@ export const flowPipelineRoutes: RouteModule = (app) => {
     setFlowProjectId(app.db, project.id, flow_project_id);
     app.queue.kick();
     return { flow_project_id, url: `https://flow.google.com/project/${flow_project_id}` };
+  });
+
+  /** Make a new Flow project in the Flow tab and link it (instead of PUT with one made by hand). */
+  app.post('/projects/:id/flow-project', (request, reply) => {
+    const project = requireProject(request.params);
+    const job = queueCreateFlowProject(app.db, project, parseInput(CreateFlowProjectRequestSchema, request.body ?? {}));
+    app.queue.kick();
+    return reply.code(202).send(job);
   });
 
   app.get('/projects/:id/flow-assets', (request) => listFlowAssets(app.db, requireProject(request.params).id));

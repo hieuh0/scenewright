@@ -101,6 +101,10 @@ export const queueRoutes: RouteModule = (app) => {
     const job = getQueueJob(app.db, idParam(request.params));
     if (!job) throw notFound('Job');
     if (job.status !== 'FAILED' && job.status !== 'CANCELLED') throw new HttpError(409, 'Only failed or cancelled jobs can be retried');
+    if (job.kind === 'flow_project') {
+      // A retry would skip the link check and could make a second Flow project.
+      throw new HttpError(409, `Flow project jobs are not retried; queue a new one with POST /projects/${job.project_id}/flow-project (it refuses when the project is already linked)`);
+    }
     const { driver } = parseInput(RetryBodySchema, request.body);
     const copy = insertQueueJob(app.db, {
       kind: job.kind,

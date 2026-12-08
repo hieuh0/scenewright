@@ -1,6 +1,7 @@
 import type { Database } from 'better-sqlite3';
 import {
   AgentBatchError,
+  FLOW_HOME_URL,
   ExtensionMessageSchema,
   aspectForOrientation,
   composeAgentBatchMessage,
@@ -35,7 +36,7 @@ import {
   setAgentBatchStatus,
   type AgentBatch,
 } from '../repositories/agent-batch-repository.js';
-import { getFlowProjectId, listFlowAssets } from '../repositories/flow-asset-repository.js';
+import { getFlowProjectId, listFlowAssets, setFlowProjectId } from '../repositories/flow-asset-repository.js';
 import { getProject } from '../repositories/project-repository.js';
 import {
   adoptQueueJob,
@@ -523,6 +524,7 @@ export class QueueCoordinator {
           }
         : null,
       character: extra.character,
+      flow_project: extra.flow_project,
       timeout_s: config.job_timeout_s,
     };
   }
@@ -532,7 +534,8 @@ export class QueueCoordinator {
     if (!conn) return;
     const extra = parseJobExtra(job.extra);
     if (!extra) return this.failUnstarted(job, 'PREPARE_FAILED', 'Job settings are malformed');
-    const flowUrl = this.flowProjectUrl(job.project_id);
+    // A flow_project job starts from Flow's home page: its project does not exist yet.
+    const flowUrl = job.kind === 'flow_project' ? FLOW_HOME_URL : this.flowProjectUrl(job.project_id);
     if (!flowUrl) return this.failUnstarted(job, 'WRONG_PROJECT', 'Link the project to a Flow project first');
     if (!claimQueueJob(this.db, job.id, conn.id, this.config().lease_ttl_s)) return this.schedule(0);
     const spec = this.buildClickSpec(job, extra, flowUrl);
@@ -543,10 +546,18 @@ export class QueueCoordinator {
   private startReconcileJob(job: QueueJob): void {
     const conn = this.conn;
     const extra = parseJobExtra(job.extra);
-    const flowUrl = this.flowProjectUrl(job.project_id);
+    const flowUrl = job.kind === 'flow_project' ? FLOW_HOME_URL : this.flowProjectUrl(job.project_id);
     if (!conn) return;
     if (!extra || !flowUrl) {
       return this.failUnstarted(job, 'RECONCILE_NOT_FOUND', 'Cannot reconcile: job settings or Flow project missing');
+    }
+    if (job.kind === 'flow_project') {
+      // A new Flow project cannot be matched back to its job: never make a second one.
+      return this.failUnstarted(
+        job,
+        'RECONCILE_NOT_FOUND',
+        'The Flow project may have been made before the connection dropped; check Flow\'s home page and link it with PUT /projects/<id>/flow-project, or remove it and queue again',
+      );
     }
     if (job.kind === 'character') {
       // A character page cannot be matched back to its job: never start a second one.
@@ -780,6 +791,8 @@ export class QueueCoordinator {
         return this.onUploaded(message.job_id, message.media);
       case 'job.character_saved':
         return this.onCharacterSaved(message);
+      case 'job.flow_project_created':
+        return this.onFlowProjectCreated(message);
       case 'job.character_discarded': {
         const job = this.activeJob(message.job_id);
         if (!job || job.kind !== 'character' || !job.project_id) return;
@@ -1031,8 +1044,26 @@ export class QueueCoordinator {
       return;
     }
     const result = { flow_character_id: message.flow_character_id, name: message.name, voice: message.voice };
-    if (completeQueueJob(this.db, job.id, { media_id: message.flow_character_id, flow_title: message.name, output_path: null, result })) {
+    const views = message.views ?? [];
+    if (completeQueueJob(this.db, job.id, { media_id: message.flow_character_id, flow_title: message.name, output_path: null, result: { ...result, views } })) {
       upsertFlowCharacter(this.db, { project_id: job.project_id, character_id: target.entity_id, ...result, job_id: job.id });
+    }
+    this.finishUnit();
+  }
+
+  private onFlowProjectCreated(message: Extract<ExtensionMessage, { type: 'job.flow_project_created' }>): void {
+    const job = this.activeJob(message.job_id);
+    if (!job || job.kind !== 'flow_project' || !job.project_id) return;
+    const result = { flow_project_id: message.flow_project_id, title: message.title };
+    const linked = getFlowProjectId(this.db, job.project_id);
+    if (linked && linked !== message.flow_project_id) {
+      // Linked by hand meanwhile: never replace that link with the project just made.
+      failQueueJob(this.db, job.id, 'VALIDATION_FAILED', `Flow project ${message.flow_project_id} was made, but the project is already linked to ${linked}; the link was kept. Remove ${message.flow_project_id} in Flow if it is not needed.`);
+      this.finishUnit();
+      return;
+    }
+    if (completeQueueJob(this.db, job.id, { media_id: message.flow_project_id, flow_title: message.title, output_path: null, result })) {
+      setFlowProjectId(this.db, job.project_id, message.flow_project_id);
     }
     this.finishUnit();
   }

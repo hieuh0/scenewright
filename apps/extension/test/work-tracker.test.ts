@@ -73,6 +73,41 @@ function harness(options: { tab?: TrackedTab | undefined; failSends?: number; ho
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe('the work held by the background', () => {
+  it('sends work that starts on Flow home to the tab of the last project, and ends it once the project is made', async () => {
+    const asked: (string | null)[] = [];
+    const tracker = new WorkTracker({
+      findTab: (url) => {
+        asked.push(url);
+        return Promise.resolve({ id: TAB, status: 'complete', url: `${PROJECT}/` });
+      },
+      sendToTab: () => Promise.resolve({ ok: true, doc: 'doc-1' }),
+      sendToServer: () => true,
+      setBadge: () => Promise.resolve(),
+    });
+    await tracker.assign(assign);
+    const home: RunnableMessage = { type: 'job.assign', job: { ...assign.job, job_id: 'job-2', kind: 'flow_project', flow_project_url: 'https://flow.google.com/', flow_project: { title: 'T' } } };
+    await tracker.assign(home);
+    expect(asked).toEqual([PROJECT, PROJECT]);
+
+    // The last project's tab is gone: any Flow tab takes the next one.
+    const lonely = new WorkTracker({
+      findTab: (url) => {
+        asked.push(url);
+        return Promise.resolve(url === null ? { id: TAB, status: 'complete', url: 'https://flow.google.com/' } : undefined);
+      },
+      sendToTab: () => Promise.resolve({ ok: true, doc: 'doc-2' }),
+      sendToServer: () => true,
+      setBadge: () => Promise.resolve(),
+    });
+    await lonely.assign(assign);
+    await lonely.assign(home);
+    expect(lonely.tabId).toBe(TAB);
+    expect(asked.slice(2)).toEqual([PROJECT, PROJECT, null]);
+    const made: ExtensionMessage = { type: 'job.flow_project_created', job_id: 'job-2', flow_project_id: '0b1c2d3e-4f50-4617-8899-aabbccddeeff', title: 'T' };
+    expect(tracker.endIf(TAB, 'doc-1', made)).toBe(true);
+    expect(tracker.message).toBeNull();
+  });
+
   it('hands the work to the Flow project tab and heartbeats for it', async () => {
     const h = harness();
     await h.tracker.assign(assign);

@@ -98,11 +98,28 @@ export interface FlowLabels {
     /** On a character's page (seen 04/12); the confirmation it may ask for is unverified. */
     moveToTrash: RegExp;
     confirmTrash: RegExp;
+    /** Picture slots under the character's picture (seen 04/12): Portrait is filled when Flow draws it, "Create body" draws a body view. */
+    portrait: RegExp;
+    createBody: RegExp;
+    /** The prompt box "Create body" opens. */
+    bodyPrompt: RegExp;
+  };
+  /** Flow's home page and a new project (home controls seen 04/12). */
+  flowProject: {
+    /** The project page's way back to the home page. */
+    home: RegExp;
+    newProject: RegExp;
+    /** A project page, /project/<uuid> (its grid). */
+    page: RegExp;
+    /** The project title box at the top of the project page ("Editable text", seen 04/12). */
+    title: RegExp;
+    /** The browser tab's title on a project page: it follows the saved project name (seen 04/12). */
+    documentTitle: RegExp;
   };
 }
 
 const EN: FlowLabels = {
-  composerTextbox: /^(What do you want to create\?|What do you want to change\?|Describe your goal|What['’]s next\?)$/,
+  composerTextbox: /^(What do you want to create\?|What do you want to change\?|Describe your goal|What['’]s next\?|Describe body and outfit(…|\.\.\.)?|Describe your character(…|\.\.\.)?)$/,
   submitButton: /^Start generation$/,
   settingsTrigger: /^Settings trigger$/,
   agentToggle: /^Flow Agent$/,
@@ -167,6 +184,16 @@ const EN: FlowLabels = {
     goBack: /^Go back$/,
     moveToTrash: /^(delete )?Move to trash$/,
     confirmTrash: /^(delete )?(Move to trash|Delete|Confirm|OK|Yes)$/i,
+    portrait: /(^|\s)Portrait$/,
+    createBody: /^(accessibility_new ?)?Create body$/,
+    bodyPrompt: /^Describe body and outfit/,
+  },
+  flowProject: {
+    home: /^Home$/,
+    newProject: /^(add )?New project$/,
+    page: /^\/project\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/?$/,
+    title: /^Editable text$/,
+    documentTitle: /^Google Flow - (.+)$/,
   },
 };
 

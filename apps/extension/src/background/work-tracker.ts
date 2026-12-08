@@ -1,10 +1,10 @@
-import type { ExtensionMessage } from '@scenewright/shared';
+import { FLOW_HOME_URL, type ExtensionMessage } from '@scenewright/shared';
 import { messageIds, sameUnit, unitIds, type BackgroundRequest, type RunResponse, type RunnableMessage, type UnitIds } from '../runtime-messages.js';
 
 export type WorkIds = UnitIds;
 type LostReason = Extract<ExtensionMessage, { type: 'work.lost' }>['reason'];
 
-const FLOW_ORIGIN = 'https://flow.google.com/';
+const FLOW_ORIGIN = FLOW_HOME_URL;
 
 export interface TrackedTab {
   id?: number;
@@ -38,7 +38,17 @@ interface Work {
 }
 
 /** Driver messages that end the unit they name. */
-const TERMINAL = new Set(['job.downloaded', 'job.uploaded', 'job.failed', 'batch.done', 'batch.failed', 'warning']);
+const TERMINAL = new Set([
+  'job.downloaded',
+  'job.uploaded',
+  'job.character_saved',
+  'job.character_discarded',
+  'job.flow_project_created',
+  'job.failed',
+  'batch.done',
+  'batch.failed',
+  'warning',
+]);
 
 function endsUnit(message: ExtensionMessage): boolean {
   if (TERMINAL.has(message.type)) return true;
@@ -131,9 +141,14 @@ export class WorkTracker {
     if (!work || work.delivering || work.tabId !== null) return;
     work.delivering = true;
     try {
-      const url = projectUrl(work.message) ?? this.lastProjectUrl;
-      this.lastProjectUrl = url;
-      const tab = await this.deps.findTab(url);
+      // Work that starts on Flow's home page (making a project) names no project: every Flow
+      // tab would match, so it goes to the tab of the last project worked in, or any Flow tab.
+      const own = projectUrl(work.message);
+      const url = own === FLOW_ORIGIN ? this.lastProjectUrl : (own ?? this.lastProjectUrl);
+      if (own !== FLOW_ORIGIN) this.lastProjectUrl = url;
+      let tab = await this.deps.findTab(url);
+      // That project's tab may be gone or moved on (a project made just before): any Flow tab will do.
+      if (own === FLOW_ORIGIN && url !== null && tab === undefined) tab = await this.deps.findTab(null);
       if (this.work !== work) return;
       if (tab?.id === undefined || tab.status !== 'complete') {
         await this.deps.setBadge('OPEN', '#e37400', 'Open the Flow project tab to continue');

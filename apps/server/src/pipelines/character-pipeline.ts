@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { Database } from 'better-sqlite3';
-import { FLOW_MEDIA_ID, IdSchema, type Project, type QueueJob } from '@scenewright/shared';
+import { CharacterViewSchema, FLOW_MEDIA_ID, IdSchema, type Project, type QueueJob } from '@scenewright/shared';
 import { HttpError } from '../http/errors.js';
 import { listProjectEntities } from '../repositories/entity-repository.js';
 import { referenceAssetFor } from '../repositories/flow-asset-repository.js';
@@ -10,6 +10,8 @@ import { createRequestAndJob, type QueuedResult, type Skipped } from './job-fact
 
 export const FlowCharactersRequestSchema = z.strictObject({
   entity_ids: z.array(IdSchema).min(1).optional(),
+  /** Extra pictures Flow makes on each character page before it is saved, in this order. */
+  views: z.array(CharacterViewSchema).max(2).refine((views) => new Set(views).size === views.length, 'each view at most once').default([]),
 });
 
 export const DiscardFlowCharacterRequestSchema = z.strictObject({
@@ -35,10 +37,22 @@ export function queueDiscardFlowCharacter(db: Database, project: Project, input:
   });
 }
 
-/** Entity types that speak and act: they get a Flow character; places and props keep a plain reference image. */
-const CHARACTER_TYPES = new Set(['character', 'creature']);
+/**
+ * What "Create body" draws: the character alone, head to toe, in its look and
+ * outfit. The stored description ("<name>: <look> Story context: <story>")
+ * is cut down to the look: the story made Flow draw a whole scene (04/12).
+ */
+export function bodyPrompt(entity: { name: string; description: string | null }): string {
+  const prefix = `${entity.name}: `;
+  let look = (entity.description ?? '').split(' Story context: ')[0]!.trim();
+  if (look.startsWith(prefix)) look = look.slice(prefix.length).trim();
+  return `Full body view of ${entity.name} alone, head to toe, standing, on a plain neutral background, no other characters or props. ${look || 'Same look and outfit as the portrait.'}`;
+}
 
-function openCharacterJob(db: Database, projectId: string, entityId: string): boolean {
+/** Entity types that speak and act: they get a Flow character; places and props keep a plain reference image. */
+export const CHARACTER_TYPES = new Set(['character', 'creature']);
+
+export function openCharacterJob(db: Database, projectId: string, entityId: string): boolean {
   const rows = db
     .prepare(`SELECT extra FROM provider_job WHERE project_id = ? AND kind = 'character' AND status IN ('QUEUED','CLAIMED','RUNNING')`)
     .all(projectId) as { extra: string | null }[];
@@ -50,8 +64,10 @@ function openCharacterJob(db: Database, projectId: string, entityId: string): bo
 
 /**
  * Queue one `character` job per character of the project: the extension makes
- * a Flow character from the entity's reference image, with its name,
- * personality and voice. Entities without a reference image in Flow are skipped.
+ * a Flow character, with its name, personality and voice, from the entity's
+ * reference image when one is in Flow, otherwise by drawing it on Flow's
+ * character page from the entity's image prompt (look and project style).
+ * Characters then need no separate reference image.
  */
 export function queueFlowCharacters(db: Database, project: Project, input: z.output<typeof FlowCharactersRequestSchema>): QueuedResult {
   const wanted = input.entity_ids ? new Set(input.entity_ids) : null;
@@ -79,12 +95,14 @@ export function queueFlowCharacters(db: Database, project: Project, input: z.out
       skipped.push({ id: entity.id, reason: `another entity already has a Flow character named "${entity.name}"; rename one` });
       continue;
     }
+    // A reference image already in Flow is used as is; otherwise Flow draws the character from its look.
     const reference = referenceAssetFor(db, project.id, entity.id);
-    if (!reference?.title) {
-      skipped.push({ id: entity.id, reason: 'entity has no reference image in Flow yet (queue reference images first)' });
+    const describe = reference?.title ? null : entity.image_prompt?.trim() || null;
+    if (!reference?.title && !describe) {
+      skipped.push({ id: entity.id, reason: 'entity has neither a reference image in Flow nor an image_prompt to draw it from' });
       continue;
     }
-    if (reference.flag === 'duplicate_title') {
+    if (reference?.title && reference.flag === 'duplicate_title') {
       skipped.push({ id: entity.id, reason: `the Flow title of the reference is not unique; rename it in Flow and PATCH /flow-assets/${reference.id}` });
       continue;
     }
@@ -98,12 +116,15 @@ export function queueFlowCharacters(db: Database, project: Project, input: z.out
         project_id: project.id,
         extra: {
           target: { type: 'flow_character', entity_id: entity.id },
-          source: { name: entity.name, title: reference.title, media_id: reference.media_id },
+          source: reference?.title ? { name: entity.name, title: reference.title, media_id: reference.media_id } : null,
           character: {
             name: entity.name,
             personality: entity.personality,
             voice: entity.flow_voice,
             voice_style: entity.voice_style,
+            views: input.views,
+            body_prompt: input.views.includes('body') ? bodyPrompt(entity) : null,
+            describe,
           },
         },
       }),

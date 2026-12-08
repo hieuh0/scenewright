@@ -37,6 +37,8 @@ Credits: every submit is checked against `max_credits_per_job`. If Flow shows no
 curl -s http://127.0.0.1:8787/projects/<PID>/entities
 ```
 
+Characters and creatures with a Flow character (made first, see Stage 0a of `/sw-pipeline`) are skipped: Flow draws them from their look and scenes attach the Flow character. Name one in `entity_ids` to make a reference anyway.
+
 Entities that already have a `media_id` (a UUID `xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`, read from the Flow `/edit/<uuid>` link) are done; the pipeline skips them unless you pass `force: true`. Each entity also needs an `image_prompt` (built by the server at creation; set one with `PATCH /entities/<EID>` if it is empty).
 
 **Orientation by entity type (automatic):** characters, creatures, visual_assets, generic_troops, factions → **portrait** (VERTICAL). Locations → **landscape** (HORIZONTAL).
@@ -54,7 +56,7 @@ curl -s http://127.0.0.1:8787/projects/<PID>/reference-images -X POST -H 'Conten
 
 Optional body fields: `entity_ids` (default: all linked entities), `force`, `model_label`.
 
-The answer (HTTP 202) is `{"queued": [jobs], "skipped": [{"id", "reason"}]}`. Skip reasons: `entity has no image_prompt`, `a reference image is already queued`, `entity already has a reference image (use force to regenerate)`.
+The answer (HTTP 202) is `{"queued": [jobs], "skipped": [{"id", "reason"}]}`. Skip reasons: `entity has no image_prompt`, `a reference image is already queued`, `entity already has a reference image (use force to regenerate)`, `entity has a Flow character; it needs no reference image`.
 
 Watch progress every 30-60 s — do not write polling scripts or loops:
 

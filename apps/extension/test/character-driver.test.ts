@@ -26,7 +26,11 @@ class FakeCharacters {
   readonly saved: { name: string; personality: string; voice: string | null; style: string }[] = [];
   readonly trashed: string[] = [];
   picked: string | null = null;
+  /** What was in "Describe your character…" when Start generation was pressed. */
+  described: string | null = null;
   voice: string | null = null;
+  /** Body views drawn with "Create body", by the prompt they were asked with. */
+  readonly views: string[] = [];
   private listing = false;
 
   constructor(readonly cards: { id: string; name: string }[] = []) {
@@ -85,13 +89,15 @@ class FakeCharacters {
       ? `<button aria-label="Go back"></button><button id="trash">delete Move to trash</button><input aria-label="Character name" placeholder="Character name">
          <textarea aria-label="Character personality" placeholder="Describe how your character acts..."></textarea>
          <button id="voice">voice_selection Select a voice</button><button id="done">Done</button>
-         <div role="textbox" contenteditable="true" aria-label="What do you want to change?"></div><div id="pic"></div>
+         <div id="edit" role="textbox" contenteditable="true" aria-label="What do you want to change?"></div><button id="go">Start generation</button><div id="pic"></div>
+         <flow-slot-chip-button id="portrait"><button type="button"><div></div><span>Portrait</span></button></flow-slot-chip-button>
+         <flow-slot-chip-button id="body"><button type="button"><div><i aria-hidden="true">accessibility_new</i></div><span>Create body</span></button></flow-slot-chip-button>
          <div id="voices" role="dialog" hidden><h2>Select a voice</h2><input aria-label="Search voices" placeholder="Search">
            <button>voice_selection Achernar Female, soft, high pitch</button><button>voice_selection Fenrir Male, excitable, younger pitch</button>
            <textarea placeholder="Describe the voice performance style..."></textarea><button id="add-voice">Add to character</button>
            <input id="vname" aria-label="Enter voice name" hidden><button id="save-voice" hidden>save Save new voice</button></div>`
-      : `<button aria-label="Go back"></button><div role="textbox" contenteditable="true" aria-label="Describe your character…"></div>
-         <button id="from">add Add from project</button>
+      : `<button aria-label="Go back"></button><div id="describe" role="textbox" contenteditable="true" aria-label="Describe your character…"></div>
+         <button id="draw">Start generation</button><button id="from">add Add from project</button>
          <div id="media" role="dialog" hidden><h2>Select media</h2><input aria-label="Search assets">
            <button id="opt">${MAI.title}</button><button id="add-media">Add media</button></div>`;
     if (draft) {
@@ -126,15 +132,52 @@ class FakeCharacters {
           style: root.querySelector<HTMLTextAreaElement>('#voices textarea')!.value,
         }),
       );
-      flow.pending.push({ at: flow.now + 6000, make: () => (root.querySelector('#pic')!.innerHTML = '<img alt="Generated character image">') });
+      // The picture fills the Portrait slot; "Create body" fills the body slot a while later (seen 04/12).
+      flow.pending.push({
+        at: flow.now + 6000,
+        make: () => {
+          root.querySelector('#pic')!.innerHTML = '<img alt="Generated character image" src="pic-0">';
+          root.querySelector('#portrait div')!.innerHTML = '<img alt="" src="pic-0">';
+        },
+      });
+      // "Create body" turns the prompt box into the body prompt; Start generation draws it into the slot.
+      root.querySelector('#body button')!.addEventListener('click', () => root.querySelector('#edit')!.setAttribute('aria-label', 'Describe body and outfit…'));
+      root.querySelector('#go')!.addEventListener('click', () => {
+        const box = root.querySelector('#edit')!;
+        if (box.getAttribute('aria-label') !== 'Describe body and outfit…') return;
+        const prompt = box.textContent ?? '';
+        box.textContent = '';
+        flow.pending.push({
+          at: flow.now + 20_000,
+          make: () => {
+            this.views.push(prompt);
+            root.querySelector('#body div')!.innerHTML = '<img alt="" src="body-0">';
+            root.querySelector('#body span')!.textContent = 'Body';
+          },
+        });
+      });
       return;
     }
+    // Start generation with a description opens the draft a while later.
+    root.querySelector('#draw')!.addEventListener('click', () => {
+      this.described = root.querySelector('#describe')!.textContent;
+      if (this.described) flow.pending.push({ at: flow.now + 10_000, make: () => this.go(`/character/${CHARACTER_ID}`) });
+    });
     root.querySelector('#from')!.addEventListener('click', () => (root.querySelector<HTMLElement>('#media')!.hidden = false));
     root.querySelector('#opt')!.addEventListener('click', () => (this.picked = MAI.title));
     root.querySelector('#add-media')!.addEventListener('click', () => {
       if (this.picked) this.go(`/character/${CHARACTER_ID}`);
     });
   }
+}
+
+/** The real click on Start generation lands on the character page's button. */
+function bodyClicks(): void {
+  host.realClick = () => {
+    host.events.push('real-click');
+    document.querySelector<HTMLElement>('#go')!.click();
+    return Promise.resolve({ ok: true });
+  };
 }
 
 function spec(over: Partial<ClickJobSpec> = {}): ClickJobSpec {
@@ -175,6 +218,61 @@ describe('character driver', () => {
     // Back on the project grid for the next job; no real click was needed.
     expect(location.pathname).toBe(`/project/${PROJECT_ID}`);
     expect(host.events).not.toContain('real-click');
+  });
+
+  it('checks the portrait and draws the body view before saving', async () => {
+    const characters = new FakeCharacters();
+    bodyClicks();
+    await runClickJob(
+      page,
+      host,
+      spec({ character: { name: 'Mai', personality: null, voice: 'Achernar', voice_style: null, views: ['portrait', 'body'], body_prompt: 'Full body, yellow raincoat' } }),
+    );
+    expect(host.of('job.failed')).toEqual([]);
+    expect(characters.views).toEqual(['Full body, yellow raincoat']);
+    expect(host.events.filter((e) => e === 'real-click')).toHaveLength(1);
+    expect(characters.saved).toHaveLength(1);
+    expect(host.of('job.character_saved')[0]).toMatchObject({ flow_character_id: CHARACTER_ID, views: ['portrait', 'body'] });
+  });
+
+  it('waits for the body slot itself, not the Portrait one filling in', async () => {
+    const characters = new FakeCharacters();
+    bodyClicks();
+    await runClickJob(page, host, spec({ character: { name: 'Mai', personality: null, voice: null, voice_style: null, views: ['body'], body_prompt: 'Full body' } }));
+    expect(host.of('job.failed')).toEqual([]);
+    expect(characters.views).toEqual(['Full body']);
+  });
+
+  it('draws the character from its look when there is no reference image', async () => {
+    const characters = new FakeCharacters();
+    host.realClick = () => {
+      host.events.push('real-click');
+      document.querySelector<HTMLElement>('#draw')!.click();
+      return Promise.resolve({ ok: true });
+    };
+    await runClickJob(page, host, spec({ source: null, character: { name: 'Mai', personality: null, voice: null, voice_style: null, describe: 'A girl in a yellow raincoat, 3D animated' } }));
+    expect(host.of('job.failed')).toEqual([]);
+    expect(characters.picked).toBeNull();
+    expect(characters.described).toBe('A girl in a yellow raincoat, 3D animated');
+    expect(host.events).toEqual(['submit_intent', 'real-click', 'job.submitted', 'job.character_saved']);
+    expect(host.of('job.character_saved')[0]).toMatchObject({ flow_character_id: CHARACTER_ID, name: 'Mai' });
+  });
+
+  it('draws no extra view unless asked', async () => {
+    const characters = new FakeCharacters();
+    await runClickJob(page, host, spec());
+    expect(characters.views).toEqual([]);
+    expect(host.of('job.character_saved')[0]).toMatchObject({ views: [] });
+  });
+
+  it('trashes its draft when Flow never draws a view', async () => {
+    const characters = new FakeCharacters();
+    // Flow takes the press but never adds the picture.
+    bodyClicks();
+    document.addEventListener('click', (event) => (event.target as HTMLElement).id === 'go' && event.stopImmediatePropagation(), true);
+    await runClickJob(page, host, spec({ character: { name: 'Mai', personality: null, voice: null, voice_style: null, views: ['body'], body_prompt: 'Full body' } }));
+    expect(host.of('job.failed')[0]!.message).toMatch(/did not draw the body picture/);
+    expect(characters.trashed).toEqual([CHARACTER_ID]);
   });
 
   it('starts a new character when the project already lists some', async () => {

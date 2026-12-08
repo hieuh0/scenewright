@@ -48,7 +48,7 @@ function projectUrlFromLocation(): string | null {
 async function execute(message: RunnableMessage, host: DriverHost): Promise<void> {
   switch (message.type) {
     case 'job.assign':
-      lastProjectUrl = message.job.flow_project_url;
+      if (message.job.kind !== 'flow_project') lastProjectUrl = message.job.flow_project_url;
       return runClickJob(pageFor(message.job.ui_language, host.clock), host, message.job);
     case 'job.reconcile':
       lastProjectUrl = message.job.flow_project_url;

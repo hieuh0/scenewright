@@ -14,6 +14,8 @@ import { HttpError, notFound } from '../http/errors.js';
 import { readImageInfo } from '../media/image-size.js';
 import { getEntity, listProjectEntities } from '../repositories/entity-repository.js';
 import { sceneAssetFor } from '../repositories/flow-asset-repository.js';
+import { getFlowCharacter } from '../repositories/flow-character-repository.js';
+import { openCharacterJob } from './character-pipeline.js';
 import { getScene, listScenes, updateScene } from '../repositories/scene-repository.js';
 import { getVideo } from '../repositories/video-repository.js';
 import {
@@ -75,6 +77,11 @@ export function queueReferenceImages(
     const prompt = entity.image_prompt?.trim();
     if (!prompt) {
       skipped.push({ id: entity.id, reason: 'entity has no image_prompt' });
+      continue;
+    }
+    if (!wanted && (getFlowCharacter(db, project.id, entity.id) || openCharacterJob(db, project.id, entity.id))) {
+      // Scenes attach its Flow character instead; name it in entity_ids to make one anyway.
+      skipped.push({ id: entity.id, reason: 'entity has a Flow character; it needs no reference image' });
       continue;
     }
     if (hasOpenRequest(db, { character_id: entity.id, types: ENTITY_REQUEST_TYPES })) {
