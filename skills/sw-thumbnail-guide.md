@@ -72,7 +72,7 @@ Apply these rules to the `prompt` of `POST /projects/<PID>/thumbnail-jobs` (via 
 |------|-------|
 | Dimensions | 1280 x 720 px (16:9) |
 | Design master | 1920 x 1080 px |
-| File format | PNG or JPG 85-90% |
+| File format | PNG (the compose endpoint writes PNG only) |
 | Max file size | 2 MB |
 | Safe zone | Central 90% — avoid outer 5% margins |
 | Dead zone | Bottom-right corner (duration badge) |

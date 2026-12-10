@@ -7,7 +7,7 @@ Generate videos with automatic scene chaining (start+end frame transitions).
 
 Usage: `/sw-gen-chain-videos <project_id> <video_id> --duration <seconds> [--model "<model label>"] [--resolution 720p|360p] [--driver click]`
 
-Videos always use the `click` driver (one real click on Generate per video). `--driver` only accepts `click`; the server forces it, so do not send `driver` in the body.
+Videos always use the `click` driver (one real click on Generate per video). `--driver` only accepts `click`; the body has no `driver` key and rejects unknown keys with 400, so do not send one.
 
 This creates smooth transitions between scenes by using the **NEXT scene's image as the end frame** of the current scene's video, so the last frame of scene N matches the first frame of scene N+1 → seamless concat.
 
@@ -67,7 +67,7 @@ curl -s http://127.0.0.1:8787/videos/<VID>/scene-videos -X POST -H 'Content-Type
 
 `"chain": true` overrides `mode`. Optional: `force`, `resolution`. The extension submits one video at a time in the visible Flow tab with random 20-45 s gaps between submits; up to 4 render at once.
 
-The answer (HTTP 202) is `{"queued": [jobs], "skipped": [{"id", "reason"}]}`. Chain-specific skip reasons: `scene image is not in Flow yet`, `next scene image is not in Flow yet`; plus `a video is already queued`, `scene already has a video (use force to regenerate)`, `scene has no video prompt`.
+The answer (HTTP 202) is `{"queued": [jobs], "skipped": [{"id", "reason"}]}`. Chain-specific skip reasons: `scene image is not in Flow yet`, `next scene image is not in Flow yet`; plus `a video is already queued`, `scene already has a video (use force to regenerate)`, `scene has no video prompt`, and the shared Flow title reason (rename one image in Flow, then `PATCH /flow-assets/<id>`).
 
 Watch progress every 30-60 s — no polling scripts or loops:
 

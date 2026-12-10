@@ -16,8 +16,8 @@ Opus | SW: ext:on Operation Hormu q:12 run:0 fail:0 PAUSED(unusual_activity)
 ```
 
 For the full visual view (projects, scenes, queue and the review board), use the
-Scenewright dashboard app in `apps/dashboard`. It is built separately by another
-part of the project; see `apps/dashboard` for how to start and open it.
+Scenewright dashboard app in `apps/dashboard`. Build it with `pnpm build`; the
+server then serves it at `http://127.0.0.1:8787/dashboard/`.
 
 ## What it shows
 
@@ -27,7 +27,7 @@ part of the project; see `apps/dashboard` for how to start and open it.
   - project name — the active project (`GET /active-project` → `project_name`)
   - `q:` queued, `run:` claimed or running, `fail:` failed jobs (`GET /queue` → `counts`; these
     counts cover the whole queue, all projects)
-  - `▶job` / `▶batch` — a click job or a Flow Agent batch is in the Flow tab now (`active.kind`)
+  - `▶job` / `▶batch` / `▶collect` — a click job, a Flow Agent batch or a scan of the Flow grid is running in the Flow tab now (`active.kind`)
   - `PAUSED(<reason>)` — a Flow warning or the user paused the queue; run `/sw-doctor`, only the
     user resumes
   - `SW: server off` — the Scenewright server is not answering

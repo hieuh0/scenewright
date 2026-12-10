@@ -70,7 +70,6 @@ flowchart LR
 | Dashboard | [`apps/dashboard`](../apps/dashboard) | React UI: projects, queue, gallery, review board, settings. Served by the server at `/dashboard/` |
 | Shared | [`packages/shared`](../packages/shared) | Shared zod schemas: entities, scenes, jobs, WebSocket protocol, self-check |
 | Skills | [`skills/`](../skills) | Recipes for AI agents and users; each skill calls the server API. Index: [`skills/README.md`](../skills/README.md) |
-| Plans | [`plans/`](../plans) | Plans, reports, journals — stateful evidence, not evergreen documentation |
 
 ## 3. Producing a film
 
@@ -293,6 +292,7 @@ select `apps/extension/dist` → copy the id → `scenewright pair-extension <id
   plan/phase IDs in code or commits.
 - **Plans:** large work gets a plan in `plans/<YYMMDD-HHMM>-<slug>/` (`plan.md` +
   phase files); reports go in `plans/reports/`, journals in `plans/journals/`.
+  `plans/` is git-ignored: plans stay on the maintainer's machine.
 - **Shared contracts:** change the schema in `packages/shared` first, then the server
   and extension. To add a route: create a file in `apps/server/src/routes/` and add
   one line to `routes/index.ts`.
@@ -300,7 +300,7 @@ select `apps/extension/dist` → copy the id → `scenewright pair-extension <id
   checks that every route a skill mentions is registered by the server — update the
   skill when you change a route.
 - **Live runs:** changes to an extension driver need a live run on Flow, with the log
-  saved to `plans/reports/`, before they count as done.
+  saved locally to `plans/reports/`, before they count as done.
 
 ### 7.3 Testing
 
@@ -317,7 +317,7 @@ shared contract changes.
 ## 8. Deliberately out of scope
 
 - Calling Flow directly, or "refreshing" media URLs.
-- Video upscaling and Veo reference-to-video (not available in the Flow UI → `422`).
+- Video upscaling (not available in the Flow UI → `422`).
 - Music generation and YouTube upload: the film takes an existing music file; the
   user uploads the film, SEO, and thumbnail in YouTube Studio themselves.
 - Automatic retries or automatic resume after a warning.

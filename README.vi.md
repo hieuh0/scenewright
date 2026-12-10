@@ -69,7 +69,6 @@ flowchart LR
 | [`packages/shared`](packages/shared) | Schema zod dùng chung: dữ liệu, job, giao thức WebSocket |
 | [`skills`](skills) | Skill `sw-*` cho AI agent và người dùng |
 | [`docs`](docs) | Tài liệu API và workflow |
-| [`plans`](plans) | Kế hoạch, báo cáo chạy thật, nhật ký phát triển |
 
 ## Bắt đầu nhanh
 

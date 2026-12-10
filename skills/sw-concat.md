@@ -44,7 +44,7 @@ Files are stored locally under the project output dir (`$SCENEWRIGHT_OUTPUT_DIR`
 
 ## Step 3: Output resolution
 
-The film matches the first clip's resolution. It never downscales.
+The film takes the first clip's resolution; every other clip is scaled to fit and padded to it, so a larger clip is downscaled.
 
 `--4k`: Not available in Scenewright: Flow's UI has no video upscale (`POST /videos/<VID>/upscale`
 always answers 422 `UNSUPPORTED`), so there is no 4K source to prefer. 4K clips that already exist

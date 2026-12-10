@@ -61,7 +61,8 @@ stripped, lowercased, non-alphanumerics turned into `_`:
 import unicodedata, re
 
 def slugify(name):
-    # Strip diacritics
+    # Strip diacritics (Đ/đ has no decomposition, map it first)
+    name = name.replace('Đ', 'D').replace('đ', 'd')
     normalized = unicodedata.normalize('NFD', name)
     ascii_only = normalized.encode('ascii', 'ignore').decode()
     # Lowercase, replace non-alphanum with underscore
@@ -147,7 +148,7 @@ Read `/tmp/sw_queue.json` before anything else:
 - **`extension_connected: false`** → the extension lost the server or the Flow
   tab. Notify; ask the user to check that the browser and the Flow project tab
   are open. Jobs wait until it reconnects.
-- `active` shows the unit of work in Flow now (a job or a Flow Agent batch),
+- `active` shows the unit of work in Flow now (a job, a Flow Agent batch, or a `collect` scan of the Flow grid),
   `next_dispatch_at` when the next one may start (random 20-45 s gap), `counts`
   the job totals by status.
 
@@ -335,7 +336,6 @@ Stop checking when ANY of these are true:
 1. **Queue paused**: `pause.paused` is true → hand over to `/sw-doctor`
 2. **All videos done**: `videos_done == videos_total` and nothing queued or running for this project
 3. **User interrupts**: the user asks to stop or the task is cancelled
-4. **Max checks reached**: if `--max-iter N` was specified
 
 On stop, send final summary:
 

@@ -69,7 +69,6 @@ flowchart LR
 | [`packages/shared`](packages/shared) | Shared zod schemas: data, jobs, WebSocket protocol |
 | [`skills`](skills) | `sw-*` skills for AI agents and users |
 | [`docs`](docs) | API and workflow documentation |
-| [`plans`](plans) | Plans, live-run reports, development journal |
 
 ## Quick start
 

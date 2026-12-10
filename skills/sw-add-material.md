@@ -16,7 +16,7 @@ Each material is a named style profile with:
 - **negative_prompt** — tells the model what to avoid (appended to entity image prompts)
 - **lighting** — lighting descriptor for entity images
 
-The `scene_prefix` is baked into each scene's `prompt` field when the scene is created (`POST /videos/<VID>/scenes`). You never need to add style language to scene prompts manually. (A prompt rewritten later with `PATCH /scenes/<SID>` is stored as given — keep the prefix at its start.)
+The `scene_prefix` is baked into each scene's `prompt` field when the scene is created (`POST /videos/<VID>/scenes`). You do not add style language to `prompt` yourself. `image_prompt` and `video_prompt` do not get the prefix, so write the style into them when you set them. (A prompt rewritten later with `PATCH /scenes/<SID>` is stored as given — keep the prefix at its start.)
 
 ---
 

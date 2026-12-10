@@ -34,8 +34,9 @@ curl -s http://127.0.0.1:8787/projects/<PID>
 curl -s http://127.0.0.1:8787/projects/<PID>/flow-project
 ```
 
-If no Flow project is linked, generation cannot start: the user creates the
-project in the Flow UI and links it with `PUT /projects/<PID>/flow-project`.
+If no Flow project is linked, generation cannot start: link an existing Flow
+project with `PUT /projects/<PID>/flow-project`, or let Scenewright create and
+link one with `POST /projects/<PID>/flow-project` (queued, 202).
 
 ### 3. Entities (references)
 ```bash
@@ -99,7 +100,7 @@ Use `${ORI}_image_status`, `${ORI}_video_status` for counting.
 
 Suggest next action:
 - If queue paused or jobs failed → "Run /sw-doctor"
-- If Flow project not linked → "Create the project in Flow, then link it (see /sw-create-project)"
+- If Flow project not linked → "Link a Flow project, or create one with POST /projects/<PID>/flow-project (see /sw-create-project)"
 - If refs missing → "Run /sw-gen-refs <PID>"
 - If images missing → "Run /sw-gen-images <PID> <VID>"
 - If videos missing → "Run /sw-gen-videos <PID> <VID>"
@@ -111,7 +112,6 @@ A compact version of this status can live in Claude Code's statusline at the
 bottom, showing live project progress. See `/sw-dashboard` for the recipe:
 
 ```
-SW: ext:on Operation Hormu 40sc img:40 vid:40 q:0/2
+SW: ext:on Operation Hormu q:0 run:0 fail:0
 ```
 
-**Note:** Default orientation for TTS narration is **HORIZONTAL** (landscape, 16:9). For VERTICAL (portrait, 9:16) projects, explicitly pass `orientation: "VERTICAL"` to `/sw-gen-narrator`.

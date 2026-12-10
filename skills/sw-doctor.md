@@ -20,7 +20,7 @@ reply that did not follow the message, or a person cancelling the debugger bar.
   `PREPARE_FAILED`, `WRONG_PROJECT`, `ASSET_NOT_FOUND`, `NOT_ACCEPTED`,
   `DEBUGGER_CANCELED`, `DEBUGGER_FAILED`, `FLOW_REJECTED`, `UNSAFE_GENERATION`,
   `MINOR_INPUT_IMAGE`, `TIMEOUT`, `DOWNLOAD_FAILED`, `VALIDATION_FAILED`,
-  `RECONCILE_NOT_FOUND`, `VERIFICATION_FAILED`, `UNSUPPORTED`, `duplicate_title`,
+  `RECONCILE_NOT_FOUND`, `VERIFICATION_FAILED`, `OUT_OF_CREDITS`, `CANCELLED`, `UNSUPPORTED`, `duplicate_title`,
   `unusual activity`, `captcha`
 - The user asks "why did X fail", "why is this stuck", "tại sao X lỗi", "lỗi gì vậy"
 - A `/sw-review-video`, `/sw-gen-narrator`, `/sw-youtube-seo` or `/sw-brand-logo` run fails
@@ -81,7 +81,7 @@ curl -s http://127.0.0.1:8787/jobs/<JOB_ID>
 Read:
 - `status`: QUEUED, CLAIMED, RUNNING, SUCCEEDED, FAILED, CANCELLED
 - `error_code` and `error_message`: the primary signal
-- `driver` (`agent` or `click`), `kind` (`image`, `edit_image`, `i2v`, `r2v`, `t2v`, `upload`)
+- `driver` (`agent` or `click`), `kind` (`image`, `edit_image`, `i2v`, `r2v`, `t2v`, `upload`, `upscale`, `character`, `flow_project`, `voice`)
 - `submit_intent_at`: set means Flow may have the job; it is reconciled, never resubmitted
 - `batch_id`: for agent jobs, read the batch: `curl -s http://127.0.0.1:8787/batches/<BATCH_ID>`
 - `retry_of`: this job is a retry of another one
@@ -147,6 +147,7 @@ job's prompt.
 |---|---|---|
 | `active.reconcile: true` in `GET /queue` | `curl -s http://127.0.0.1:8787/jobs/<JOB_ID>` has `submit_intent_at` | Normal: keep the Flow project tab open until it finishes |
 | `RECONCILE_NOT_FOUND` ("No result for this job in Flow; it was not resubmitted. Check Flow and retry manually if needed.") after the reconcile run waited `job_timeout_s` | Look in the Flow project for a card made around `submit_intent_at` with the job's prompt | If the result exists in Flow: download it by hand and attach it with `POST /projects/<PID>/uploads` (`path`, `scene_id` or `entity_id`, `orientation`). If Flow never got the job: `POST /jobs/<JOB_ID>/retry`. Never retry before checking Flow, or you pay twice |
+| A job reached Flow but its result was never collected | `GET /jobs/<JOB_ID>` has `submit_intent_at` | `POST /jobs/<JOB_ID>/reconcile` (202; 409 if the job never reached Flow) looks for the result in Flow instead of resubmitting. For a Flow Agent batch use `POST /batches/<BATCH_ID>/reconcile` |
 | A result appears twice in Flow | `GET /projects/<PID>/flow-assets` shows one flagged `extra` | Extras are kept and never deleted by Scenewright. Delete the spare in Flow if you want |
 
 ## E. Flow Agent did not follow the message (driver `agent`)
@@ -202,7 +203,7 @@ made more than one).
 | `UNSAFE_GENERATION` | `error_message` carries the fix guidance | Never retried as is. For an entity: rewrite `image_prompt` as a left-side three-quarter profile, then a back view; remove real-person names and violent words (`PATCH /entities/<EID>`), then `POST /projects/<PID>/reference-images` with `{"entity_ids": ["<EID>"], "force": true}`. For a scene: change the camera to a side or back view, remove names from the prompt text but keep `character_names`, last resort `character_names: []`; then queue the scene again with `force` |
 | `MINOR_INPUT_IMAGE` | Prompt or reference mentions children | Describe adults only; regenerate any reference that shows a minor first |
 | `FLOW_REJECTED` | `error_message` has Flow's text | Read it; usually a policy message with new wording. Fix the prompt as above |
-| `UNSUPPORTED` (HTTP 422) | `POST /videos/<VID>/upscale`, or Veo with `mode: reference` | The Flow UI has no video upscale and no Veo reference mode. Use Omni (`model_label: "Omni 1.2 Flash"`) for reference videos; skip upscaling |
+| `UNSUPPORTED` (HTTP 422) | `POST /videos/<VID>/upscale` | The Flow UI has no video upscale; skip upscaling. |
 
 ## J. Downloads and file checks
 

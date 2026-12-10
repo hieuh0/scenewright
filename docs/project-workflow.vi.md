@@ -70,7 +70,6 @@ flowchart LR
 | Dashboard | [`apps/dashboard`](../apps/dashboard) | Giao diện React: project, hàng đợi, gallery, bảng review, cài đặt. Được server phục vụ ở `/dashboard/` |
 | Shared | [`packages/shared`](../packages/shared) | Schema zod dùng chung: entity, scene, job, giao thức WebSocket, self-check |
 | Skills | [`skills/`](../skills) | Công thức cho AI agent và người dùng, mỗi skill gọi API server. Chỉ mục: [`skills/README.md`](../skills/README.md) |
-| Plans | [`plans/`](../plans) | Kế hoạch, báo cáo, nhật ký — bằng chứng có trạng thái, không phải tài liệu thường trực |
 
 ## 3. Luồng sản xuất một bộ phim
 
@@ -289,6 +288,7 @@ chọn `apps/extension/dist` → chép id → `scenewright pair-extension <id>`.
   plan/phase trong code hay commit.
 - **Kế hoạch:** việc lớn có plan trong `plans/<YYMMDD-HHMM>-<slug>/` (`plan.md` +
   các phase); báo cáo ở `plans/reports/`, nhật ký ở `plans/journals/`.
+  `plans/` nằm trong `.gitignore`: kế hoạch chỉ lưu trên máy người phát triển.
 - **Hợp đồng chung:** đổi schema trong `packages/shared` trước, rồi server và
   extension. Thêm route mới: tạo file trong `apps/server/src/routes/` và thêm một
   dòng vào `routes/index.ts`.
@@ -296,7 +296,7 @@ chọn `apps/extension/dist` → chép id → `scenewright pair-extension <id>`.
   kiểm tra mọi route mà một skill nhắc tới đều được server đăng ký — cập nhật
   skill khi đổi route.
 - **Chạy thật:** thay đổi driver extension cần một lượt chạy thật trên Flow và
-  ghi log vào `plans/reports/` trước khi coi là xong.
+  ghi log vào `plans/reports/` trên máy trước khi coi là xong.
 
 ### 7.3 Kiểm thử
 
@@ -313,7 +313,7 @@ hợp đồng chung.
 ## 8. Những gì cố ý không có
 
 - Gọi trực tiếp Flow, hay "refresh" URL media.
-- Upscale video và Veo reference-to-video (Flow UI không có → `422`).
+- Upscale video (Flow UI không có → `422`).
 - Sinh nhạc và upload YouTube: phim nhận file nhạc có sẵn; người dùng tự upload
   phim, SEO và thumbnail trong YouTube Studio.
 - Tự động retry hay tự resume sau cảnh báo.

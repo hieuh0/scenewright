@@ -66,8 +66,8 @@ keeps with their YouTube channel files) must first be registered with `/sw-impor
 server only accepts reference audio that is a voice template or a file under the Scenewright output
 directory.
 
-**Priority:** template named by the user > project's `narrator_ref_audio` > a `ref_audio` path the
-user gives (must be under the output directory). With no template and no reference audio, the
+**Priority:** template named by the user > a `ref_audio` path the user gives (must be under the
+output directory) > project's `narrator_ref_audio`. With no template and no reference audio, the
 project's `narrator_voice` (an OmniVoice `instruct` string) is used, and voices will vary per scene.
 
 ## Step 3: Generate narrator text for each scene
@@ -95,7 +95,7 @@ At 1.1x speed: Vietnamese ~5.5 words/sec, English ~4.5 words/sec.
 
 **Word count limits (HARD MAX — never exceed):**
 
-The voice is tuned at 1.2x speed, fast style. These limits fit within an 8 s video (7 s usable after
+These limits assume a fast reading style (speed about 1.1). These limits fit within an 8 s video (7 s usable after
 the 1 s head skip).
 
 | Language | Max Words | ~Duration | Words/sec | Notes |
@@ -213,7 +213,8 @@ Without the transcript, OmniVoice falls back to a generic voice → each scene s
 
 - `template` (recommended) passes the template's WAV and its stored transcript together.
 - `ref_audio` + `ref_text`: pass both. If `ref_text` is missing, the server looks the transcript up
-  from the template that owns that WAV; for any other file it has none, so always send it.
+  from the template that owns that WAV; for any other file it has none, so always send it: without `ref_text`
+  the reference audio is ignored and the voice falls back to `instruct`.
   `ref_audio` must be a voice template or a file under the Scenewright output directory.
 - Nothing given: the project's `narrator_ref_audio` is used, else the project's `narrator_voice` as
   `instruct` (designed voice, not cloned: less consistent).

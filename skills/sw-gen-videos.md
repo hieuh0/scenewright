@@ -1,15 +1,15 @@
 ---
 name: sw-gen-videos
-description: Queue one video per scene of a video in the linked Flow project (image-to-video, Omni reference or text modes) with a chosen model, duration and resolution; run after /sw-gen-images.
+description: Queue one video per scene of a video in the linked Flow project (image-to-video, reference or text modes) with a chosen model, duration and resolution; run after /sw-gen-images.
 ---
 
 Generate videos for all scenes in a video.
 
-Usage: `/sw-gen-videos <project_id> <video_id> --duration <seconds> [--mode first_frame|reference|text] [--model "<model label>"] [--resolution 720p|360p] [--driver click]`
+Usage: `/sw-gen-videos <project_id> <video_id> --duration <seconds> [--mode first_frame|first_last|reference|text] [--model "<model label>"] [--resolution 720p|360p] [--driver click]`
 
 ## Driver
 
-Videos always use the `click` driver: the extension fills the composer and makes one real click on Generate per video. `--driver` is accepted for symmetry with the image skills, but `click` is the only valid value (Flow Agent is verified for images only) and the server forces it; do not send `driver` in the body.
+Videos always use the `click` driver: the extension fills the composer and makes one real click on Generate per video. `--driver` is accepted for symmetry with the image skills, but `click` is the only valid value (Flow Agent is verified for images only) and the body has no `driver` key and rejects unknown keys with 400, so do not send one.
 
 ## Model, duration, mode
 
@@ -79,8 +79,9 @@ The answer (HTTP 202) is `{"queued": [jobs], "skipped": [{"id", "reason"}]}`. Sk
 | `reference mode needs at least one reference image` | `reference` with no refs and no scene image |
 | `unknown entity ...` / `... has no reference image in Flow yet` / `... is not unique ...` | `reference` mode reference problems (see `/sw-gen-refs`) |
 | `scene has no video prompt` | No `video_prompt` and no `prompt` |
+| `the Flow title "<title>" (<name>) is shared with another image in the project; ...` | Two Flow images share a title: rename one in Flow, then `PATCH /flow-assets/<id>` with its new title |
 
-The prompt sent is `video_prompt`, otherwise `prompt`.
+The prompt sent is `video_prompt`, otherwise `prompt` (clear a field with `null`: an empty string does not fall back).
 
 Watch progress every 30-60 s — no polling scripts or loops:
 
@@ -111,7 +112,7 @@ Print: "All videos ready. Run /sw-concat <VID> to merge."
 
 - **GENERATE vs REGENERATE:** COMPLETED scenes are skipped. To regenerate, pass `"force": true` with the `scene_ids`.
 - **No upscale:** Not available in Scenewright: Flow's UI has no video upscale (`POST /videos/<VID>/upscale` always answers 422).
-- **Chain video prompt rule (CRITICAL):** Chain scenes use `transition_prompt` for video generation, NOT `video_prompt`, because the video transitions from the current scene's image to the next scene's image — use `/sw-gen-chain-videos` for them. When fixing chain scene videos, always update `transition_prompt`. `video_prompt` is only used for ROOT scenes or leaf scenes (no children).
+- **Chain video prompt rule (CRITICAL):** Chain scenes use `transition_prompt` for video generation, NOT `video_prompt`, because the video transitions from the current scene's image to the next scene's image — use `/sw-gen-chain-videos` for them. When fixing chain scene videos, always update `transition_prompt`. The server picks the prompt by mode, not by `chain_type`: `first_last` (and `chain`) uses `transition_prompt`, every other mode uses `video_prompt`.
 - **Chain cascade (CRITICAL):** When regenerating a scene that has CONTINUATION children, you MUST also regenerate images + videos for all descendants in the chain. The child's image was edited from the parent's old image — if the parent changes, the child's start frame won't match the parent's end frame.
   - Walk the full chain to the leaf: `parent_scene_id` links form the chain
   - Regen child images **wave by wave** with `/sw-gen-images` and `force` (each child depends on its parent's new image existing in Flow)
