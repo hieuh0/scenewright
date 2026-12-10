@@ -37,7 +37,7 @@ Credits: every submit is checked against `max_credits_per_job`. If Flow shows no
 curl -s http://127.0.0.1:8787/projects/<PID>/entities
 ```
 
-Characters and creatures with a Flow character (made first, see Stage 0a of `/sw-pipeline`) are skipped: Flow draws them from their look and scenes attach the Flow character. Name one in `entity_ids` to make a reference anyway.
+Entities with a Flow character, or one being made (see Stage 0a of `/sw-pipeline`), are skipped by default: Flow draws them from their look and scenes attach the Flow character. Name one in `entity_ids` to make a reference anyway.
 
 Entities that already have a `media_id` (a UUID `xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`, read from the Flow `/edit/<uuid>` link) are done; the pipeline skips them unless you pass `force: true`. Each entity also needs an `image_prompt` (built by the server at creation; set one with `PATCH /entities/<EID>` if it is empty).
 

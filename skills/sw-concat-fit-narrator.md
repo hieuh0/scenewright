@@ -81,7 +81,7 @@ Ask the user to confirm before rendering.
 
 ## Step 4: Output resolution
 
-The film matches the first clip's resolution and never downscales (4K sources stay 4K).
+The film takes the first clip's resolution; every other clip is scaled to fit and padded to it, so a larger clip is downscaled.
 
 `--4k`: Not available in Scenewright: Flow's UI has no video upscale (`POST /videos/<VID>/upscale`
 always answers 422), so the film cannot be raised to 4K.
@@ -120,8 +120,8 @@ short `-m` timeout to curl.
   narration starts at 0 s, so it plays from the very beginning of the trimmed scene.
 - Output length `cut` (narration + buffer).
 - Audio: `[video]volume=0.3` (SFX) and `[narration]volume=1.5` mixed with
-  `amix=inputs=2:duration=first`; the narration plays fully inside the window because
-  cut = narration + buffer. No `apad` (it generates infinite silence and stalls the render).
+  `amix=inputs=2:duration=first`; cut = min(narration + buffer_s, clip − skip_head_s),
+  so the narration plays fully unless the clip is too short, in which case it is truncated. No `apad` (it generates infinite silence and stalls the render).
 - Video: scaled and padded to the output frame, `fps` (24), H.264 CRF 18, yuv420p.
 
 **Scene WITHOUT narration:** same head skip and normalisation, full remaining length, original audio.
@@ -183,7 +183,8 @@ everywhere.
 ## Step 8: Subtitles and music
 
 - SRT and VTT are always written next to the film when scenes have `narrator_text`, timed from each
-  scene's start in the final film (after crossfades) minus `buffer_s`.
+  scene's start in the final film (after crossfades); each cue lasts its scene minus `buffer_s`, at
+  least 2 s and never past the scene.
 - `"subtitles": {"style": "..."}` also burns them in. Styles: `cinematic_gold` (antique gold
   `#E6C280` with dark shadow), `clean_white` (crisp white), `cyber_amber` (amber gold),
   `emerald_hud` (sci-fi HUD green).
@@ -282,7 +283,7 @@ and 48 kHz stereo AAC before concatenating.
 
 | Issue | Cause | Fix |
 |-------|-------|-----|
-| Narration cuts out mid-sentence | Buffer too small | Increase `buffer_s` (e.g. `1.0`) |
+| Narration cuts out mid-sentence | Buffer too small, or the clip is shorter than the narration | Increase `buffer_s` (e.g. `1.0`); if the clip length is the limit, shorten `narrator_text`, use a longer clip or set `skip_head_s` to 0 |
 | Narration missing on some scenes | No WAV, or WAV under 1 KB | Re-run `/sw-gen-narrator` for those scenes |
 | 409 "No local ... clip" | Scene video not generated or downloaded | Run `/sw-gen-videos`; check `GET /jobs?project_id=<PID>` |
 | Wrong orientation | Clips in both orientations | Pass `orientation` explicitly |

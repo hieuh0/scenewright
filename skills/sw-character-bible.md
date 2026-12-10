@@ -94,7 +94,7 @@ Consistency applies equally to sets, citadels, terrain, and lighting:
        "character_names": ["Commander_Steel_Armor", "Thang_Long_Grand_Palace"]
      }
      ```
-   - Scenewright attaches both reference images (by their Flow titles) in the Flow composer, anchoring the character's facial likeness simultaneously with architectural consistency.
+   - Scenewright attaches both reference images (by their Flow titles; click jobs use a character's Flow character instead) in the Flow composer, anchoring the character's facial likeness simultaneously with architectural consistency.
 
 ---
 

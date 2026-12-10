@@ -47,9 +47,9 @@ Extract from `rules.seo`:
 - **`niche`** → use as niche in Step 2 (skip guessing)
 - **`default_tags`** → merged into tags (the server puts them first)
 - **`always_include_hashtags`** → prepended to the hashtag list (the server does it)
-- **`hashtag_language`** → controls language mix strategy (e.g., `mixed_vi_en`)
+- **`hashtag_language`** → language mix strategy for you to follow (e.g., `mixed_vi_en`); the server does not use it
 - **`title_max_chars`** → hard limit in Step 3 (default: 65; the server cuts longer titles)
-- **`default_category`** → YouTube category ID (default `25`)
+- **`default_category`** → YouTube category ID (default `25`); the server does not return it, so set the category in YouTube Studio
 - **`content_policy.ai_disclosure`** → inserted verbatim in Zone 3 of the
   description by the server. If present, this AI disclosure appears in every
   generated description. It discloses that visuals are AI-generated while content
@@ -227,7 +227,7 @@ They go into the draft as `hashtags`.
 
 ## Step 6: Generate KEYWORDS (Tags)
 
-YouTube tags (different from hashtags) are hidden metadata. Max 500 characters total.
+YouTube tags (different from hashtags) are hidden metadata. Max 500 characters total, counted as YouTube does: a comma between tags counts 1 and a tag containing a space counts 2 more for its quotes; `<`, `>`, `,` and `"` are replaced by spaces.
 
 **If channel rules loaded**: the server merges `seo.default_tags` (e.g.,
 `["phim tài liệu", "quân sự", "lịch sử", ...]`) first, then your video-specific
@@ -288,7 +288,7 @@ For each scene group (every 4-5 scenes = 1 chapter):
 
 Draft form: `"chapters": [{"scene": 0, "title": "Giới thiệu — Eo biển Hormuz tử thần"}, ...]`.
 The first chapter must start at scene 0, and YouTube only shows chapters when
-there are at least 3.
+there are at least 3, each lasting at least 10 s (otherwise the server writes no timestamps).
 
 Resulting format:
 ```

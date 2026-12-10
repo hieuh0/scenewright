@@ -130,3 +130,8 @@ Then use it for narration: `/sw-gen-narrator` with this template, or
   you imported from is left alone.
 - Errors: 400 = file not found or not audio; 503 = Python interpreter missing; 502 = transcription
   failed. See `/sw-doctor`.
+- **Flow character voices are separate.** For the voice a Flow character speaks with in
+  generated videos, list Flow's voices with `GET /flow-voices`, hear one with
+  `POST /projects/<PID>/flow-voices/preview` (`voice`, `text` up to 120 characters, optional
+  `style`), and save it on the entity with `PATCH /entities/<EID>` (`flow_voice`, `voice_style`).
+  This skill is only for cloning a real recording for narration.

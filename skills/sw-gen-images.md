@@ -88,7 +88,7 @@ The answer (HTTP 202) is `{"queued": [jobs], "skipped": [{"id", "reason"}]}`. Wh
 
 ### Wave 1 — ROOT and INSERT scenes
 
-The first call queues them with every resolved reference (by Flow title) of the scene's `character_names`; a scene with no `character_names` is generated from its prompt alone. The prompt is `image_prompt` if set, otherwise `prompt`. Scenewright does not cap the number of attached references; keep `character_names` to the entities that actually appear.
+The first call queues them with every resolved reference (by Flow title) of the scene's `character_names` (click jobs attach an entity's Flow character instead when it has one); a scene with no `character_names` is generated from its prompt alone. The prompt is `image_prompt` if set, otherwise `prompt`. Scenewright does not cap the number of attached references; keep `character_names` to the entities that actually appear.
 
 Watch progress every 30-60 s — no polling scripts or loops:
 

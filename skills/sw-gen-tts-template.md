@@ -135,7 +135,9 @@ curl -s -X POST http://127.0.0.1:8787/videos/<VID>/narrate \
   -d '{"template": "narrator_male_vn", "speed": 1.1}'
 ```
 
-## Valid Instruct Terms
+## Instruct Terms
+
+Scenewright does not validate `instruct` (a free string up to 500 characters passed to OmniVoice); these are terms OmniVoice understands.
 
 ### English
 - **Gender:** male, female
@@ -167,6 +169,6 @@ curl -s -X POST http://127.0.0.1:8787/videos/<VID>/narrate \
 - When narrating scenes, the template WAV is the **reference audio** for voice cloning
 - This ensures every scene sounds like the same narrator
 - CPU mode only (MPS produces artifacts) — loading the model takes a few minutes the first time,
-  then ~15-30 s per template
+  then allow about 45 s per template
 - Template WAVs are saved permanently in `~/.scenewright/tts-templates/` (under `$SCENEWRIGHT_HOME`),
   indexed in `templates.json` there

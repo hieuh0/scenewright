@@ -47,7 +47,7 @@ Ask the user which of the two before patching.
 Read the video's orientation from `GET /videos/<VID>` (`${ori}` = `vertical` or `horizontal`); check the other orientation too if it has media.
 
 For each scene, check these fields:
-- `${ori}_image_media_id` — source: newest asset with `scene_id == <SID>`, `role` `scene_image` or `upload`, `orientation == <ORI>`, no flag other than `duplicate_title`
+- `${ori}_image_media_id` — source: newest asset with `scene_id == <SID>`, `role` `scene_image` or `upload`, `orientation == <ORI>`, no flag other than `duplicate_title` (flags are `extra`, `mismatch` and `duplicate_title`)
 - `${ori}_video_media_id` — source: newest asset with `scene_id == <SID>`, `role` `scene_video`, `orientation == <ORI>`
 - `${ori}_upscale_media_id` — no source: Flow's UI has no upscale, so Scenewright never makes one. Report it; clear it to null only if the user agrees.
 - `${ori}_end_scene_media_id` — not used by Scenewright's chain videos (the end frame comes from the next scene's image asset). Report only.

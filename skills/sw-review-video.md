@@ -197,8 +197,8 @@ Map `scene_id` back to `display_order` with the scenes list from Step 2.
 | 4.0–5.9 | Poor | Regen scene image first, then video |
 | 0–3.9 | Unusable | Rewrite prompt + regen from scratch |
 
-Each error carries a `severity`: `CRITICAL`, `HIGH` or `MINOR`. Any `CRITICAL` error forces the scene
-into the 0–3.9 range regardless of other dimensions (`has_critical_errors: true`). See **Known AI
+Each error carries a `severity`: `CRITICAL`, `HIGH` or `MINOR`. Any `CRITICAL` error caps
+`character_consistency` at 3.0 and the overall score at 5.9 (verdict poor or unusable) (`has_critical_errors: true`). See **Known AI
 Video Errors** below. If a `fix_guide` suggests upscaling: not available in Scenewright (Flow's UI has
 no video upscale); regenerate instead.
 
@@ -209,7 +209,7 @@ Regenerating spends Flow credits: confirm with the user before you queue anythin
 Before queuing: `GET /queue` must show `extension_connected: true` and `pause.paused: false`, the
 project must be linked to its Flow project (`GET /projects/<PID>/flow-project`), and the Flow project
 tab must be open. Pipelines answer 202 `{queued, skipped}`; the extension clicks one job at a time in
-the visible Flow tab with 20-45 s gaps between submits, and up to 4 videos render at once. Check `GET /queue`, `GET /jobs?project_id=<PID>` and the
+the visible Flow tab with 20-45 s gaps between submits, and by default up to 4 click jobs (images or videos) are in flight at once. Check `GET /queue`, `GET /jobs?project_id=<PID>` and the
 scene's status fields every 30-60 s; never write polling loops. If Flow shows a warning, the queue
 pauses and only the user resumes it (`scenewright queue resume`) after checking the Flow tab.
 
@@ -270,7 +270,7 @@ If a job fails (`error_code` on `GET /jobs?project_id=<PID>`), retrying is the u
 - **deep**: 8 frames/second → 64 frames per 8 s video. Thorough, catches subtle artifacts and motion
   issues. Use before final export.
 
-(`REVIEW_FPS_LIGHT` / `REVIEW_FPS_DEEP` change the rates on the server.)
+(`REVIEW_FPS_LIGHT` / `REVIEW_FPS_DEEP` change the rates on the server; `REVIEW_MAX_FRAMES`, default 64, caps the frames per scene, and `REVIEW_SHEET_COLS` / `REVIEW_SHEET_ROWS`, default 3, set the contact-sheet grid.)
 
 ## Output Summary
 
@@ -296,7 +296,7 @@ Then print recommended actions:
 
 Battle-tested error catalog. The reviewer flags these in `errors` with a severity.
 
-### CRITICAL (Auto-fail, score 0–3)
+### CRITICAL (character_consistency capped at 3, overall at 5.9)
 
 | # | Error | Description | When it happens |
 |---|-------|-------------|-----------------|
@@ -306,7 +306,7 @@ Battle-tested error catalog. The reviewer flags these in `errors` with a severit
 | 4 | Brand Logo | AI generates real brand logos | Any scene with objects/signage |
 | 5 | Character Count | Wrong number of characters rendered | Crowd or paired scenes |
 
-Any CRITICAL error → scene scores 0–3.9 (Unusable). Rewrite prompt + regen from scratch.
+Any CRITICAL error → overall capped at 5.9 (poor or unusable). Rewrite prompt + regen from scratch.
 
 ### HIGH (Needs trim/regen, score 4–6)
 
@@ -331,7 +331,7 @@ HIGH errors → note `usable_segments` before the error timestamp. Trim or regen
 
 MINOR errors → acceptable for most use cases. Polish optional.
 
-### Automatic Prompt Healing (Self-Correction Loop for Scores < 7.5)
+### Prompt Healing (agent-run loop for scores < 7.5; the server does not do this)
 
 Any scene scoring below 7.5 goes through diagnostic healing and regeneration, **capped at 2 cycles
 per scene**. Ask the user once to approve the loop (it spends Flow credits).
