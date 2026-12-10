@@ -59,6 +59,11 @@ export interface FlowLabels {
   /** Upload: "Add media menu" seen 03/12; the upload item is unverified. */
   addMedia: RegExp;
   uploadItem: RegExp;
+  /**
+   * The "Rights to use this image" dialog Flow shows for an uploaded file before
+   * it takes it (seen 10/12). Its confirm button's wording is unverified.
+   */
+  uploadRights: { heading: RegExp; confirm: RegExp; dismiss: RegExp };
   /** alt text of reference thumbnails on a result's detail page. Seen 03/12. */
   ingredientImageAlt: string;
   /** Result links: /project/<project>/edit/<media uuid>. Seen 03/12. */
@@ -164,6 +169,11 @@ const EN: FlowLabels = {
   downloadVideo: /Original size/i,
   addMedia: /^Add media menu$/,
   uploadItem: /^(file_upload |upload )?Upload/i,
+  uploadRights: {
+    heading: /^Rights to use this (image|file|media|content)/i,
+    confirm: /^(\S+ )?(I agree|Agree|I accept|Accept|Agree and (continue|upload)|Continue|Upload|Confirm|OK|Okay|Got it|I understand)$/i,
+    dismiss: /^(\S+ )?(Cancel|Close|Back|No|Decline|Don['’]t agree)$/i,
+  },
   ingredientImageAlt: 'Ingredient image',
   editLink: /\/edit\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/,
   detailTitleSelector: 'h1, h2, [role="heading"]',

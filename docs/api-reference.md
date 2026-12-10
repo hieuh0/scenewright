@@ -599,6 +599,9 @@ Uploads a local image into the Flow project (always `click`).
 | `flow_character` | | `true` (needs `entity_id`): once the upload is in Flow, queue the entity's Flow character from it, no prompt needed |
 | `views` | | with `flow_character`: like `views` of `POST /projects/:id/flow-characters` |
 
+Flow asks to confirm the rights to an uploaded file ("Rights to use this image"); the extension
+confirms it for you, so upload only images you have the rights to use.
+
 Only one of `entity_id`/`scene_id`. With `flow_character`, `409` if the entity already has a
 Flow character or one is queued. The character job is queued only when the upload succeeds.
 → `202 QueueJob`.

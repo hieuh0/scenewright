@@ -598,6 +598,9 @@ Upload một ảnh cục bộ vào project Flow (luôn `click`).
 | `flow_character` | | `true` (cần `entity_id`): khi ảnh đã lên Flow, xếp job tạo Flow character của entity từ ảnh đó, không cần prompt |
 | `views` | | đi cùng `flow_character`: giống `views` của `POST /projects/:id/flow-characters` |
 
+Flow yêu cầu xác nhận quyền sử dụng file được upload (popup "Rights to use this image"); extension
+sẽ xác nhận thay bạn, vì vậy chỉ upload ảnh bạn có quyền sử dụng.
+
 Chỉ một trong `entity_id`/`scene_id`. Với `flow_character`, trả `409` nếu entity đã có Flow
 character hoặc đang có job tạo character. Job tạo character chỉ được xếp khi upload thành công.
 → `202 QueueJob`.

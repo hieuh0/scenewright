@@ -958,6 +958,46 @@ export class FlowPage {
   }
 
   /** Put a file into Flow's upload input (opened from the "Add media" menu). */
+  /**
+   * Flow asks the user to confirm the rights to an uploaded file ("Rights to use
+   * this image", seen 10/12) and holds the file until they do. The person who
+   * queued the upload chose the file, so confirm it for them. Without the
+   * dialog within a few seconds, carry on: the file was taken as is.
+   */
+  async confirmUploadRights(timeoutMs = 6000): Promise<boolean> {
+    const box = await this.waitFor(() => this.uploadRightsBox(), timeoutMs);
+    if (!box) return false;
+    const buttons = [...box.querySelectorAll<HTMLElement>(CONTROL_SELECTOR)].filter(isVisible);
+    const { confirm, dismiss } = this.labels.uploadRights;
+    const others = buttons.filter((b) => !dismiss.test(nameOf(b)));
+    // A dialog with one button besides Cancel/Close: that one is the confirmation, whatever its wording.
+    const button = buttons.find((b) => confirm.test(nameOf(b))) ?? (others.length === 1 ? others[0] : undefined);
+    if (!button) {
+      const names = buttons.map((b) => JSON.stringify(nameOf(b).slice(0, 40))).join(', ') || 'none';
+      throw new FlowUiError(`The "Rights to use this image" dialog showed no confirm button (buttons: ${names})`);
+    }
+    press(button);
+    const closed = await this.waitFor(() => !this.uploadRightsBox(), 5000);
+    if (!closed) throw new FlowUiError(`The "Rights to use this image" dialog stayed open after pressing ${JSON.stringify(nameOf(button))}`);
+    return true;
+  }
+
+  /** The open "Rights to use this image" dialog: the box around its heading that holds its buttons. */
+  private uploadRightsBox(): Element | null {
+    const walker = this.doc.createTreeWalker(this.doc.body, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const holder = node.parentElement;
+      if (!holder || !this.labels.uploadRights.heading.test((node.textContent ?? '').trim()) || !isVisible(holder)) continue;
+      const dialog = holder.closest('[role="dialog"], [role="alertdialog"], dialog, [aria-modal="true"]');
+      if (dialog) return dialog;
+      // Not marked as a dialog: the nearest box around the heading that holds a button.
+      for (let box: Element | null = holder.parentElement; box && box !== this.doc.body; box = box.parentElement) {
+        if ([...box.querySelectorAll(CONTROL_SELECTOR)].some(isVisible)) return box;
+      }
+    }
+    return null;
+  }
+
   async uploadFile(file: File): Promise<void> {
     const findInput = () => [...this.doc.querySelectorAll<HTMLInputElement>('input[type="file"]')][0];
     const transfer = new DataTransfer();
@@ -978,6 +1018,7 @@ export class FlowPage {
     if (input) {
       input.files = transfer.files;
       input.dispatchEvent(new Event('change', { bubbles: true }));
+      await this.confirmUploadRights();
       return;
     }
     // No file input to fill (seen 04/12): drop the file on the page, as dragging it in would.
@@ -988,6 +1029,7 @@ export class FlowPage {
       target.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: transfer }));
       await this.sleep(150);
     }
+    await this.confirmUploadRights();
     if (!shown.length) return;
     // Name what the menu showed in case the drop is not taken either (the watcher then times out).
     this.lastUploadMenu = shown.slice(0, 15).map((n) => JSON.stringify(n.slice(0, 60))).join(', ');
