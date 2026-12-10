@@ -44,6 +44,7 @@ const TERMINAL = new Set([
   'job.character_saved',
   'job.character_discarded',
   'job.flow_project_created',
+  'job.voice_result',
   'job.failed',
   'batch.done',
   'batch.failed',

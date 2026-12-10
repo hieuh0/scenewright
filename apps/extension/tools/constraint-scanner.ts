@@ -35,6 +35,12 @@ const CDP_METHOD =
   /^(Accessibility|Animation|Audits|Browser|CSS|CacheStorage|Console|DOM|DOMDebugger|DOMSnapshot|DOMStorage|Debugger|DeviceOrientation|Emulation|Fetch|HeadlessExperimental|HeapProfiler|IO|IndexedDB|Input|Inspector|LayerTree|Log|Media|Memory|Network|Overlay|Page|Performance|Profiler|Runtime|Schema|Security|ServiceWorker|Storage|SystemInfo|Target|Tethering|Tracing|WebAudio|WebAuthn)\.[a-z]\w*$/;
 /** The one file allowed to touch chrome.debugger. */
 const DEBUGGER_FILE = /(^|\/)src\/background\/cdp-input\.ts$/;
+/**
+ * The one page-code file that may call `fetch`, for `blob:` URLs of the Flow
+ * page only (bytes the page already holds, such as a voice preview): it checks
+ * the URL before the call, so no request leaves the browser.
+ */
+const BLOB_READER_FILE = /(^|\/)src\/content\/blob-reader\.ts$/;
 /** Code that runs inside the Flow page: it never talks to the network itself (it asks the background). */
 const PAGE_CODE = /(^|\/)src\/(content|flow)\//;
 const SOURCE_FILE = /\.(m?[jt]sx?|c[jt]s|html)$/;
@@ -208,6 +214,7 @@ function isConcatenation(node: ts.Node): node is ts.TemplateExpression | ts.Bina
 function scanTree(source: ts.SourceFile, where: string, isBundle: boolean, add: (rule: RuleId, detail: string) => void): void {
   const debuggerFile = DEBUGGER_FILE.test(where);
   const pageCode = PAGE_CODE.test(where);
+  const blobReader = BLOB_READER_FILE.test(where);
   const scope = new Map<string, ts.Expression[]>();
   const collect = (node: ts.Node): void => {
     if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
@@ -330,7 +337,9 @@ function scanTree(source: ts.SourceFile, where: string, isBundle: boolean, add: 
       add('flowRpc', 'global object member with a computed name (the scanner cannot tell it is not fetch)');
     }
     // Page code reaches the network only through the background, so no request can carry Flow's cookies.
-    if (pageCode && !isBundle && ts.isIdentifier(node) && NETWORK_GLOBALS.has(node.text)) {
+    // Except a direct `fetch(url)` in the blob reader, which only reads blob: URLs of the page.
+    const blobRead = blobReader && ts.isIdentifier(node) && node.text === 'fetch' && ts.isCallExpression(node.parent) && node.parent.expression === node;
+    if (pageCode && !isBundle && !blobRead && ts.isIdentifier(node) && NETWORK_GLOBALS.has(node.text)) {
       add('flowRpc', `${node.text} used in code running in the Flow page (ask the background instead)`);
     }
     ts.forEachChild(node, visit);

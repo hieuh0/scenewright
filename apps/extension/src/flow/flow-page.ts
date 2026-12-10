@@ -491,7 +491,8 @@ export class FlowPage {
    * (ingredients or a frame slot), as Flow Kit's browser.js did: pick the
    * option, confirm with "Add to prompt" if Flow asks, wait for the picker to close.
    */
-  async attachAsset(opener: HTMLElement | (() => void), title: string, options: { character?: boolean } = {}): Promise<void> {
+  /** Press what opens an asset picker and return the open picker (null when its box cannot be told apart). */
+  async openPicker(opener: HTMLElement | (() => void)): Promise<Element | null> {
     const before = new Set(this.visibleNames());
     if (typeof opener === 'function') opener();
     else press(opener);
@@ -501,8 +502,27 @@ export class FlowPage {
       const shown = appeared.length ? appeared.slice(0, 15).map((n) => JSON.stringify(n.slice(0, 60))).join(', ') : 'nothing new';
       throw new FlowUiError(`Asset picker did not open; the press showed: ${shown}`);
     }
+    return this.pickerRoot();
+  }
+
+  /** The composer's ingredient picker, opened. */
+  async openComposerPicker(): Promise<Element | null> {
+    return this.openPicker(this.one(CONTROL_SELECTOR, this.labels.addIngredients, 'Add ingredients button'));
+  }
+
+  /** Close an open picker with Escape, then with its opener if Escape left it open. Returns whether it closed. */
+  async closePicker(): Promise<boolean> {
+    if (!this.pickerOpen()) return true;
+    this.doc.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
+    if (await this.waitFor(() => !this.pickerOpen(), 2000)) return true;
+    const opener = findAll(this.doc, CONTROL_SELECTOR, this.labels.addIngredients)[0];
+    if (opener) press(opener);
+    return (await this.waitFor(() => !this.pickerOpen(), 3000)) === true;
+  }
+
+  async attachAsset(opener: HTMLElement | (() => void), title: string, options: { character?: boolean } = {}): Promise<void> {
     // Look inside the picker only: the sidebar's Characters entry has the same name and would leave the page.
-    const picker = this.pickerRoot();
+    const picker = await this.openPicker(opener);
     const tabOf = (pattern: RegExp) =>
       picker ? (findAll(picker, '[role="tab"]', pattern)[0] ?? findAll(picker, CONTROL_SELECTOR, pattern)[0]) : undefined;
     const isSelected = (tab: HTMLElement) => !tab.hasAttribute('aria-selected') || tab.getAttribute('aria-selected') === 'true';
