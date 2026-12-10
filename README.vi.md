@@ -38,7 +38,7 @@ Scenewright là một bộ công cụ chạy **trên máy của bạn** để s�
 
 | | |
 |---|---|
-| 🧑‍🎨 **Nhất quán nhân vật** | Ảnh tham chiếu cho mỗi entity và Flow character (ngoại hình + giọng nói) được đính kèm vào mọi cảnh |
+| 🧑‍🎨 **Nhất quán nhân vật** | Ảnh tham chiếu cho mỗi entity và Flow character (ngoại hình + giọng nói) được đính kèm vào mọi cảnh; Flow character có thể tạo từ ảnh chân dung và ảnh body của bạn, không cần prompt |
 | 🖼️ **Ảnh cảnh** | Flow Agent (tối đa 10 ảnh/tin nhắn) hoặc click từng job; cảnh `CONTINUATION` là bản chỉnh sửa ảnh cảnh trước |
 | 🎥 **Video cảnh** | Veo 3.1 Lite và Omni 1.2 Flash: khung đầu, khung đầu + cuối (nối chuỗi liền mạch), tham chiếu, chỉ văn bản |
 | ⚡ **Cuốn chiếu** | Tối đa 4 lượt render cùng lúc trên Flow, mỗi lúc vẫn chỉ một cú click |
@@ -46,7 +46,7 @@ Scenewright là một bộ công cụ chạy **trên máy của bạn** để s�
 | 🔍 **Review bằng AI** | Chấm 6 tiêu chí mỗi clip qua CLI `claude` / `agy` / `codex`, hoặc chấm tay |
 | 🎙️ **Hậu kỳ** | Lời dẫn TTS (OmniVoice), text overlay, phụ đề SRT/VTT, crossfade, nhạc nền |
 | 📺 **Xuất bản** | Thumbnail 1280×720, intro/outro/logo kênh, tiêu đề + mô tả + tag theo giới hạn YouTube |
-| 📊 **Dashboard** | Theo dõi project, hàng đợi, gallery, bảng review tại `http://127.0.0.1:8787/dashboard/` |
+| 📊 **Dashboard** | Theo dõi project, hàng đợi, gallery, bảng review tại `http://127.0.0.1:8787/dashboard/`; upload ảnh của bạn cho nhân vật và cảnh |
 | 🤖 **Thân thiện AI agent** | 38 skill `sw-*` trong [`skills/`](skills/README.md) là công thức gọi API từng bước |
 
 ## Kiến trúc

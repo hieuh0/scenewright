@@ -209,7 +209,8 @@ async function realInput(tab: chrome.tabs.Tab | undefined, kind: 'click' | 'key'
 }
 
 async function fetchUpload(url: string): Promise<FetchUploadResponse> {
-  if (!/^http:\/\/127\.0\.0\.1:\d+\/jobs\/[^/]+\/upload-file$/.test(url)) return { ok: false, error: 'unexpected upload URL' };
+  // An upload job's file, or a character job's portrait or body picture.
+  if (!/^http:\/\/127\.0\.0\.1:\d+\/jobs\/[^/?]+\/upload-file(\?slot=(portrait|body))?$/.test(url)) return { ok: false, error: 'unexpected upload URL' };
   try {
     const response = await fetch(url);
     if (!response.ok) return { ok: false, error: `HTTP ${response.status}` };

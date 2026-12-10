@@ -1,3 +1,4 @@
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Entity, Project, QueueJob, Scene } from '@scenewright/shared';
@@ -225,6 +226,27 @@ describe('scene images and videos', () => {
     expect(served.statusCode).toBe(200);
     expect(served.headers['content-type']).toBe('image/png');
     expect((await env.app.inject({ method: 'POST', url: `/projects/${project.id}/uploads`, payload: { path: 'relative.png' } })).statusCode).toBe(400);
+  });
+
+  it('keeps an image sent as the body under the project and queues its upload', async () => {
+    const bytes = readFileSync(writePng(join(env.root, 'sent.png'), 600, 900));
+    const url = `/projects/${project.id}/uploads/file?entity_id=${entities[0]!.id}&file_name=Pip%20face.png`;
+    const job = json<QueueJob>(await env.app.inject({ method: 'POST', url, headers: { 'content-type': 'image/png' }, payload: bytes }), 202);
+    expect(job).toMatchObject({ kind: 'upload', driver: 'click', orientation: 'VERTICAL' });
+    const extra = job.extra as { upload: { path: string; file_name: string } };
+    expect(extra.upload.path.startsWith(join(env.output, ''))).toBe(true);
+    expect(extra.upload.file_name).toMatch(/^Pip-face-[0-9a-f]{8}\.png$/);
+    expect(readFileSync(extra.upload.path).equals(bytes)).toBe(true);
+  });
+
+  it('refuses a body that is not an image, and leaves no file behind a bad request', async () => {
+    const png = readFileSync(writePng(join(env.root, 'x.png'), 10, 10));
+    const base = `/projects/${project.id}/uploads/file`;
+    expect((await env.app.inject({ method: 'POST', url: base, headers: { 'content-type': 'image/png' }, payload: Buffer.from('not an image') })).statusCode).toBe(400);
+    expect((await env.app.inject({ method: 'POST', url: base, headers: { 'content-type': 'text/plain' }, payload: 'hi' })).statusCode).toBe(415);
+    expect((await env.app.inject({ method: 'POST', url: `${base}?entity_id=e&scene_id=s`, headers: { 'content-type': 'image/png' }, payload: png })).statusCode).toBe(400);
+    expect((await env.app.inject({ method: 'POST', url: `${base}?flow_character=true`, headers: { 'content-type': 'image/png' }, payload: png })).statusCode).toBe(400);
+    expect(existsSync(join(env.output))).toBe(false);
   });
 });
 

@@ -1,5 +1,9 @@
+import { useState } from 'react';
 import type { Entity, Orientation, Scene } from '@scenewright/shared';
 import { Link } from 'react-router-dom';
+import { errorMessage } from '../../api/client';
+import { uploadImage } from '../../api/resources';
+import ImageUploadButton from '../projects/image-upload-button';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '../ui/accordion';
 import { Button } from '../ui/button';
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '../ui/sheet';
@@ -19,6 +23,7 @@ interface SceneDetailSheetProps {
   stageName: string;
   orientation: Orientation;
   entities: Entity[];
+  projectId: string;
   reviewHref: string;
 }
 
@@ -26,9 +31,22 @@ function mediaId(scene: Scene, orientation: Orientation, stage: SceneStage): str
   return orientation === 'VERTICAL' ? scene[`vertical_${stage}_media_id`] : scene[`horizontal_${stage}_media_id`];
 }
 
-export default function SceneDetailSheet({ open, onOpenChange, scene, stage, stageName, orientation, entities, reviewHref }: SceneDetailSheetProps) {
+export default function SceneDetailSheet({ open, onOpenChange, scene, stage, stageName, orientation, entities, projectId, reviewHref }: SceneDetailSheetProps) {
   const { t } = useTranslation();
+  const [upload, setUpload] = useState<{ ok: boolean; text: string } | null>(null);
   if (!scene) return null;
+  const sceneId = scene.id;
+
+  /** The picture becomes this scene's image in the shown orientation: the first frame of its video. */
+  async function uploadSceneImage(file: File) {
+    setUpload(null);
+    try {
+      await uploadImage(projectId, file, { scene_id: sceneId, orientation });
+      setUpload({ ok: true, text: t('sceneSheet.upload.queued', { file: file.name }) });
+    } catch (err) {
+      setUpload({ ok: false, text: t('sceneSheet.upload.failed', { error: errorMessage(err) }) });
+    }
+  }
 
   const status = sceneStageStatus(scene, stage, orientation);
   const prompt = stage === 'video' ? scene.video_prompt : stage === 'image' ? (scene.image_prompt ?? scene.prompt) : null;
@@ -174,7 +192,15 @@ export default function SceneDetailSheet({ open, onOpenChange, scene, stage, sta
 
         <SheetFooter className="flex-row items-center gap-2.5 p-3" style={{ borderTop: '1px solid var(--border)' }}>
           <Button variant="ghost" size="sm" onClick={() => onOpenChange(false)}>{t('sceneSheet.close')}</Button>
+          {upload && <span className="text-[11px]" style={{ color: upload.ok ? 'var(--green)' : 'var(--red)' }}>{upload.text}</span>}
           <span className="ml-auto" />
+          <ImageUploadButton
+            onFile={uploadSceneImage}
+            onWrongType={(file) => setUpload({ ok: false, text: t('upload.wrongType', { file: file.name }) })}
+            title={t('sceneSheet.upload.hint')}
+          >
+            {t('sceneSheet.upload.button')}
+          </ImageUploadButton>
           <Button variant="outline" size="sm" disabled={!prompt} onClick={() => prompt && void navigator.clipboard.writeText(prompt)}>
             {t('sceneSheet.copyPrompt')}
           </Button>

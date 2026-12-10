@@ -38,7 +38,7 @@ Scenewright is a toolkit that runs **on your own machine** to produce short film
 
 | | |
 |---|---|
-| 🧑‍🎨 **Character consistency** | Reference images for each entity and Flow characters (appearance + voice) are attached to every scene |
+| 🧑‍🎨 **Character consistency** | Reference images for each entity and Flow characters (appearance + voice) are attached to every scene; a Flow character can be made from your own portrait and body picture, no prompt needed |
 | 🖼️ **Scene images** | Flow Agent (up to 10 images per message) or one click per job; `CONTINUATION` scenes are edits of the previous scene's image |
 | 🎥 **Scene videos** | Veo 3.1 Lite and Omni 1.2 Flash: first frame, first + last frame (seamless chaining), reference, text only |
 | ⚡ **Pipelined** | Up to 4 renders in flight on Flow at once, still only one click at a time |
@@ -46,7 +46,7 @@ Scenewright is a toolkit that runs **on your own machine** to produce short film
 | 🔍 **AI review** | Scores each clip on 6 criteria through the `claude` / `agy` / `codex` CLI, or by hand |
 | 🎙️ **Post-production** | TTS narration (OmniVoice), text overlays, SRT/VTT subtitles, crossfades, background music |
 | 📺 **Publishing** | 1280×720 thumbnail, channel intro/outro/logo, title + description + tags within YouTube limits |
-| 📊 **Dashboard** | Track projects, the queue, the gallery and the review board at `http://127.0.0.1:8787/dashboard/` |
+| 📊 **Dashboard** | Track projects, the queue, the gallery and the review board at `http://127.0.0.1:8787/dashboard/`; upload your own images for characters and scenes |
 | 🤖 **AI-agent friendly** | 38 `sw-*` skills in [`skills/`](skills/README.md) are step-by-step API call recipes |
 
 ## Architecture

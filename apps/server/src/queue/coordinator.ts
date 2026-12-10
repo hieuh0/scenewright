@@ -40,6 +40,7 @@ import {
 } from '../repositories/agent-batch-repository.js';
 import { getFlowProjectId, listFlowAssets, setFlowProjectId } from '../repositories/flow-asset-repository.js';
 import { getProject } from '../repositories/project-repository.js';
+import { getEntity, updateEntity } from '../repositories/entity-repository.js';
 import {
   adoptQueueJob,
   cancelQueueJob,
@@ -68,7 +69,7 @@ import {
 import { clearQueuePause, getQueueConfig, getQueuePause, setQueuePause } from '../repositories/queue-state-repository.js';
 import { adoptExternalJob } from './external-jobs.js';
 import { InFlightJobs, canPipeline, promptsOverlap } from './in-flight.js';
-import { parseJobExtra, type JobExtra } from './job-extra.js';
+import { parseJobExtra, type JobExtra, type LocalFile } from './job-extra.js';
 import { applyJobFailure, applyJobSuccess, recordFlaggedAsset } from './job-outcome.js';
 import { storeDownloadedFile } from './output-store.js';
 
@@ -341,6 +342,11 @@ export class QueueCoordinator {
   }
 
   /** Wake the dispatcher (new jobs were queued). */
+  /** The media root fixed when the coordinator started (project output folders live under it). */
+  get outputRoot(): string {
+    return this.options.outputRoot;
+  }
+
   kick(): void {
     void this.enqueue(() => this.schedule(0));
   }
@@ -845,6 +851,10 @@ export class QueueCoordinator {
 
   private buildClickSpec(job: QueueJob, extra: JobExtra, flowUrl: string): ClickJobSpec {
     const config = this.config();
+    // The extension fetches a job's local files from the server while the job runs.
+    const served = (file: LocalFile | null, slot?: 'portrait' | 'body') =>
+      file ? { file_url: `${this.options.serverBaseUrl}/jobs/${job.id}/upload-file${slot ? `?slot=${slot}` : ''}`, file_name: file.file_name, mime: file.mime } : null;
+    const character = extra.character;
     return {
       job_id: job.id,
       kind: job.kind,
@@ -856,14 +866,10 @@ export class QueueCoordinator {
       ingredients: extra.ingredients,
       source: extra.source,
       video: extra.video,
-      upload: extra.upload
-        ? {
-            file_url: `${this.options.serverBaseUrl}/jobs/${job.id}/upload-file`,
-            file_name: extra.upload.file_name,
-            mime: extra.upload.mime,
-          }
+      upload: served(extra.upload),
+      character: character
+        ? { ...character, portrait_file: served(character.portrait_file, 'portrait'), body_file: served(character.body_file, 'body') }
         : null,
-      character: extra.character,
       flow_project: extra.flow_project,
       timeout_s: config.job_timeout_s,
     };
@@ -1469,7 +1475,8 @@ export class QueueCoordinator {
   private onCharacterSaved(message: Extract<ExtensionMessage, { type: 'job.character_saved' }>): void {
     const job = this.activeJob(message.job_id);
     if (!job || job.kind !== 'character' || !job.project_id) return;
-    const target = parseJobExtra(job.extra)?.target;
+    const extra = parseJobExtra(job.extra);
+    const target = extra?.target;
     if (target?.type !== 'flow_character') {
       failQueueJob(this.db, job.id, 'VALIDATION_FAILED', 'A character was reported for a job that does not make one');
       this.finishUnit();
@@ -1479,6 +1486,9 @@ export class QueueCoordinator {
     const views = message.views ?? [];
     if (completeQueueJob(this.db, job.id, { media_id: message.flow_character_id, flow_title: message.name, output_path: null, result: { ...result, views } })) {
       upsertFlowCharacter(this.db, { project_id: job.project_id, character_id: target.entity_id, ...result, job_id: job.id });
+      // The uploaded portrait is the entity's picture in the dashboard when it has none yet.
+      const portrait = extra?.character?.portrait_file;
+      if (portrait && !getEntity(this.db, target.entity_id)?.reference_image_url) updateEntity(this.db, target.entity_id, { reference_image_url: portrait.path });
     }
     this.finishUnit();
   }

@@ -193,6 +193,7 @@ export default function PipelineView({ projectId, videoId }: PipelineViewProps) 
         stageName={t(sheetMeta.nameKey)}
         orientation={orientation}
         entities={entities}
+        projectId={projectId}
         reviewHref={`/review?project=${encodeURIComponent(projectId)}&video=${encodeURIComponent(videoId)}${selectedScene ? `&scene=${encodeURIComponent(selectedScene.id)}` : ''}`}
       />
     </div>

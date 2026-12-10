@@ -551,14 +551,24 @@ Luôn `422`: Flow UI không có nút upscale video.
 
 ### `POST /projects/:id/flow-characters`
 
-Tạo **Flow character** từ ảnh tham chiếu của entity (tên, tính cách, giọng).
+Tạo **Flow character** (tên, tính cách, giọng) trên trang Characters của Flow. Ảnh của nhân vật
+lấy theo thứ tự ưu tiên:
+
+1. `portrait_path`: ảnh của bạn, upload bằng nút **Upload** của trang (không cần prompt);
+2. ảnh tham chiếu của entity đã có trên Flow (**Add from project**);
+3. `image_prompt` của entity, để Flow tự vẽ ("Describe your character…").
 
 ```json
 { "entity_ids": ["e_1"], "views": ["portrait", "body"] }
+{ "entity_ids": ["e_1"], "portrait_path": "/Users/me/refs/lan-face.png", "body_path": "/Users/me/refs/lan-body.png" }
 ```
 
 - `entity_ids` mặc định: mọi `character` và `creature`.
 - `views`: ảnh bổ sung Flow vẽ trên trang character trước khi lưu (mỗi loại tối đa một lần).
+- `portrait_path`, `body_path`: đường dẫn tuyệt đối tới file PNG, JPEG hoặc WebP trên máy chạy
+  server (`POST /projects/:id/files` lưu ảnh gửi từ trình duyệt và trả về đường dẫn). Cần đúng một
+  entity trong `entity_ids`. `body_path` được upload vào ô **Body** ("Create body" rồi Upload) thay
+  vì để Flow vẽ, nên không dùng chung với view `body`. Trả `400` nếu file không phải ảnh hỗ trợ.
 - Entity đã có Flow character bị bỏ qua (phải discard trước). Job character
   không bao giờ tự retry.
 
@@ -586,8 +596,47 @@ Upload một ảnh cục bộ vào project Flow (luôn `click`).
 { "path": "/Users/me/refs/ngo-quyen.png", "entity_id": "e_1", "orientation": "VERTICAL" }
 ```
 
-`path` phải là đường dẫn tuyệt đối; chỉ một trong `entity_id`/`scene_id`.
+| Trường | Bắt buộc | Ghi chú |
+|---|---|---|
+| `path` | ✓ | đường dẫn tuyệt đối tới file PNG, JPEG hoặc WebP trên máy chạy server |
+| `entity_id` | | ảnh thành ảnh tham chiếu của entity |
+| `scene_id` | | ảnh thành ảnh của cảnh (khung hình đầu của video `first_frame`) |
+| `orientation` | | `VERTICAL` / `HORIZONTAL`; mặc định suy từ chiều rộng và chiều cao của ảnh |
+
+Flow yêu cầu xác nhận quyền sử dụng file được upload (popup "Rights to use this image"); extension
+sẽ xác nhận thay bạn, vì vậy chỉ upload ảnh bạn có quyền sử dụng. Điều này cũng áp dụng cho ảnh
+nhân vật của `POST /projects/:id/flow-characters`.
+
+Chỉ một trong `entity_id`/`scene_id`. Muốn tạo Flow character từ ảnh của bạn, dùng
+`portrait_path` / `body_path` của [`POST /projects/:id/flow-characters`](#post-projectsidflow-characters).
 → `202 QueueJob`.
+
+### `POST /projects/:id/uploads/file`
+
+Cùng chức năng upload, nhưng gửi ảnh trực tiếp trong body thay vì đường dẫn (các nút
+**Tải ảnh lên** và **Tải ảnh cảnh lên** trên dashboard dùng endpoint này).
+`Content-Type` phải là `image/png`, `image/jpeg` hoặc `image/webp`; tối đa 30 MB. Các trường
+khác đặt trong query string:
+
+```bash
+curl -X POST "http://127.0.0.1:8787/projects/p_123/uploads/file?entity_id=e_1&file_name=ngo-quyen.png" \
+  -H "Content-Type: image/png" --data-binary @ngo-quyen.png
+```
+
+Query: `entity_id`, `scene_id`, `orientation`, `file_name`. Server lưu file tại
+`<output>/<project>/uploads/<tên>-<id>.<ext>` rồi xếp cùng loại job như `POST /projects/:id/uploads`.
+`400` nếu body không phải ảnh PNG, JPEG hoặc WebP; `415` nếu `Content-Type` khác.
+→ `202 QueueJob`.
+
+### `POST /projects/:id/files`
+
+Lưu một ảnh gửi trong body (cùng định dạng và giới hạn như trên) để dùng cho request sau, không
+xếp job nào: nút **Tạo nhân vật từ ảnh** trên dashboard gửi ảnh chân dung và ảnh body tới đây, rồi
+truyền các đường dẫn nhận được cho `POST /projects/:id/flow-characters`. Query: `file_name`.
+
+```json
+201 { "path": "/Users/me/.scenewright/output/bach_dang_1a2b3c4d/uploads/lan-face-5e6f7a8b.png", "file_name": "lan-face-5e6f7a8b.png" }
+```
 
 ### `POST /projects/:id/thumbnail-jobs`
 

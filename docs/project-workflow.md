@@ -99,7 +99,7 @@ flowchart TD
 | 2 | Create the project (with entities), video, scenes; set the active project | `sw-create-project` | `POST /projects`, `POST /projects/:id/videos`, `POST /videos/:id/scenes`, `PUT /active-project` |
 | 3 | Link a Flow project (create it by hand then `PUT`, or let the extension create it via `POST`) | `sw-create-project` | `PUT` / `POST /projects/:id/flow-project` |
 | 4 | Generate reference images for characters/locations/props | `sw-gen-refs` | `POST /projects/:id/reference-images` |
-| 5 | Create Flow characters (appearance + voice) from reference images | — | `POST /projects/:id/flow-characters` |
+| 5 | Create Flow characters (appearance + voice) from your portrait and body pictures, reference images or a prompt | — | `POST /projects/:id/flow-characters` |
 | 6 | Generate scene images in "waves" (parent scenes first, `CONTINUATION` after) | `sw-gen-images` | `POST /videos/:id/scene-images` |
 | 7 | Generate a video for each scene (or chain them) | `sw-gen-videos`, `sw-gen-chain-videos` | `POST /videos/:id/scene-videos` |
 | 8 | Score clips, fix prompts, requeue weak scenes | `sw-review-video`, `sw-review-board` | `POST /videos/:id/review`, `PATCH /scenes/:id`, `POST .../scene-videos` with `force` |
@@ -109,12 +109,22 @@ flowchart TD
 
 `sw-pipeline` detects the project's state and runs the remaining steps, one gate at a time.
 
+**Your own pictures instead of prompts.** Steps 4, 5 and 6 can start from images you already have.
+In the dashboard, each entity card (project → *Entities*) has **Upload image** (the picture becomes
+its reference image) and, for characters and creatures without a Flow character, **Create character
+from images**: pick a portrait (required) and a body picture (optional); the extension uploads the
+portrait with **Upload** on Flow's new-character page and the body picture into its **Body** slot,
+then names the character and gives it its voice, no prompt needed (`POST /projects/:id/files`, then
+`POST /projects/:id/flow-characters` with `portrait_path` / `body_path`). The scene sheet (project →
+*Pipeline* → a scene) has **Upload scene image**: the picture becomes the scene image, so its
+`first_frame` video starts from it (`POST /projects/:id/uploads/file`).
+
 ### 3.1 Dependency rules between steps
 
 - **Scene images** for `ROOT`/`INSERT` need reference images (or a Flow character)
   for the entities in `character_names`; `CONTINUATION` needs the parent scene's
   image **already on Flow**.
-- **Videos** with `first_frame` need the scene image; `first_last`/`chain` also
+- **Videos** with `first_frame` need the scene image (generated or uploaded); `first_last`/`chain` also
   need the next scene's image.
 - **The final film** needs a local clip for **every** scene in the chosen orientation.
 - Asset titles on Flow must be **unique**, because the extension attaches images by title.

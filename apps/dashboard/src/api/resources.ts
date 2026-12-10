@@ -3,10 +3,12 @@ import type {
   CliProvider,
   CliRole,
   Entity,
+  FlowCharacter,
   Orientation,
   Project,
   ProjectStatus,
   ProjectUpdate,
+  QueueJob,
   ReviewFeedback,
   ReviewMode,
   RoleEntry,
@@ -14,7 +16,7 @@ import type {
   SceneReview,
   Video,
 } from '@scenewright/shared';
-import { request } from './client';
+import { request, sendFile } from './client';
 
 // Every Scenewright resource the dashboard reads or edits. Queue and job calls
 // live in ./queue.ts because they come from a separate server module.
@@ -51,6 +53,51 @@ export const getVideo = (id: string) => request<Video>('GET', `/videos/${encodeU
 
 export const listScenes = (videoId: string) =>
   request<Scene[]>('GET', `/videos/${encodeURIComponent(videoId)}/scenes`);
+
+// ─── Image uploads and Flow characters ──────────────────────────
+
+/** Image types the server takes as an upload. */
+export const UPLOAD_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'] as const;
+
+export interface UploadImageTarget {
+  /** The picture becomes this entity's reference image. */
+  entity_id?: string;
+  /** The picture becomes this scene's image (the first frame of its video). */
+  scene_id?: string;
+  orientation?: Orientation;
+}
+
+/** Send a local image to the server, which queues uploading it to Flow. */
+export function uploadImage(projectId: string, file: File, target: UploadImageTarget): Promise<QueueJob> {
+  const query = new URLSearchParams({ file_name: file.name });
+  if (target.entity_id) query.set('entity_id', target.entity_id);
+  if (target.scene_id) query.set('scene_id', target.scene_id);
+  if (target.orientation) query.set('orientation', target.orientation);
+  return sendFile<QueueJob>(`/projects/${encodeURIComponent(projectId)}/uploads/file?${query.toString()}`, file);
+}
+
+/** Keep a local image on the server for a later request; answers its server-side path. */
+export function storeImage(projectId: string, file: File): Promise<{ path: string; file_name: string }> {
+  const query = new URLSearchParams({ file_name: file.name });
+  return sendFile(`/projects/${encodeURIComponent(projectId)}/files?${query.toString()}`, file);
+}
+
+export interface QueuedResult {
+  queued: QueueJob[];
+  skipped: { id: string; reason: string }[];
+}
+
+/** Queue an entity's Flow character from uploaded pictures: the portrait, and a body picture if given. */
+export function createFlowCharacterFromImages(projectId: string, entityId: string, portraitPath: string, bodyPath?: string): Promise<QueuedResult> {
+  return request<QueuedResult>('POST', `/projects/${encodeURIComponent(projectId)}/flow-characters`, {
+    entity_ids: [entityId],
+    portrait_path: portraitPath,
+    ...(bodyPath ? { body_path: bodyPath } : {}),
+  });
+}
+
+export const listFlowCharacters = (projectId: string) =>
+  request<FlowCharacter[]>('GET', `/projects/${encodeURIComponent(projectId)}/flow-characters`);
 
 // ─── Active project ─────────────────────────────────────────────
 

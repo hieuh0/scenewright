@@ -86,6 +86,8 @@ export class FakeFlow {
     mentionSpace?: boolean;
     /** Name picker options "<title> Image" / "<title> Video", as Flow's All tab does. */
     pickerKinds?: boolean;
+    /** With `acceptUploads`: Flow holds the file behind its "Rights to use this image" dialog until "I agree". */
+    rightsDialog?: boolean;
   } = {
     delayMs: 30_000,
   };
@@ -309,6 +311,7 @@ export class FakeFlow {
     doc.addEventListener('click', (event: MouseEvent) => {
       const target = event.target as HTMLElement;
       const tilePicture = this.behaviour.tileLayout ? target.closest('flow-grid-tile-container img[data-media-id], flow-grid-tile-container img[data-fake-id]') : null;
+      if (tilePicture?.hasAttribute('data-uploading')) return; // a tile still uploading opens nothing
       if (tilePicture) {
         const id = tilePicture.getAttribute('data-media-id') ?? tilePicture.getAttribute('data-fake-id') ?? '';
         this.opened.push(id);
@@ -411,6 +414,48 @@ export class FakeFlow {
       if (this.behaviour.agentExtra) this.add({ prompt: this.behaviour.agentExtra, title: 'Extra', width: 768, height: 1376, ingredients: 0 });
       this.$('#agent-log').insertAdjacentHTML('beforeend', `<p>${this.behaviour.agentReply ?? `I've generated all ${prompts.length} images.`}</p>`);
     });
+  }
+
+  /**
+   * Give the page a file input that takes uploads (needs `tileLayout`). Like
+   * Flow (seen 10/12), an upload first shows a tile with a temporary id that
+   * opens nothing, replaced after `delayMs` by the finished file's tile under a new id.
+   */
+  acceptUploads(): void {
+    this.doc.body.insertAdjacentHTML('beforeend', '<input id="file-input" type="file" hidden>');
+    const input = this.$<HTMLInputElement>('#file-input');
+    input.addEventListener('change', () => {
+      const file = input.files?.[0];
+      if (file) this.takeUpload(file.name);
+    });
+  }
+
+  /** Flow taking a file from its upload input. */
+  private takeUpload(name: string): void {
+    const start = () => {
+      const temporary = newId();
+      this.$('#grid').insertAdjacentHTML(
+        'afterbegin',
+        `<flow-grid-tile-container data-fake="${temporary}"><img data-media-id="${temporary}" data-uploading alt="${name}" width="341" height="512"></flow-grid-tile-container>`,
+      );
+      this.later(() => {
+        this.doc.querySelector(`[data-fake="${temporary}"]`)?.remove();
+        this.add({ prompt: '', title: name, width: 341, height: 512, ingredients: 0 });
+      });
+    };
+    if (!this.behaviour.rightsDialog) {
+      start();
+      return;
+    }
+    this.doc.body.insertAdjacentHTML(
+      'beforeend',
+      '<div id="rights" role="dialog"><h2>Rights to use this image</h2><p>Make sure you have the necessary rights to any content or files that you upload.</p><button id="rights-cancel">Cancel</button><button id="rights-agree">I agree</button></div>',
+    );
+    this.$('#rights-agree').addEventListener('click', () => {
+      this.$('#rights').remove();
+      start();
+    });
+    this.$('#rights-cancel').addEventListener('click', () => this.$('#rights').remove());
   }
 
   add(media: Omit<Media, 'id'>): Media {
