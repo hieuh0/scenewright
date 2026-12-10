@@ -1,5 +1,5 @@
-import type { ClickJobSpec, JobErrorCode } from '@scenewright/shared';
-import { CONTROL_SELECTOR, TEXTBOX_SELECTOR, boxText, findAll, isVisible, nameOf, press, typeInto } from '../flow/dom.js';
+import { normalizePrompt, type CharacterView, type ClickJobSpec, type JobErrorCode } from '@scenewright/shared';
+import { CONTROL_SELECTOR, TEXTBOX_SELECTOR, boxText, findAll, isVisible, nameOf, press, textOf, typeInto } from '../flow/dom.js';
 import { FlowUiError, type FlowPage } from '../flow/flow-page.js';
 import { ensureProjectGrid, failureFor, guard, type DriverHost } from './driver-host.js';
 
@@ -119,6 +119,61 @@ async function chooseVoice(run: CharacterRun, voice: string, style: string | nul
 }
 
 /**
+ * The picture slots under the character's big picture (seen 04/12): "Portrait"
+ * is filled with the character's picture as soon as Flow draws it; "Create
+ * body" is an empty slot until pressed. A filled slot shows a thumbnail.
+ */
+function filledSlots(run: CharacterRun): HTMLElement[] {
+  return [...run.page.doc.querySelectorAll<HTMLElement>('flow-slot-chip-button')].filter(
+    (slot) => isVisible(slot) && [...slot.querySelectorAll('img')].some((img) => isVisible(img) && img.getAttribute('src')),
+  );
+}
+
+/**
+ * Make sure the character has the asked view. The portrait is the picture Flow
+ * draws for every character: it is only checked, never pressed. "Create body"
+ * draws a body view with the character's image model, which costs no credits;
+ * it is done once one more slot holds a picture.
+ */
+async function makeView(run: CharacterRun, view: CharacterView): Promise<void> {
+  const { page } = run;
+  const l = page.labels.character;
+  run.guard();
+  if (view === 'portrait') {
+    const shown = await page.waitFor(() => filledSlots(run).some((slot) => l.portrait.test(textOf(slot).trim())), PICTURE_MS, 1000);
+    if (!shown) throw new FlowUiError(`The character has no Portrait picture; visible: ${run.visible()}`);
+    return;
+  }
+  const prompt = run.spec.character?.body_prompt;
+  if (!prompt) throw new FlowUiError('A body view needs a body_prompt');
+  // Only non-Portrait slots count: the Portrait one may still be filling in.
+  const bodies = () => filledSlots(run).filter((slot) => !l.portrait.test(textOf(slot).trim())).length;
+  const before = bodies();
+  // "Create body" opens a prompt box for the body and outfit, with the portrait attached (seen 04/12).
+  press(page.one(CONTROL_SELECTOR, l.createBody, 'Create body button'));
+  const box = await page.waitFor(() => findAll(page.doc, TEXTBOX_SELECTOR, l.bodyPrompt)[0] ?? null, PAGE_MS, 500);
+  if (!box) throw new FlowUiError(`"Create body" opened no body prompt box; visible: ${run.visible()}`);
+  typeInto(box, prompt);
+  await run.sleep(500);
+  if (boxText(box) !== normalizePrompt(prompt)) throw new FlowUiError('The body prompt box did not take the text');
+  run.guard();
+  const click = await run.host.realClick('submit');
+  if (!click.ok) throw new FlowUiError(`Start generation for the body failed: ${click.message}`);
+  const drawn = await page.waitFor(
+    () => {
+      run.guard();
+      return bodies() > before;
+    },
+    PICTURE_MS,
+    1000,
+  );
+  if (!drawn) throw new FlowUiError(`Flow did not draw the body picture within ${PICTURE_MS / 1000}s; visible: ${run.visible()}`);
+  // Let the new picture settle before the next step.
+  await run.sleep(3000);
+  run.host.send({ type: 'job.status', job_id: run.spec.job_id, percent: null });
+}
+
+/**
  * Move the open character page's character to Flow's trash (restorable from
  * there). Confirms if Flow asks; true once the page is gone.
  */
@@ -172,7 +227,9 @@ async function discardCharacter(run: CharacterRun, id: string, name: string): Pr
 
 /**
  * The `character` job: make a Flow character from the entity's reference
- * image (Add from project), give it its name, personality and voice, and save
+ * image (Add from project), or from its look typed into "Describe your
+ * character…" when there is none, draw any extra views it asks for (Portrait,
+ * Create body), give it its name, personality and voice, and save
  * it with Done. Picking the image creates the character in Flow at once, so
  * the server records the intent first and nothing here is ever retried.
  */
@@ -186,27 +243,45 @@ export async function runCharacterJob(page: FlowPage, host: DriverHost, spec: Cl
       await discardCharacter(run, character.discard_id, character.name);
       return;
     }
-    if (!character || !spec.source) throw new FlowUiError('Character job without a character or a reference image');
+    if (!character || (!spec.source && !character.describe)) throw new FlowUiError('Character job without a character, a reference image or a look to draw');
     await ensureProjectGrid(page, spec.flow_project_url);
     run.guard();
     await openNewCharacter(run);
     run.guard();
 
+    if (!spec.source) {
+      // No reference image: Flow draws the character from its look (seen 04/12: "Describe your character…").
+      const box = run.textbox(page.labels.character.describe, 'Describe your character box');
+      typeInto(box, character.describe!);
+      await run.sleep(500);
+      if (boxText(box) !== normalizePrompt(character.describe!)) throw new FlowUiError('The character description box did not take the text');
+    }
     const decision = await host.submitIntent({ type: 'job.submit_intent', job_id: spec.job_id, visible_cost: 0, model_label: null, known_media_ids: [] });
     if (!decision.allowed) return;
     run.phase = 'after_submit';
     run.guard();
-    await page.attachAsset(page.one(CONTROL_SELECTOR, page.labels.character.addFromProject, 'Add from project button'), spec.source.title);
+    if (spec.source) {
+      await page.attachAsset(page.one(CONTROL_SELECTOR, page.labels.character.addFromProject, 'Add from project button'), spec.source.title);
+    } else {
+      const click = await host.realClick('submit');
+      if (!click.ok) {
+        run.fail(click.code, click.message);
+        return;
+      }
+    }
     host.send({ type: 'job.submitted', job_id: spec.job_id, accepted: true });
 
-    const id = await page.waitFor(() => page.onCharacterPage() || null, PAGE_MS);
-    if (!id) throw new FlowUiError(`Flow did not open a character page for the picked image; visible: ${run.visible()}`);
+    // Drawing from a description may take as long as the picture itself before the page opens.
+    const id = await page.waitFor(() => page.onCharacterPage() || null, spec.source ? PAGE_MS : PICTURE_MS, 1000);
+    if (!id) throw new FlowUiError(`Flow did not open a character page for the ${spec.source ? 'picked image' : 'description'}; visible: ${run.visible()}`);
     const l = page.labels.character;
     const pictured = await page.waitFor(() => {
       run.guard();
       return [...page.doc.querySelectorAll('img')].some((img) => isVisible(img) && l.generatedImageAlt.test(img.alt));
     }, PICTURE_MS, 1000);
     if (!pictured) throw new FlowUiError(`Flow did not draw the character's picture within ${PICTURE_MS / 1000}s`);
+    const views = character.views ?? [];
+    for (const view of views) await makeView(run, view);
 
     await fill(run, l.name, 'Character name box', character.name);
     if (character.personality) await fill(run, l.personality, 'Character personality box', character.personality);
@@ -223,7 +298,7 @@ export async function runCharacterJob(page: FlowPage, host: DriverHost, spec: Cl
     const saved = await page.waitFor(() => page.onCharacterPage() !== id || nameKept(), PAGE_MS, 500);
     if (!saved) throw new FlowUiError(`After Done the character does not carry the name "${character.name}"; visible: ${run.visible()}`);
     run.guard();
-    host.send({ type: 'job.character_saved', job_id: spec.job_id, flow_character_id: id, name: character.name, voice: character.voice });
+    host.send({ type: 'job.character_saved', job_id: spec.job_id, flow_character_id: id, name: character.name, voice: character.voice, views });
     await page.backToGrid(spec.flow_project_url).catch(() => undefined);
   } catch (error) {
     const failure = failureFor(error, run.phase);

@@ -1,10 +1,10 @@
-import type { ExtensionMessage } from '@scenewright/shared';
+import { FLOW_HOME_URL, type ExtensionMessage } from '@scenewright/shared';
 import { messageIds, sameUnit, unitIds, type BackgroundRequest, type RunResponse, type RunnableMessage, type UnitIds } from '../runtime-messages.js';
 
 export type WorkIds = UnitIds;
 type LostReason = Extract<ExtensionMessage, { type: 'work.lost' }>['reason'];
 
-const FLOW_ORIGIN = 'https://flow.google.com/';
+const FLOW_ORIGIN = FLOW_HOME_URL;
 
 export interface TrackedTab {
   id?: number;
@@ -38,16 +38,36 @@ interface Work {
 }
 
 /** Driver messages that end the unit they name. */
-const TERMINAL = new Set(['job.downloaded', 'job.uploaded', 'job.failed', 'batch.done', 'batch.failed', 'warning']);
+const TERMINAL = new Set([
+  'job.downloaded',
+  'job.uploaded',
+  'job.character_saved',
+  'job.character_discarded',
+  'job.flow_project_created',
+  'job.failed',
+  'batch.done',
+  'batch.failed',
+  'warning',
+]);
 
-function endsUnit(message: ExtensionMessage): boolean {
+/**
+ * Does `message` end the held unit `held`? A collect pass ends only with
+ * `collect.done`: each job it finds is reported on the way. A hand-off job
+ * ends once Flow took its submit; its result is collected later.
+ */
+function endsUnit(held: RunnableMessage, message: ExtensionMessage): boolean {
+  if (held.type === 'jobs.collect') return message.type === 'collect.done';
+  // A batch keeps running after one job's download; it ends with batch.done or batch.failed.
+  if (held.type === 'batch.download' && message.type.startsWith('job.')) return false;
   if (TERMINAL.has(message.type)) return true;
+  if (message.type === 'job.submitted' && held.type === 'job.assign' && held.job.handoff === true) return true;
   return (message.type === 'job.submitted' || message.type === 'batch.sent') && !message.accepted;
 }
 
 function projectUrl(message: RunnableMessage): string | null {
   if (message.type === 'job.assign' || message.type === 'job.reconcile') return message.job.flow_project_url;
   if (message.type === 'batch.assign' || message.type === 'batch.reconcile') return message.batch.flow_project_url;
+  if (message.type === 'jobs.collect') return message.collect.flow_project_url;
   return null;
 }
 
@@ -117,9 +137,7 @@ export class WorkTracker {
    */
   endIf(tabId: number, doc: string, message: ExtensionMessage): boolean {
     const work = this.work;
-    if (!work || !endsUnit(message)) return false;
-    // A batch keeps running after one job's download; it ends with batch.done or batch.failed.
-    if (work.message.type === 'batch.download' && message.type.startsWith('job.')) return false;
+    if (!work || !endsUnit(work.message, message)) return false;
     if (!this.runs(tabId, doc, messageIds(message))) return false;
     this.work = null;
     return true;
@@ -131,9 +149,14 @@ export class WorkTracker {
     if (!work || work.delivering || work.tabId !== null) return;
     work.delivering = true;
     try {
-      const url = projectUrl(work.message) ?? this.lastProjectUrl;
-      this.lastProjectUrl = url;
-      const tab = await this.deps.findTab(url);
+      // Work that starts on Flow's home page (making a project) names no project: every Flow
+      // tab would match, so it goes to the tab of the last project worked in, or any Flow tab.
+      const own = projectUrl(work.message);
+      const url = own === FLOW_ORIGIN ? this.lastProjectUrl : (own ?? this.lastProjectUrl);
+      if (own !== FLOW_ORIGIN) this.lastProjectUrl = url;
+      let tab = await this.deps.findTab(url);
+      // That project's tab may be gone or moved on (a project made just before): any Flow tab will do.
+      if (own === FLOW_ORIGIN && url !== null && tab === undefined) tab = await this.deps.findTab(null);
       if (this.work !== work) return;
       if (tab?.id === undefined || tab.status !== 'complete') {
         await this.deps.setBadge('OPEN', '#e37400', 'Open the Flow project tab to continue');

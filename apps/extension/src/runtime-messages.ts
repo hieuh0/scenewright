@@ -1,8 +1,8 @@
 import type { ExtensionMessage, SelfCheckReport, ServerMessage } from '@scenewright/shared';
 import type { PageRect } from './flow/flow-page.js';
 
-/** The unit of work a message is about: a click job or a Flow Agent batch. */
-export type UnitIds = { job_id: string | null; batch_id: string | null };
+/** The unit of work a message is about: a click job, a Flow Agent batch, or a collect pass (`collect_id`). */
+export type UnitIds = { job_id: string | null; batch_id: string | null; collect_id?: string | null | undefined };
 
 /**
  * Content script -> background. `doc` names the sending document: the
@@ -36,10 +36,24 @@ export type ContentRequest =
    */
   | { kind: 'wake' };
 
+/**
+ * Popup -> background. The popup never talks to the server or to Flow itself:
+ * it reads the background's status and asks it to show a tab or save the port.
+ */
+export type PopupRequest =
+  | { kind: 'popup-status' }
+  /** Bring the tab running the work forward, else any Flow tab, else open Flow. */
+  | { kind: 'popup-show-flow' }
+  | { kind: 'popup-open-dashboard' }
+  /** Save the server port and reload the extension so it connects there. Refused while work is held. */
+  | { kind: 'popup-set-port'; port: number };
+
+export type PopupActionResponse = { ok: true } | { ok: false; error: string };
+
 /** Work the background hands to the content script. */
 export type RunnableMessage = Extract<
   ServerMessage,
-  { type: 'job.assign' | 'job.reconcile' | 'batch.assign' | 'batch.reconcile' | 'batch.download' }
+  { type: 'job.assign' | 'job.reconcile' | 'batch.assign' | 'batch.reconcile' | 'batch.download' | 'jobs.collect' }
 >;
 
 /** Background -> content script. */
@@ -63,24 +77,31 @@ export type LocateResponse =
 export type FetchUploadResponse = { ok: true; base64: string } | { ok: false; error: string };
 
 export function isRunnable(message: ServerMessage): message is RunnableMessage {
-  return ['job.assign', 'job.reconcile', 'batch.assign', 'batch.reconcile', 'batch.download'].includes(message.type);
+  return ['job.assign', 'job.reconcile', 'batch.assign', 'batch.reconcile', 'batch.download', 'jobs.collect'].includes(message.type);
 }
 
 export function unitIds(message: RunnableMessage): UnitIds {
   if (message.type === 'job.assign' || message.type === 'job.reconcile') return { job_id: message.job.job_id, batch_id: null };
+  if (message.type === 'jobs.collect') return { job_id: null, batch_id: null, collect_id: message.collect.collect_id };
   if (message.type === 'batch.download') return { job_id: null, batch_id: message.batch_id };
   return { job_id: null, batch_id: message.batch.batch_id };
 }
 
 /** The unit an extension message names (null fields when it names none). */
 export function messageIds(message: ExtensionMessage): UnitIds {
-  return {
+  const ids: UnitIds = {
     job_id: 'job_id' in message ? message.job_id : null,
     batch_id: 'batch_id' in message ? message.batch_id : null,
   };
+  if ('collect_id' in message && message.collect_id) ids.collect_id = message.collect_id;
+  return ids;
 }
 
-/** Does `ids` name the unit `held`? A job by its job id, a batch by its batch id. */
+/** Does `ids` name the unit `held`? A job by its job id, a batch by its batch id, a collect pass by its collect id. */
 export function sameUnit(held: UnitIds, ids: UnitIds): boolean {
-  return (ids.job_id !== null && held.job_id === ids.job_id) || (ids.batch_id !== null && held.batch_id === ids.batch_id);
+  return (
+    (ids.job_id !== null && held.job_id === ids.job_id) ||
+    (ids.batch_id !== null && held.batch_id === ids.batch_id) ||
+    (ids.collect_id != null && held.collect_id === ids.collect_id)
+  );
 }

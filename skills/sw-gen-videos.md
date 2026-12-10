@@ -27,6 +27,8 @@ Videos always use the `click` driver: the extension fills the composer and makes
 - `reference` — Omni 1.2 Flash or Veo 3.1 - Lite: the scene's `character_names` (their Flow characters, else their reference images) plus the scene image if it exists, at most 7. Characters not mentioned in the prompt are attached as ingredients.
 
 **Mentions work in every mode.** Write `@Mai`, `@Bim` in `video_prompt` (or `transition_prompt` for `first_last`) where a character acts or speaks: the driver types each as a Flow mention, which ties that part of the prompt to the character's look and voice. This is the only way to bring a character into `first_frame`, `first_last` and `text` videos (Frames mode has no ingredient button). An `@name` without a Flow character stays plain text.
+
+**Character voices: use `Omni 1.2 Flash` for dialogue.** Omni speaks each mentioned character in its Flow voice (seen 04/12 and 09/12: a deep custom voice came out deep, about 120-155 Hz). `Veo 3.1 - Lite` says the lines but not in the characters' voices, and may drift from their look (same prompt, 09/12: the grandfather lost his glasses and outfit and spoke about 200-235 Hz).
 - `text` — prompt only, no image.
 - `first_last` — start + end frame; use `/sw-gen-chain-videos` for that.
 
@@ -58,7 +60,7 @@ Scenes with `${ori}_video_status == "COMPLETED"` are skipped unless `force: true
 
 ## Step 3: Queue ALL videos at once
 
-One call queues every scene; the extension runs one unit at a time in the visible Flow tab with random 20-45 s gaps. Video generation takes 2-5 minutes per scene. Nothing is generated inside the HTTP call.
+One call queues every scene; the extension submits one at a time in the visible Flow tab with random 20-45 s gaps, and up to 4 videos of the project render at once, so 4 scenes take about as long as one. Video generation takes 2-5 minutes per scene. Scenes whose prompts are identical cannot render together: the second waits for the first, so give every scene its own prompt. Nothing is generated inside the HTTP call.
 
 ```bash
 curl -s http://127.0.0.1:8787/videos/<VID>/scene-videos -X POST -H 'Content-Type: application/json' \

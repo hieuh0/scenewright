@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mentionedNames, promptAsShown, splitMentions, withoutMentionSigns } from '../src/mentions.js';
+import { mentionedNames, promptAsShown, splitMentions, promptForms, withoutMentionSigns } from '../src/mentions.js';
 
 describe('character mentions in a prompt', () => {
   it('splits at @name for known characters only, longest name first, at word ends', () => {
@@ -22,5 +22,13 @@ describe('character mentions in a prompt', () => {
     expect(promptAsShown('@Mai meets @Captain Mira (mail a@b.c)', ['Mai'])).toBe('Mai meets Captain Mira (mail a@b.c)');
     expect(withoutMentionSigns('@x y@z @@w')).toBe('x y@z @w');
   });
-});
 
+  it("lists the forms Flow may show, with the space it puts after a mention chip", () => {
+    expect(promptForms("@Bao's hands and @Linh.", ['Bao', 'Linh'])).toEqual([
+      "@Bao's hands and @Linh.",
+      "Bao's hands and Linh.",
+      "Bao 's hands and Linh .",
+    ]);
+    expect(promptForms('No mentions here', ['Bao'])).toEqual(['No mentions here']);
+  });
+});

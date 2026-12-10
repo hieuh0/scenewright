@@ -31,7 +31,7 @@ Options:
 Examples:
 - `/sw-pipeline`: detect state and continue the active project
 - `/sw-pipeline <PID> VERTICAL --duration 8 --tts --film`: full run
-- `/sw-pipeline <PID> --driver click --duration 6`: one image at a time with real clicks
+- `/sw-pipeline <PID> --driver click --duration 6`: one real click on Generate per image
 
 ---
 
@@ -42,8 +42,9 @@ Examples:
 - Running all remaining stages with one command, with a person watching the Flow tab
 
 Scenewright never runs unattended at scale: the extension works in the visible
-Flow tab, one unit at a time with a random 20-45 s gap, and it stops the whole
-queue on any Flow warning. Keep Chrome and the Flow project tab open.
+Flow tab, one click at a time with a random 20-45 s gap between submits (up to
+4 image or video jobs render at once), and it stops the whole queue on any Flow
+warning. Keep Chrome and the Flow project tab open.
 
 ---
 
@@ -136,9 +137,12 @@ Stages are **sequential gates**: each needs the previous one finished.
 REFS -> IMAGES -> VIDEOS -> REVIEW -> NARRATION -> FILM
 ```
 
-- Only one unit of Flow work runs at a time anyway, so there is no parallel
-  generation to orchestrate. Narration (local TTS) may run while videos are
-  still being generated, because it does not touch Flow.
+- The queue already overlaps Flow work: it clicks one job at a time, and up to
+  4 image or video click jobs of one project render in Flow at once
+  (`max_in_flight`). Uploads, Flow characters, edits and Flow Agent batches
+  still run alone. There is nothing else to parallelise: never queue a stage
+  twice. Narration (local TTS) may run while videos are still being generated,
+  because it does not touch Flow.
 - CONTINUATION scenes need their parent's image in Flow first: `/sw-gen-images`
   handles the waves.
 
@@ -146,30 +150,26 @@ REFS -> IMAGES -> VIDEOS -> REVIEW -> NARRATION -> FILM
 
 ## Step 3: Run Each Stage
 
-### Stage 0 — Reference images
-
-Only if an entity has no `media_id`. Run `/sw-gen-refs <PID> --driver <driver>`. It calls:
-
-```bash
-curl -s -X POST http://127.0.0.1:8787/projects/<PID>/reference-images \
-  -H 'Content-Type: application/json' -d '{"driver": "agent"}'
-```
-
-Wait until every entity has a `media_id` and no reference is flagged
-`duplicate_title` in `GET /projects/<PID>/flow-assets`. A duplicate title must
-be renamed in Flow by the user, then recorded with `PATCH /flow-assets/<ASSET_ID>`.
-
-### Stage 0b — Flow characters (look, personality, voice)
+### Stage 0a — Flow characters (look, personality, voice)
 
 For characters and creatures that speak or recur, give each one a voice and a
-personality, then make its Flow character from the reference image. Free (image
-model), `click` only:
+personality, then make its Flow character. Without a reference image Flow draws
+it on its character page from the entity's `image_prompt` (look and project
+style), so characters need no separate reference image; an existing reference
+in Flow is used instead. Free (image model), `click` only:
 
 ```bash
 curl -s -X PATCH http://127.0.0.1:8787/entities/<EID> -H 'Content-Type: application/json' \
   -d '{"personality": "Brave, kind, a little shy", "flow_voice": "Achernar", "voice_style": "A young girl, soft and warm"}'
-curl -s -X POST http://127.0.0.1:8787/projects/<PID>/flow-characters -H 'Content-Type: application/json' -d '{}'
+curl -s -X POST http://127.0.0.1:8787/projects/<PID>/flow-characters -H 'Content-Type: application/json' -d '{"views": ["portrait", "body"]}'
 ```
+
+`views` (optional, default none) asks for Flow's picture slots before the
+character is saved: `portrait` checks the picture Flow draws for every
+character, `body` presses "Create body" and draws the character alone, head to
+toe, from the entity's description (story context left out, which otherwise
+made Flow draw a whole scene). Both are free. With a performance note in
+`voice_style`, Flow saves a custom voice named "<character> voice".
 
 `flow_voice` is one of Flow's voices (Achernar: female, soft, high; Fenrir: male,
 excitable, younger; Charon: male, informative, lower; Kore, Puck, Zephyr, ...).
@@ -187,6 +187,19 @@ so the driver types the name as a plain word. An `@name` with no Flow
 character is typed as a plain word too. A failed character
 job trashes its own draft; a stray character can be trashed with
 `POST /projects/<PID>/flow-characters/discard`.
+
+### Stage 0b — Reference images (places and props)
+
+Run it after Stage 0a. Entities with a Flow character (or one being made) are skipped with "entity has a Flow character; it needs no reference image"; name one in `entity_ids` to make one anyway. Only for entities without a `media_id`. Run `/sw-gen-refs <PID> --driver <driver>`. It calls:
+
+```bash
+curl -s -X POST http://127.0.0.1:8787/projects/<PID>/reference-images \
+  -H 'Content-Type: application/json' -d '{"driver": "agent"}'
+```
+
+Wait until every remaining entity has a `media_id` and no reference is flagged
+`duplicate_title` in `GET /projects/<PID>/flow-assets`. A duplicate title must
+be renamed in Flow by the user, then recorded with `PATCH /flow-assets/<ASSET_ID>`.
 
 ### Stage 1 — Scene images
 

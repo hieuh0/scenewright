@@ -35,6 +35,7 @@ describe('queue status', () => {
     verification: 'text',
     agent_timeout_s: 900,
     job_timeout_s: 300,
+    max_in_flight: 4,
     lease_ttl_s: 120,
     ui_language: 'en',
     download_roots: ['/tmp'],
@@ -45,6 +46,7 @@ describe('queue status', () => {
     extension_connected: true,
     active: { kind: 'job', id: 'j1', reconcile: false },
     next_dispatch_at: null,
+    in_flight: [{ job_id: 'j2', submitted_at: '2026-12-07T00:00:00.000Z', percent: 40 }],
     counts: { QUEUED: 2 },
   };
 

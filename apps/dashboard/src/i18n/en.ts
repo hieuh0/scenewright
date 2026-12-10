@@ -89,6 +89,8 @@ export const en = {
   'queue.active': 'working on {kind} {id}',
   'queue.reconciling': 'reconciling',
   'queue.nextDispatch': 'next dispatch {time}',
+  'queue.inFlight': 'rendering in Flow ({count}/{max}):',
+  'queue.inFlightSince': 'submitted at {time}',
   'queue.paused.since': 'since {time}',
   'queue.resume': 'Resume queue',
   'queue.resuming': 'Resuming…',

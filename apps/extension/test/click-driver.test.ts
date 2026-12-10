@@ -75,6 +75,36 @@ describe('click driver', () => {
     expect(host.downloadKinds).toEqual(['image']);
   });
 
+  it('looks for an image under the All tab when the picker reopens on Characters after a mention', async () => {
+    flow.characters = ['Mai'];
+    await page.attachIngredient('Mai', true); // leaves the picker on its Characters tab
+    await page.attachIngredient(PIP.title);
+    expect(flow.attached).toEqual(['ingredient:Mai Character', `ingredient:${PIP.title}`]);
+  });
+
+  it('picks the image when a video result carries the same title (seen 10/12)', async () => {
+    flow.behaviour.pickerKinds = true;
+    flow.add({ prompt: 'a chained clip', title: PIP.title, width: 720, height: 1280, ingredients: 0, video: true });
+    await page.attachIngredient(PIP.title);
+    expect(flow.attached).toEqual([`ingredient:${PIP.title} Image`]);
+  });
+
+  it('still refuses two images with one title, and names them', async () => {
+    flow.behaviour.pickerKinds = true;
+    flow.add({ prompt: 'another still', title: PIP.title, width: 768, height: 1376, ingredients: 0 });
+    await expect(page.attachIngredient(PIP.title)).rejects.toThrow(`expected 1 match, found 2 ("${PIP.title} Image", "${PIP.title} Image")`);
+  });
+
+  it('closes the Agent side panel a new project opens with, then turns the Agent off before generating', async () => {
+    flow.openAgentSidePanel();
+    flow.log.length = 0;
+    await runClickJob(page, host, spec());
+
+    expect(flow.log.slice(0, 2)).toEqual(['agent-side-close', 'agent-close']);
+    expect(flow.submissions).toHaveLength(1);
+    expect(host.of('job.downloaded')).toHaveLength(1);
+  });
+
   it('never clicks when the server refuses the submit intent', async () => {
     host.decision = { allowed: false, reason: 'queue is paused' };
     await runClickJob(page, host, spec());
@@ -245,6 +275,27 @@ describe('FlowPage', () => {
     expect(page.tileTitle(tileId)).toBe('Girl in yellow raincoat');
     expect(page.cardFor(tileId)?.tagName.toLowerCase()).toBe('flow-grid-tile-container');
     expect(page.tileTitle(PIP.id)).toBeNull();
+  });
+
+  it('picks the aspect from the image-mode aspect menu when there is no aspect radio (Flow build 07/12)', async () => {
+    document.querySelectorAll('[data-group="aspect"]').forEach((el) => el.remove());
+    document.body.insertAdjacentHTML(
+      'beforeend',
+      `<button id="aspect-menu" aria-label="Aspect ratio: 16:9" aria-haspopup="menu">16:9</button>
+       <div role="menu" id="aspect-items" hidden><button role="menuitemradio">16:9 Widescreen</button><button role="menuitemradio">9:16 Stories</button></div>`,
+    );
+    flow.$('#aspect-menu').addEventListener('click', () => (flow.$('#aspect-items').hidden = false));
+    flow.$('#aspect-items').querySelectorAll('button').forEach((item) =>
+      item.addEventListener('click', () => {
+        const ratio = (item.textContent ?? '').split(' ')[0] ?? '';
+        flow.$('#aspect-menu').setAttribute('aria-label', `Aspect ratio: ${ratio}`);
+        flow.$('#aspect-items').hidden = true;
+      }),
+    );
+    await page.chooseAspect('9:16');
+    expect(flow.$('#aspect-menu').getAttribute('aria-label')).toBe('Aspect ratio: 9:16');
+    await page.chooseAspect('9:16'); // already set: nothing is pressed
+    expect(flow.$('#aspect-items').hidden).toBe(true);
   });
 
   it('opens a tile whose detail URL carries a different edit id and keeps the tile media id', async () => {

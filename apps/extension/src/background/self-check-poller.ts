@@ -28,10 +28,18 @@ export interface PollerDeps {
   run(request: SelfCheckRequest): Promise<SelfCheckOutcome>;
   sleep(ms: number): Promise<void>;
   log?(message: string): void;
+  /** Clock for telling a held long poll from one the server answered at once (tests pass a fake). */
+  now?: () => number;
 }
 
 const LONG_POLL_S = 25;
 const RETRY_MS = 5000;
+/**
+ * An idle answer sooner than this was not a held long poll (the server had no
+ * free waiting place, or kept listing a request already handled): pause
+ * before asking again instead of asking thousands of times a second.
+ */
+const MIN_IDLE_POLL_MS = 1000;
 const FLOW_ORIGIN = 'https://flow.google.com/';
 const PROJECT_URL = /^https:\/\/flow\.google\.com\/project\/[0-9a-f-]{36}$/;
 
@@ -106,9 +114,12 @@ export class SelfCheckPoller {
   }
 
   private async loop(): Promise<void> {
+    const now = this.deps.now ?? (() => Date.now());
     while (this.running) {
+      const started = now();
       const result = await this.pollOnce();
-      if (result === 'error' && this.running) await this.deps.sleep(RETRY_MS);
+      const quickIdle = result === 'idle' && now() - started < MIN_IDLE_POLL_MS;
+      if ((result === 'error' || quickIdle) && this.running) await this.deps.sleep(RETRY_MS);
     }
   }
 }

@@ -37,8 +37,12 @@ Các ràng buộc này áp dụng cho mọi phase và không được nới lỏ
    `Input.dispatchKeyEvent`, chỉ trên tab Flow. Không ẩn thanh thông báo của Chrome.
 6. Gặp thông báo "unusual activity", captcha hoặc cảnh báo extension thì dừng cả
    hàng đợi và báo người dùng. Không tự giải captcha, không tự thử lại.
-7. Mỗi lúc chỉ chạy một job (hoặc một lô gửi Flow Agent), có khoảng nghỉ giữa các lần
-   bấm, và kiểm tra trần credit trước khi bấm Tạo.
+7. Mỗi lúc chỉ một thao tác bấm (một đơn vị gửi hoặc thu, hoặc một lô Flow Agent);
+   tối đa `max_in_flight` (≤ 4) lượt đang render trên Flow; có khoảng nghỉ giữa các
+   lần gửi; kiểm tra trần credit cho từng job và cho tổng các lượt đang render.
+   (Người dùng đồng ý sửa ngày 07/12/2026, xem
+   [plan cuốn chiếu](../261207-0305-flow-pipelined-generation/plan.md). Trước đó:
+   mỗi lúc chỉ chạy một job hoặc một lô gửi Flow Agent.)
 
 ## Ngoài phạm vi
 

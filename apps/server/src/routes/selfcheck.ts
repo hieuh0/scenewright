@@ -52,7 +52,11 @@ export const selfCheckRoutes: RouteModule = (app) => {
   /** Long poll for the extension: the pending request, or 204 after `wait_s`. Read-only. */
   app.get('/selfcheck/next', async (request, reply) => {
     const { wait_s } = parseInput(NextQuerySchema, request.query);
-    const record = await store.next(wait_s * 1000);
+    // A poll whose connection closed (an extension reload, a stopped worker)
+    // gives its waiting place back at once instead of after `wait_s`.
+    const gone = new AbortController();
+    reply.raw.once('close', () => gone.abort());
+    const record = await store.next(wait_s * 1000, gone.signal);
     if (!record) return reply.code(204).send();
     return { id: record.id, flow_project_url: record.flow_project_url, open: record.open, requested_at: record.requested_at };
   });

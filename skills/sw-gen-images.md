@@ -65,7 +65,7 @@ Build the wave map by walking the `parent_scene_id` chain. Scenes in the same wa
 
 ## Step 3: Queue wave by wave
 
-The pipeline itself enforces the waves: one call queues every scene it can and reports the rest in `skipped`. The extension runs one unit at a time in the visible Flow tab with random 20-45 s gaps; nothing is generated inside the HTTP call.
+The pipeline itself enforces the waves: one call queues every scene it can and reports the rest in `skipped`. The extension clicks one job at a time in the visible Flow tab with random 20-45 s gaps between submits; up to 4 `click` images render at once (a Flow Agent batch and CONTINUATION edits run alone). Scenes with identical prompts wait for each other. Nothing is generated inside the HTTP call.
 
 ```bash
 curl -s http://127.0.0.1:8787/videos/<VID>/scene-images -X POST -H 'Content-Type: application/json' \

@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import type { Entity, ObservedMedia, Project, QueueJob, Scene, ServerMessage, Video } from '@scenewright/shared';
+import { ServerMessageSchema, type Entity, type ObservedMedia, type Project, type QueueJob, type Scene, type ServerMessage, type Video } from '@scenewright/shared';
 import { buildApp } from '../src/app.js';
 import type { ExtensionConnection } from '../src/queue/coordinator.js';
 import { json } from './helpers.js';
@@ -14,13 +14,18 @@ export class FakeExtension implements ExtensionConnection {
   readonly messages: ServerMessage[] = [];
   closed: string | null = null;
   constructor(readonly id: string) {}
+  /** Messages the real extension would drop: they fail its schema (server-link.ts). */
+  readonly rejected: { type: string; issues: string }[] = [];
   send(message: ServerMessage): void {
+    const parsed = ServerMessageSchema.safeParse(message);
+    if (!parsed.success) this.rejected.push({ type: message.type, issues: parsed.error.message });
     this.messages.push(message);
   }
   close(reason: string): void {
     this.closed = reason;
   }
   of<T extends ServerMessage['type']>(type: T): Extract<ServerMessage, { type: T }>[] {
+    if (this.rejected.length) throw new Error(`The extension would drop: ${JSON.stringify(this.rejected)}`);
     return this.messages.filter((m): m is Extract<ServerMessage, { type: T }> => m.type === type);
   }
 }
@@ -33,7 +38,11 @@ export interface QueueTestEnv {
   cleanup: () => Promise<void>;
 }
 
-/** App with an in-memory database, a temp output folder and a temp "Chrome downloads" folder. */
+/**
+ * App with an in-memory database, a temp output folder and a temp "Chrome
+ * downloads" folder. One job renders at a time (`max_in_flight: 1`) unless
+ * `config` says otherwise.
+ */
 export async function createQueueTestEnv(config: Record<string, unknown> = {}): Promise<QueueTestEnv> {
   const root = mkdtempSync(join(tmpdir(), 'sw-queue-'));
   const downloads = join(root, 'downloads');
@@ -53,6 +62,7 @@ export async function createQueueTestEnv(config: Record<string, unknown> = {}): 
         max_delay_s: 0,
         download_roots: [downloads],
         credit_cost_estimates: { 'Nano Banana Pro': 0 },
+        max_in_flight: 1,
         ...config,
       },
     }),

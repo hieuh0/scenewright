@@ -8,8 +8,10 @@ description: Choose the generation driver (Flow Agent or one real click per job)
 Scenewright has one media backend: Google Flow, operated through its **visible web
 UI** by the Scenewright browser extension, like a person would. It never calls
 Flow's hidden endpoints, and nothing is generated inside an HTTP call: pipelines
-queue jobs (HTTP 202 `{queued, skipped}`), and the extension runs one unit of work
-at a time in the open Flow project tab, with a random gap between units.
+queue jobs (HTTP 202 `{queued, skipped}`), and the extension makes one click at a
+time in the open Flow project tab, with a random gap between submits. Up to 4
+image or video click jobs of one project render in Flow at once (`max_in_flight`);
+uploads, characters, edits and Flow Agent batches run alone.
 
 What you choose is the **driver** (how the extension operates Flow for a job) and
 the **queue settings** (how fast, how strictly checked, how expensive).

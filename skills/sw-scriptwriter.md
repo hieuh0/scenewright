@@ -16,7 +16,7 @@ Usage: `/sw-scriptwriter "<topic / series title>" [--episode N] [--scenes 8|12] 
 
 | Technical Reality | Direct Screenplay Consequence |
 | :--- | :--- |
-| Scenewright generates by operating the **visible Google Flow UI** like a user: pipelines only queue jobs (HTTP 202 `{queued, skipped}`), and the extension runs **one unit at a time** in the Flow tab with random 20-45 s gaps. Nothing is generated inside the HTTP call. | An 8-scene episode takes real time to generate. Get the script right before queuing: every regeneration costs credits and queue time. Watch progress with `GET /queue` and `GET /jobs?project_id=<PID>` every 30-60 s. |
+| Scenewright generates by operating the **visible Google Flow UI** like a user: pipelines only queue jobs (HTTP 202 `{queued, skipped}`), and the extension makes **one click at a time** in the Flow tab with random 20-45 s gaps between submits; up to 4 image or video click jobs of one project then render in Flow at once. Nothing is generated inside the HTTP call. | An 8-scene episode takes real time to generate. Give every scene its own prompt: two queued jobs with the same prompt cannot render at once, so the second waits. Get the script right before queuing: every regeneration costs credits and queue time. Watch progress with `GET /queue` and `GET /jobs?project_id=<PID>` every 30-60 s. |
 | `POST /videos/<VID>/scenes` accepts only: `display_order, prompt (required), image_prompt, video_prompt, transition_prompt, narrator_text, character_names, parent_scene_id, chain_type, source`. Unknown fields are **rejected** with 400. | Send `narrator_text` in the create body. Keep screenplay-only metadata (`scene_type`, `beat`, `framing`, `wardrobe_state`, `music_cue`, `has_dialogue`) in the screenplay JSON, never in the API payload. |
 | The server automatically injects the material `scene_prefix` (e.g., `realistic`) to the beginning of `prompt`. | Do NOT manually prepend material style prefixes into `prompt` to avoid duplicate prompt contamination. |
 | `character_names` must **strictly match** project entity names (characters, locations, visual assets). Their reference images are attached in the Flow composer **by Flow asset title**, and titles must be unique (`duplicate_title` in `GET /projects/<PID>/flow-assets`). | Mismatched names = missing refs = facial drift and identity loss. The scene is skipped until every named entity has a reference in Flow. |
@@ -548,7 +548,7 @@ Save at `.omc/research/<slug>_ep<NN>_script.json`:
 2. Create video entry: `POST /projects/<PID>/videos` with `title`, `orientation`, `display_order` (episode number).
 3. Create scenes: `POST /videos/<VID>/scenes` (only approved schema fields, `narrator_text` included), in `display_order`.
 4. Fix narration later only if needed: `PATCH /scenes/<SID>` with `{"narrator_text": "..."}`.
-5. Generation (all queued; the extension runs them one at a time in the Flow tab):
+5. Generation (all queued; the extension clicks one at a time in the Flow tab, and up to 4 image or video jobs render at once; scenes with identical prompts wait for each other):
    - Reference images: `POST /projects/<PID>/reference-images` (`driver` `agent` by default, `click` to redo single images) — `/sw-gen-refs`.
    - Scene start images: `POST /videos/<VID>/scene-images` with `orientation` and `driver` — `/sw-gen-images`.
    - Veo 3 video clips: `POST /videos/<VID>/scene-videos` with `orientation` and `"duration_s": 8` (always `click`) — `/sw-gen-videos`, or `/sw-gen-chain-videos` for chained scenes.

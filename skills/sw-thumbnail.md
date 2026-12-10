@@ -31,7 +31,7 @@ curl -s http://127.0.0.1:8787/projects/<PID>/flow-project
 - `extension_connected` must be `true` and `pause.paused` must be `false`.
 - The project must be linked to a Flow project. If it is not, the user creates
   the project in the Flow UI and links it with `PUT /projects/<PID>/flow-project`
-  (`{"flow_project_id": "<uuid>"}`). Scenewright cannot create a Flow project.
+  (`{"flow_project_id": "<uuid>"}`). Or let Scenewright make one: `POST /projects/<PID>/flow-project` (see `/sw-create-project`).
 - The Flow project tab must be open in the browser.
 
 If the queue is paused, stop and send the user to `/sw-doctor`. Never resume it

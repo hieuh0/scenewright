@@ -136,6 +136,20 @@ describe('self-check store', () => {
     store.close();
     expect(await late).toBeNull();
   });
+
+  it('gives a waiting place back as soon as its caller goes away', async () => {
+    const store = new SelfCheckStore({ maxWaiters: 1 });
+    const gone = new AbortController();
+    const stale = store.next(60_000, gone.signal);
+    expect(await store.next(60_000)).toBeNull(); // the only place is taken
+    gone.abort();
+    expect(await stale).toBeNull();
+    const fresh = store.next(60_000); // held again, not answered at once
+    const record = store.request(null);
+    expect(await fresh).toMatchObject({ id: record.id });
+    expect(await store.next(60_000, AbortSignal.abort())).toMatchObject({ id: record.id }); // a pending request is still handed out
+    store.close();
+  });
 });
 
 describe('scenewright selfcheck', () => {

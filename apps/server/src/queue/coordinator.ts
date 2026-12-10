@@ -1,6 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import type { Database } from 'better-sqlite3';
 import {
   AgentBatchError,
+  FLOW_HOME_URL,
   ExtensionMessageSchema,
   aspectForOrientation,
   composeAgentBatchMessage,
@@ -8,6 +10,7 @@ import {
   verifyAgentBatch,
   type AgentBatchSpec,
   type ClickJobSpec,
+  type CollectItem,
   type ExtensionMessage,
   type FlowAssetRef,
   type JobErrorCode,
@@ -24,7 +27,7 @@ import { deleteFlowCharacter, listFlowCharacters, upsertFlowCharacter } from '..
 import { projectOutputDir } from '../config/paths.js';
 import { readImageInfo } from '../media/image-size.js';
 import { expectedVideoSize, validateVideo, type VideoExpectation, type VideoInfo } from '../media/video-check.js';
-import { classifyFlowFailure, promptFixGuidance } from '../pipelines/flow-failures.js';
+import { classifyFlowFailure, isUnusualActivity, promptFixGuidance } from '../pipelines/flow-failures.js';
 import {
   adoptAgentBatch,
   batchesNeedingReconcile,
@@ -35,11 +38,12 @@ import {
   setAgentBatchStatus,
   type AgentBatch,
 } from '../repositories/agent-batch-repository.js';
-import { getFlowProjectId, listFlowAssets } from '../repositories/flow-asset-repository.js';
+import { getFlowProjectId, listFlowAssets, setFlowProjectId } from '../repositories/flow-asset-repository.js';
 import { getProject } from '../repositories/project-repository.js';
 import {
   adoptQueueJob,
   cancelQueueJob,
+  cancelSubmittedJob,
   claimQueueJob,
   completeQueueJob,
   countJobsByStatus,
@@ -47,6 +51,7 @@ import {
   failQueueJob,
   getQueueJob,
   insertQueueJob,
+  jobWithMedia,
   jobsNeedingReconcile,
   listQueueJobs,
   liveJobsWithoutIntent,
@@ -55,11 +60,14 @@ import {
   recordSubmitIntent,
   releaseForReconcile,
   requeueQueueJob,
+  setJobApprovedCost,
   setJobMedia,
   setJobProgress,
+  takenMediaIds,
 } from '../repositories/queue-job-repository.js';
 import { clearQueuePause, getQueueConfig, getQueuePause, setQueuePause } from '../repositories/queue-state-repository.js';
 import { adoptExternalJob } from './external-jobs.js';
+import { InFlightJobs, canPipeline, promptsOverlap } from './in-flight.js';
 import { parseJobExtra, type JobExtra } from './job-extra.js';
 import { applyJobFailure, applyJobSuccess, recordFlaggedAsset } from './job-outcome.js';
 import { storeDownloadedFile } from './output-store.js';
@@ -105,7 +113,27 @@ const RELOAD_INTERVAL_MS = 60_000;
  * deadline of a run that is already waiting on Flow.
  */
 type ActiveWork =
-  | { kind: 'job'; id: string; reconcile: boolean; progressAt: number; progressLimitMs: number }
+  | {
+      kind: 'job';
+      id: string;
+      reconcile: boolean;
+      progressAt: number;
+      progressLimitMs: number;
+      /** The driver stops once Flow took the submit; the job then renders while other work goes on. */
+      handoff: boolean;
+      /** Credit cost the submit intent was approved at. */
+      cost: number | null;
+    }
+  | {
+      /** One look at the grid for the jobs rendering in Flow. */
+      kind: 'collect';
+      id: string;
+      reconcile: false;
+      progressAt: number;
+      progressLimitMs: number;
+      /** The waiting jobs this pass looks for; one leaves the set when its outcome arrives. */
+      jobs: Set<string>;
+    }
   | {
       kind: 'batch';
       id: string;
@@ -128,6 +156,17 @@ const WATCHDOG_MS = 30_000;
  * (for example a reload that left no content script) reaches it.
  */
 const PROGRESS_MARGIN_MS = 5 * 60 * 1000;
+/** Pause between two collect passes while jobs render in Flow; independent of the pause between submits. */
+const COLLECT_EVERY_MS = 15_000;
+/** Longest one collect pass may take. */
+const COLLECT_BUDGET_S = 120;
+/** Most jobs one collect pass looks for (the size of `jobs.collect`). */
+const COLLECT_MAX_ITEMS = 10;
+/**
+ * A job past its deadline fails once a complete collect pass did not find it.
+ * When passes cannot look (wrong tab, errors), it fails this much later anyway.
+ */
+const LATE_GRACE_MS = 10 * 60 * 1000;
 
 /** How long a unit may go without a progress message: its driver timeout plus a margin. */
 const progressLimitMs = (timeoutS: number): number => timeoutS * 1000 + PROGRESS_MARGIN_MS;
@@ -143,10 +182,17 @@ class JobFailure extends Error {
 
 /**
  * The server side of the extension queue. It hands out one unit of work at a
- * time (a click job or a Flow Agent batch), records every submit intent before
- * the extension clicks, reconciles unknown outcomes instead of resubmitting,
- * spaces work out with a random delay, checks the credit ceiling, and pauses
- * the whole queue on any Flow warning until the user resumes it.
+ * time (a click job, a Flow Agent batch or a collect pass), records every
+ * submit intent before the extension clicks, reconciles unknown outcomes
+ * instead of resubmitting, spaces submits out with a random delay, checks the
+ * credit ceilings, and pauses the whole queue on any Flow warning until the
+ * user resumes it.
+ *
+ * With `max_in_flight` above 1, an `image`, `i2v`, `r2v` or `t2v` click job
+ * hands the tab back once Flow took its submit, and up to `max_in_flight` such
+ * jobs of one Flow project render at once. Collect passes, every 15 s, find
+ * and download their results; they are also how such jobs are reconciled
+ * after a disconnect. Every other kind of work runs alone, once nothing renders.
  */
 export class QueueCoordinator {
   private conn: ExtensionConnection | null = null;
@@ -157,7 +203,16 @@ export class QueueCoordinator {
   private active: ActiveWork | null = null;
   private timer: NodeJS.Timeout | null = null;
   private readonly watchdog: NodeJS.Timeout;
-  private nextAllowedAt = 0;
+  /** No submit (or reconcile) before this: the random pause after the previous unit. */
+  private nextSubmitAt = 0;
+  /** No collect pass before this, unless a waiting job is past its deadline. */
+  private nextCollectAt = 0;
+  /** The oldest queued job waits until then: its prompt overlaps a job the queue stopped waiting for. */
+  private heldUntil = 0;
+  /** Submitted jobs rendering in Flow. */
+  private readonly inFlight = new InFlightJobs();
+  /** Credit cost Flow showed for a job whose submit was refused over the in-flight total, so it waits instead of asking again. */
+  private readonly refusedCost = new Map<string, number>();
   private closed = false;
   private chain: Promise<void> = Promise.resolve();
   private readonly random: () => number;
@@ -225,9 +280,20 @@ export class QueueCoordinator {
       config: getQueueConfig(this.db),
       extension_connected: this.conn !== null && this.ready,
       active,
-      next_dispatch_at: this.nextAllowedAt > this.now() ? new Date(this.nextAllowedAt).toISOString() : null,
+      next_dispatch_at: this.nextDispatchAt(),
+      in_flight: this.inFlight.values().map((job) => ({
+        job_id: job.jobId,
+        submitted_at: new Date(job.submittedAt).toISOString(),
+        percent: job.percent,
+      })),
       counts: countJobsByStatus(this.db),
     };
+  }
+
+  /** The later of the pause after the previous unit and the hold on the oldest queued job; null when neither is ahead. */
+  private nextDispatchAt(): string | null {
+    const at = Math.max(this.nextSubmitAt, this.heldUntil);
+    return at > this.now() ? new Date(at).toISOString() : null;
   }
 
   /** User pause: no new work starts; work already in Flow finishes. */
@@ -253,7 +319,18 @@ export class QueueCoordinator {
   cancelJob(id: string): Promise<boolean> {
     return this.enqueue(() => {
       const job = getQueueJob(this.db, id);
-      if (!job || !cancelQueueJob(this.db, id)) return false;
+      if (!job) return false;
+      if (this.inFlight.has(id)) {
+        // Flow has it already: stop waiting for it. Its prompt keeps blocking overlapping
+        // prompts for a while, so a late result is never taken for another job's.
+        if (!cancelSubmittedJob(this.db, id)) return false;
+        applyJobFailure(this.db, job, parseJobExtra(job.extra), 'Cancelled by the user');
+        this.inFlight.retire(id, this.now());
+        if (this.active?.kind === 'collect') this.active.jobs.delete(id);
+        return true;
+      }
+      if (!cancelQueueJob(this.db, id)) return false;
+      this.refusedCost.delete(id);
       applyJobFailure(this.db, job, parseJobExtra(job.extra), 'Cancelled by the user');
       if (this.active?.kind === 'job' && this.active.id === id) {
         this.send({ type: 'abort', job_id: id, batch_id: null, reason: 'cancelled by the user' });
@@ -314,12 +391,14 @@ export class QueueCoordinator {
     return Math.round((min + this.random() * Math.max(0, max - min)) * 1000);
   }
 
-  /** The unit of work ended (any outcome): wait the configured pause, then continue. */
+  /**
+   * The unit of work ended (any outcome, or a hand-off): the next submit waits
+   * the configured pause. A collect pass for jobs already in Flow does not.
+   */
   private finishUnit(): void {
     this.active = null;
-    const delay = this.pickDelayMs();
-    this.nextAllowedAt = this.now() + delay;
-    this.schedule(delay);
+    this.nextSubmitAt = this.now() + this.pickDelayMs();
+    this.schedule(0);
   }
 
   private dropConnection(): void {
@@ -327,6 +406,32 @@ export class QueueCoordinator {
     this.ready = false;
     this.runningBuild = null;
     this.releaseActive('the extension disconnected');
+    this.releaseInFlight('the extension disconnected');
+  }
+
+  /**
+   * Jobs rendering in Flow lose their worker: they wait, never resubmitted,
+   * for the next connection, which adopts them again for a collect pass.
+   */
+  private releaseInFlight(why: string): void {
+    for (const job of this.inFlight.values()) {
+      releaseForReconcile(this.db, job.jobId);
+      this.log.warn({ job_id: job.jobId }, `rendering job released for reconcile: ${why}`);
+    }
+    this.inFlight.clear();
+  }
+
+  /** Stop waiting for a job that rendered in Flow (its outcome is settled, or it is gone). */
+  private forgetInFlight(jobId: string): void {
+    this.inFlight.delete(jobId);
+    if (this.active?.kind === 'collect') this.active.jobs.delete(jobId);
+  }
+
+  /** Keep the leases of the jobs rendering in Flow while the extension is connected. */
+  private keepInFlightLeases(): void {
+    if (!this.conn) return;
+    const ttl = this.config().lease_ttl_s;
+    for (const job of this.inFlight.values()) extendJobLease(this.db, job.jobId, this.conn.id, ttl);
   }
 
   /**
@@ -337,6 +442,12 @@ export class QueueCoordinator {
     const active = this.active;
     this.active = null;
     if (!active) return;
+    if (active.kind === 'collect') {
+      // A collect pass only looks: its jobs keep rendering and wait for the next pass, not at once.
+      this.nextCollectAt = this.now() + COLLECT_EVERY_MS;
+      this.log.warn({ collect_id: active.id }, `collect pass released: ${why}`);
+      return;
+    }
     if (active.kind === 'job') {
       if (!requeueQueueJob(this.db, active.id)) releaseForReconcile(this.db, active.id);
       this.log.warn({ job_id: active.id }, `job released: ${why}`);
@@ -354,13 +465,16 @@ export class QueueCoordinator {
   }
 
   private checkLease(): void {
+    this.keepInFlightLeases();
     const active = this.active;
     if (!active) return;
     if (this.dropIfDeleted()) return;
     const lease =
       active.kind === 'job'
         ? getQueueJob(this.db, active.id)?.lease_expires_at
-        : getAgentBatch(this.db, active.id)?.lease_expires_at;
+        : active.kind === 'batch'
+          ? getAgentBatch(this.db, active.id)?.lease_expires_at
+          : null;
     if (lease && Date.parse(lease) < Date.now()) {
       this.releaseActive('lease expired without a heartbeat');
       this.schedule(0);
@@ -391,8 +505,7 @@ export class QueueCoordinator {
   private onWorkLost(message: Extract<ExtensionMessage, { type: 'work.lost' }>): void {
     const active = this.active;
     if (!active) return;
-    const named = active.kind === 'job' ? message.job_id : message.batch_id;
-    if (named !== active.id) return;
+    if (this.namedBy(active, message) !== active.id) return;
     this.releaseActive(`Flow tab lost (${message.reason.replace(/_/g, ' ')})`);
     this.schedule(0);
   }
@@ -403,8 +516,11 @@ export class QueueCoordinator {
    * Returns true when it dropped the unit.
    */
   private dropIfDeleted(): boolean {
+    for (const job of this.inFlight.values()) {
+      if (!getQueueJob(this.db, job.jobId)) this.forgetInFlight(job.jobId);
+    }
     const active = this.active;
-    if (!active) return false;
+    if (!active || active.kind === 'collect') return false;
     const exists = active.kind === 'job' ? getQueueJob(this.db, active.id) : getAgentBatch(this.db, active.id);
     if (exists) return false;
     this.abortActive('its project was deleted');
@@ -421,23 +537,31 @@ export class QueueCoordinator {
       type: 'abort',
       job_id: active.kind === 'job' ? active.id : null,
       batch_id: active.kind === 'batch' ? active.id : null,
+      ...(active.kind === 'collect' ? { collect_id: active.id } : {}),
       reason,
     });
   }
 
+  /** The id a link upkeep message gives for a unit of `active`'s kind. */
+  private namedBy(active: ActiveWork, ids: { job_id: string | null; batch_id: string | null; collect_id?: string | null | undefined }): string | null {
+    if (active.kind === 'job') return ids.job_id;
+    if (active.kind === 'batch') return ids.batch_id;
+    return ids.collect_id ?? null;
+  }
+
   /** A heartbeat extends the lease only of the unit it names; a stale one is ignored. */
-  private extendLeaseFor(ids: { job_id: string | null; batch_id: string | null }): void {
+  private extendLeaseFor(ids: { job_id: string | null; batch_id: string | null; collect_id?: string | null | undefined }): void {
     const active = this.active;
     if (!active) return;
-    const named = active.kind === 'job' ? ids.job_id : ids.batch_id;
-    if (named === active.id) this.extendLease();
+    if (this.namedBy(active, ids) === active.id) this.extendLease();
   }
 
   private extendLease(): void {
     if (!this.active || !this.conn) return;
     const ttl = this.config().lease_ttl_s;
     if (this.active.kind === 'job') extendJobLease(this.db, this.active.id, this.conn.id, ttl);
-    else adoptAgentBatch(this.db, this.active.id, this.conn.id, ttl);
+    else if (this.active.kind === 'batch') adoptAgentBatch(this.db, this.active.id, this.conn.id, ttl);
+    else this.keepInFlightLeases();
   }
 
   private flowProjectUrl(projectId: string | null): string | null {
@@ -460,39 +584,256 @@ export class QueueCoordinator {
     return true;
   }
 
+  /**
+   * Start the next unit, in this order: reconcile work whose outcome is
+   * unknown, submit the oldest queued job if it may run now, else collect
+   * results of jobs rendering in Flow when a pass is due. Submits and
+   * reconciles wait for the pause after the previous unit; collect passes
+   * keep their own pace.
+   */
   private dispatch(): void {
     this.dropIfDeleted();
     if (!this.conn || !this.ready || this.active || this.closed) return;
-    if (this.reloadIfStale()) return;
+    // Never reload the extension while jobs render: their collect passes need it.
+    if (this.inFlight.size === 0 && this.reloadIfStale()) return;
     if (getQueuePause(this.db).paused) return;
-    const wait = this.nextAllowedAt - this.now();
-    if (wait > 0) {
-      this.schedule(wait);
-      return;
+    const config = this.config();
+    const pipelining = config.max_in_flight > 1;
+    const now = this.now();
+    // Submitted jobs left from a disconnect or restart render (or rendered) in Flow: collect passes reconcile them.
+    if (pipelining) this.adoptRenderingOrphans(now);
+    const wait = this.nextSubmitAt - now;
+    if (wait <= 0) {
+      // Orphans from a crash or restart: nothing reached Flow, so queue them again.
+      for (const job of liveJobsWithoutIntent(this.db)) requeueQueueJob(this.db, job.id);
+      for (const batch of openBatchesWithoutIntent(this.db)) {
+        setAgentBatchStatus(this.db, batch.id, 'FAILED', { error_message: 'abandoned before send' });
+      }
     }
-    // Orphans from a crash or restart: nothing reached Flow, so queue them again.
-    for (const job of liveJobsWithoutIntent(this.db)) requeueQueueJob(this.db, job.id);
-    for (const batch of openBatchesWithoutIntent(this.db)) {
-      setAgentBatchStatus(this.db, batch.id, 'FAILED', { error_message: 'abandoned before send' });
+    // Unknown outcomes come first, and are only ever reconciled. Such a run reads the whole
+    // grid (new results, failure texts), so it waits until nothing else renders in Flow.
+    if (wait <= 0 && this.inFlight.size === 0) {
+      const orphanJob = jobsNeedingReconcile(this.db).find((job) => !(pipelining && canPipeline(job)));
+      if (orphanJob) {
+        this.startReconcileJob(orphanJob);
+        return;
+      }
+      const orphanBatch = batchesNeedingReconcile(this.db)[0];
+      if (orphanBatch) {
+        this.startReconcileBatch(orphanBatch);
+        return;
+      }
     }
-    // Unknown outcomes come first, and are only ever reconciled.
-    const orphanJob = jobsNeedingReconcile(this.db)[0];
-    if (orphanJob) {
-      this.startReconcileJob(orphanJob);
-      return;
-    }
-    const orphanBatch = batchesNeedingReconcile(this.db)[0];
-    if (orphanBatch) {
-      this.startReconcileBatch(orphanBatch);
-      return;
-    }
+    // A submit that may go now goes first (keeping Flow busy is the point); otherwise a due collect pass runs.
+    const collectDue = this.inFlight.size > 0 && now >= this.nextCollectAt;
+    const collectOr = (orElse: () => void) => (collectDue ? this.startCollect() : orElse());
+    if (wait > 0) return collectOr(() => this.scheduleAfter(wait));
+    // Unknown outcomes that cannot join the jobs rendering now come first: submit nothing
+    // more, so those jobs drain and the reconcile can run.
+    if (this.inFlight.size && this.reconcileWaiting(pipelining)) return collectOr(() => this.scheduleAfter(null));
     const queued = nextQueuedJob(this.db);
-    if (!queued) return;
+    this.heldUntil = 0;
+    if (!queued) return collectOr(() => this.scheduleAfter(null));
     const adopted = adoptExternalJob(this.db, queued);
     if ('error' in adopted) return this.failUnstarted(queued, 'PREPARE_FAILED', adopted.error);
     const next = adopted.job;
+    // Strictly in queue order: a job that may not join the jobs rendering now waits, and so does the queue behind it.
+    const block = this.inFlight.block(
+      {
+        pipelinable: pipelining && canPipeline(next),
+        projectId: next.project_id,
+        prompt: normalizePrompt(next.prompt),
+        cost: this.refusedCost.get(next.id) ?? this.estimatedCost(parseJobExtra(next.extra)?.model_label ?? null),
+      },
+      { maxInFlight: config.max_in_flight, ceiling: config.max_credits_per_batch },
+      now,
+    );
+    if (block === 'same_prompt') this.heldUntil = this.inFlight.ghostUntil(normalizePrompt(next.prompt), now) ?? 0;
+    if (block) return collectOr(() => this.scheduleAfter(null));
     if (next.driver === 'agent' && next.kind === 'image') this.startBatch(next);
     else this.startJob(next);
+  }
+
+  /**
+   * Wake the dispatcher when the next thing can happen: after `submitWait`
+   * (null when no submit is waiting on time), the next collect pass, or when
+   * a retired prompt stops blocking.
+   */
+  private scheduleAfter(submitWait: number | null): void {
+    const now = this.now();
+    const waits = submitWait === null ? [] : [submitWait];
+    if (this.inFlight.size) waits.push(this.nextCollectAt - now);
+    const ghost = this.inFlight.nextGhostExpiry();
+    if (ghost !== null) waits.push(ghost - now);
+    if (waits.length) this.schedule(Math.max(0, Math.min(...waits)));
+  }
+
+  /** Is a reconcile waiting that collect passes for the jobs rendering now will not do? */
+  private reconcileWaiting(pipelining: boolean): boolean {
+    if (batchesNeedingReconcile(this.db).length) return true;
+    return jobsNeedingReconcile(this.db).some((job) => !this.inFlight.has(job.id) && !(pipelining && canPipeline(job) && this.canAdopt(job)));
+  }
+
+  /** May this submitted job join the jobs rendering now for collect passes? Same project, prompt told apart. */
+  private canAdopt(job: QueueJob): boolean {
+    if (this.inFlight.size >= COLLECT_MAX_ITEMS) return false;
+    if (this.inFlight.size && job.project_id !== this.inFlight.projectId) return false;
+    const prompt = normalizePrompt(job.prompt);
+    return !this.inFlight.values().some((other) => promptsOverlap(prompt, other.prompt));
+  }
+
+  /** Credit cost of one generation with this model from the configured estimates; 0 when unknown (the submit intent checks it). */
+  private estimatedCost(modelLabel: string | null): number {
+    return (modelLabel ? this.config().credit_cost_estimates[modelLabel] : undefined) ?? 0;
+  }
+
+  /**
+   * Submitted `image`/`i2v`/`r2v`/`t2v` click jobs that lost their worker
+   * (disconnect, restart, lost tab) join the jobs rendering in Flow, all of
+   * one Flow project at a time, so the next collect pass reconciles them.
+   * Nothing is ever submitted for them again.
+   */
+  private adoptRenderingOrphans(now: number): void {
+    const conn = this.conn;
+    if (!conn) return;
+    const orphans = jobsNeedingReconcile(this.db).filter((job) => !this.inFlight.has(job.id) && canPipeline(job));
+    if (!orphans.length) return;
+    const config = this.config();
+    let adopted = 0;
+    for (const job of orphans) {
+      // Another project, or a prompt a waiting job's result could be taken for: reconciled once the others are done.
+      if (!this.canAdopt(job)) continue;
+      adoptQueueJob(this.db, job.id, conn.id, config.lease_ttl_s);
+      this.inFlight.add({
+        jobId: job.id,
+        projectId: job.project_id,
+        prompt: normalizePrompt(job.prompt),
+        cost: this.adoptedCost(job),
+        submittedAt: job.submit_intent_at ? Date.parse(job.submit_intent_at) : now,
+        deadlineAt: now + config.job_timeout_s * 1000,
+        percent: null,
+        reconciled: true,
+      });
+      adopted += 1;
+    }
+    if (adopted) {
+      this.nextCollectAt = now;
+      this.log.info({ count: adopted }, 'submitted jobs adopted for a collect pass; never resubmitted');
+    }
+  }
+
+  /**
+   * Credit cost of a submitted job adopted after a disconnect: the cost its
+   * submit was approved at, else the worst case it could have had.
+   */
+  private adoptedCost(job: QueueJob): number {
+    const approved = job.extra?.approved_cost;
+    if (typeof approved === 'number') return approved;
+    const config = this.config();
+    const label = parseJobExtra(job.extra)?.model_label ?? null;
+    return (label ? config.credit_cost_estimates[label] : undefined) ?? job.max_credits ?? config.max_credits_per_job;
+  }
+
+  /** One look at the project grid for the jobs rendering in Flow. */
+  private startCollect(): void {
+    const conn = this.conn;
+    if (!conn) return;
+    const config = this.config();
+    const flowUrl = this.flowProjectUrl(this.inFlight.projectId ?? null);
+    if (!flowUrl) {
+      for (const entry of this.inFlight.values()) {
+        const job = getQueueJob(this.db, entry.jobId);
+        if (job) this.failJob(job, 'RECONCILE_NOT_FOUND', 'Cannot look for the result: the Flow project link is missing');
+        this.forgetInFlight(entry.jobId);
+      }
+      return this.schedule(0);
+    }
+    const items: CollectItem[] = [];
+    for (const entry of this.inFlight.values()) {
+      const job = getQueueJob(this.db, entry.jobId);
+      if (!job || (job.status !== 'RUNNING' && job.status !== 'CLAIMED')) {
+        this.forgetInFlight(entry.jobId);
+        continue;
+      }
+      if (items.length === COLLECT_MAX_ITEMS) continue;
+      const extra = parseJobExtra(job.extra);
+      items.push({
+        job_id: job.id,
+        kind: job.kind,
+        prompt: job.prompt,
+        characters: (extra?.ingredients ?? []).filter((ref) => ref.character).map((ref) => ref.title),
+        known_media_ids: (job.known_media_ids ?? []).slice(0, 500),
+      });
+    }
+    if (!items.length) return this.schedule(0);
+    const now = this.now();
+    const id = randomUUID();
+    this.active = {
+      kind: 'collect',
+      id,
+      reconcile: false,
+      progressAt: now,
+      progressLimitMs: progressLimitMs(COLLECT_BUDGET_S),
+      jobs: new Set(items.map((item) => item.job_id)),
+    };
+    this.send({
+      type: 'jobs.collect',
+      collect: {
+        collect_id: id,
+        flow_project_url: flowUrl,
+        ui_language: config.ui_language,
+        budget_s: COLLECT_BUDGET_S,
+        items,
+        skip_ids: this.collectSkipIds(now),
+      },
+    });
+  }
+
+  /**
+   * Results a collect pass must not give to its jobs: those an earlier pass
+   * found to belong to no job, then media ids finished jobs of the project
+   * already have. Video tiles are keyed by title and place, so a new result
+   * with an older one's title can make that older result look new (seen 09/12).
+   */
+  private collectSkipIds(now: number): string[] {
+    const ids = new Set(this.inFlight.skipIds(now));
+    const projectId = this.inFlight.projectId;
+    if (projectId) for (const id of takenMediaIds(this.db, projectId, 500)) ids.add(id);
+    return [...ids].slice(0, 500);
+  }
+
+  /**
+   * A collect pass ended: remember the results it opened, fail the jobs of
+   * the pass that are past their deadline, and go on without the long pause.
+   */
+  private onCollectDone(message: Extract<ExtensionMessage, { type: 'collect.done' }>): void {
+    const active = this.active;
+    if (active?.kind !== 'collect' || active.id !== message.collect_id) return;
+    const now = this.now();
+    this.inFlight.remember(message.matched_ids, now, true);
+    this.inFlight.remember(message.unmatched_ids, now, false);
+    if (message.error) this.log.warn({ collect_id: active.id, error: message.error }, 'collect pass stopped early');
+    this.log.info(
+      { collect_id: active.id, matched: message.matched_ids.length, unmatched: message.unmatched_ids.length, complete: message.complete ?? null, still_rendering: this.inFlight.size },
+      'collect pass done',
+    );
+    for (const jobId of active.jobs) {
+      const entry = this.inFlight.get(jobId);
+      // Past its deadline: a pass that looked everywhere did not find it, or passes could not look for long.
+      if (!entry || entry.deadlineAt > now || (message.complete !== true && now < entry.deadlineAt + LATE_GRACE_MS)) continue;
+      const job = getQueueJob(this.db, jobId);
+      if (job) {
+        if (entry.reconciled) {
+          this.failJob(job, 'RECONCILE_NOT_FOUND', 'No result for this job in Flow; it was not resubmitted. Check Flow and retry manually if needed.');
+        } else {
+          this.failJob(job, 'TIMEOUT', `No result within ${Math.round((entry.deadlineAt - entry.submittedAt) / 1000)}s; it may still appear in Flow`);
+        }
+      }
+      this.inFlight.retire(jobId, now);
+    }
+    this.active = null;
+    this.nextCollectAt = now + COLLECT_EVERY_MS;
+    this.schedule(0);
   }
 
   private failUnstarted(job: QueueJob, code: JobErrorCode, message: string): void {
@@ -523,6 +864,7 @@ export class QueueCoordinator {
           }
         : null,
       character: extra.character,
+      flow_project: extra.flow_project,
       timeout_s: config.job_timeout_s,
     };
   }
@@ -532,21 +874,32 @@ export class QueueCoordinator {
     if (!conn) return;
     const extra = parseJobExtra(job.extra);
     if (!extra) return this.failUnstarted(job, 'PREPARE_FAILED', 'Job settings are malformed');
-    const flowUrl = this.flowProjectUrl(job.project_id);
+    // A flow_project job starts from Flow's home page: its project does not exist yet.
+    const flowUrl = job.kind === 'flow_project' ? FLOW_HOME_URL : this.flowProjectUrl(job.project_id);
     if (!flowUrl) return this.failUnstarted(job, 'WRONG_PROJECT', 'Link the project to a Flow project first');
-    if (!claimQueueJob(this.db, job.id, conn.id, this.config().lease_ttl_s)) return this.schedule(0);
-    const spec = this.buildClickSpec(job, extra, flowUrl);
-    this.active = { kind: 'job', id: job.id, reconcile: false, progressAt: this.now(), progressLimitMs: progressLimitMs(spec.timeout_s) };
+    const config = this.config();
+    if (!claimQueueJob(this.db, job.id, conn.id, config.lease_ttl_s)) return this.schedule(0);
+    const handoff = config.max_in_flight > 1 && canPipeline(job);
+    const spec = { ...this.buildClickSpec(job, extra, flowUrl), ...(handoff ? { handoff: true } : {}) };
+    this.active = { kind: 'job', id: job.id, reconcile: false, progressAt: this.now(), progressLimitMs: progressLimitMs(spec.timeout_s), handoff, cost: null };
     this.send({ type: 'job.assign', job: spec });
   }
 
   private startReconcileJob(job: QueueJob): void {
     const conn = this.conn;
     const extra = parseJobExtra(job.extra);
-    const flowUrl = this.flowProjectUrl(job.project_id);
+    const flowUrl = job.kind === 'flow_project' ? FLOW_HOME_URL : this.flowProjectUrl(job.project_id);
     if (!conn) return;
     if (!extra || !flowUrl) {
       return this.failUnstarted(job, 'RECONCILE_NOT_FOUND', 'Cannot reconcile: job settings or Flow project missing');
+    }
+    if (job.kind === 'flow_project') {
+      // A new Flow project cannot be matched back to its job: never make a second one.
+      return this.failUnstarted(
+        job,
+        'RECONCILE_NOT_FOUND',
+        'The Flow project may have been made before the connection dropped; check Flow\'s home page and link it with PUT /projects/<id>/flow-project, or remove it and queue again',
+      );
     }
     if (job.kind === 'character') {
       // A character page cannot be matched back to its job: never start a second one.
@@ -558,7 +911,7 @@ export class QueueCoordinator {
     }
     adoptQueueJob(this.db, job.id, conn.id, this.config().lease_ttl_s);
     const spec = this.buildClickSpec(job, extra, flowUrl);
-    this.active = { kind: 'job', id: job.id, reconcile: true, progressAt: this.now(), progressLimitMs: progressLimitMs(spec.timeout_s) };
+    this.active = { kind: 'job', id: job.id, reconcile: true, progressAt: this.now(), progressLimitMs: progressLimitMs(spec.timeout_s), handoff: false, cost: null };
     this.send({
       type: 'job.reconcile',
       job: spec,
@@ -673,6 +1026,27 @@ export class QueueCoordinator {
     return job ?? null;
   }
 
+  /**
+   * The job a driver message about `jobId` is for: the active click job, a
+   * download of the active batch, or a job the active collect pass looks for.
+   */
+  private jobFor(jobId: string, collectId?: string | null): { job: QueueJob; via: 'job' | 'batch' | 'collect' } | null {
+    const active = this.active;
+    if (active?.kind === 'batch' && active.downloads.has(jobId)) {
+      const job = getQueueJob(this.db, jobId);
+      return job ? { job, via: 'batch' } : null;
+    }
+    if (active?.kind === 'collect') {
+      // Only the pass that is running speaks for its jobs: a stale one is ignored.
+      if (collectId !== active.id || !active.jobs.has(jobId) || !this.inFlight.has(jobId)) return null;
+      const job = getQueueJob(this.db, jobId);
+      if (!job) this.forgetInFlight(jobId);
+      return job ? { job, via: 'collect' } : null;
+    }
+    const job = this.activeJob(jobId);
+    return job ? { job, via: 'job' } : null;
+  }
+
   private activeBatch(batchId: string): AgentBatch | null {
     if (this.active?.kind !== 'batch' || this.active.id !== batchId) return null;
     const batch = getAgentBatch(this.db, batchId);
@@ -690,7 +1064,7 @@ export class QueueCoordinator {
     ceiling: number,
     count = 1,
     totalCeiling = Number.POSITIVE_INFINITY,
-  ): { ok: true } | { ok: false; code: JobErrorCode; reason: string } {
+  ): { ok: true; cost: number } | { ok: false; code: JobErrorCode; reason: string } {
     const estimate = modelLabel ? this.config().credit_cost_estimates[modelLabel] : undefined;
     const cost = visibleCost ?? estimate ?? null;
     if (cost === null) {
@@ -710,7 +1084,7 @@ export class QueueCoordinator {
         reason: `The batch of ${count} costs ${cost * count} credits, above the batch ceiling of ${totalCeiling} (max_credits_per_batch)`,
       };
     }
-    return { ok: true };
+    return { ok: true, cost };
   }
 
   /** Does this message come from a live run of the active unit (anything but link upkeep and warnings)? */
@@ -729,8 +1103,12 @@ export class QueueCoordinator {
       case 'batch.done':
       case 'batch.failed':
         return active.kind === 'batch' && message.batch_id === active.id;
+      case 'collect.done':
+        return active.kind === 'collect' && message.collect_id === active.id;
       default:
-        return active.kind === 'job' ? message.job_id === active.id : active.downloads.has(message.job_id);
+        if (active.kind === 'job') return message.job_id === active.id;
+        if (active.kind === 'batch') return active.downloads.has(message.job_id);
+        return 'collect_id' in message && message.collect_id === active.id && active.jobs.has(message.job_id);
     }
   }
 
@@ -760,6 +1138,8 @@ export class QueueCoordinator {
         if (!job) return;
         if (message.accepted) {
           setJobProgress(this.db, job.id, 10, 'Flow accepted the job');
+          const active = this.active;
+          if (active?.kind === 'job' && active.handoff && !active.reconcile) return this.handOff(job, active.cost ?? 0);
           this.extendLease();
         } else {
           this.failJob(job, 'NOT_ACCEPTED', 'Flow did not clear the prompt box after the click; not retried');
@@ -768,18 +1148,23 @@ export class QueueCoordinator {
         return;
       }
       case 'job.status': {
-        const job = this.activeJob(message.job_id);
-        if (!job) return;
-        setJobProgress(this.db, job.id, 10 + Math.round((message.percent ?? 0) * 0.8), 'generating in Flow');
+        const found = this.jobFor(message.job_id, message.collect_id);
+        if (!found || found.via === 'batch') return;
+        const rendering = this.inFlight.get(found.job.id);
+        if (rendering && message.percent !== null) rendering.percent = message.percent;
+        const percent = message.percent ?? rendering?.percent ?? 0;
+        setJobProgress(this.db, found.job.id, 10 + Math.round(percent * 0.8), 'generating in Flow');
         this.extendLease();
         return;
       }
       case 'job.downloaded':
-        return this.onDownloaded(message.job_id, message.media, message.file_path);
+        return this.onDownloaded(message.job_id, message.media, message.file_path, message.collect_id);
       case 'job.uploaded':
         return this.onUploaded(message.job_id, message.media);
       case 'job.character_saved':
         return this.onCharacterSaved(message);
+      case 'job.flow_project_created':
+        return this.onFlowProjectCreated(message);
       case 'job.character_discarded': {
         const job = this.activeJob(message.job_id);
         if (!job || job.kind !== 'character' || !job.project_id) return;
@@ -820,7 +1205,33 @@ export class QueueCoordinator {
         this.closeBatch(batch, 'FAILED', message.code, message.message);
         return;
       }
+      case 'collect.done':
+        return this.onCollectDone(message);
     }
+  }
+
+  /**
+   * Flow took a hand-off job's submit: the job renders while the tab moves on.
+   * It waits among the jobs in flight for a collect pass; the next submit still
+   * waits the configured pause.
+   */
+  private handOff(job: QueueJob, cost: number): void {
+    const now = this.now();
+    // The first job to render gets a pass once it has had time to; later ones join the passes already planned.
+    if (this.inFlight.size === 0) this.nextCollectAt = now + COLLECT_EVERY_MS;
+    this.inFlight.add({
+      jobId: job.id,
+      projectId: job.project_id,
+      prompt: normalizePrompt(job.prompt),
+      cost,
+      submittedAt: now,
+      deadlineAt: now + this.config().job_timeout_s * 1000,
+      percent: null,
+      reconciled: false,
+    });
+    this.refusedCost.delete(job.id);
+    setJobProgress(this.db, job.id, 10, 'Flow accepted the job; rendering while other work goes on');
+    this.finishUnit();
   }
 
   private pauseForWarning(kind: RestrictionKind, text: string, jobId: string | null, batchId: string | null): void {
@@ -862,10 +1273,11 @@ export class QueueCoordinator {
     }
     if (job.kind !== 'upload') {
       const extra = parseJobExtra(job.extra);
+      const config = this.config();
       const check = this.creditCheck(
         message.visible_cost,
         message.model_label ?? extra?.model_label ?? null,
-        job.max_credits ?? this.config().max_credits_per_job,
+        job.max_credits ?? config.max_credits_per_job,
       );
       if (!check.ok) {
         deny(check.reason);
@@ -873,10 +1285,24 @@ export class QueueCoordinator {
         this.finishUnit();
         return;
       }
+      this.active.cost = check.cost;
+      const rendering = this.inFlight.totalCost();
+      if (this.inFlight.size && rendering + check.cost > config.max_credits_per_batch) {
+        // Nothing was clicked: the job goes back to the queue and waits until enough of the rendering jobs are done.
+        const reason = `Jobs rendering in Flow already cost ${rendering} credits; this one (${check.cost}) would pass max_credits_per_batch (${config.max_credits_per_batch}). It waits for them.`;
+        deny(reason);
+        this.refusedCost.set(job.id, check.cost);
+        this.releaseActive(`submit refused: ${reason}`);
+        this.nextSubmitAt = Math.max(this.nextSubmitAt, this.nextCollectAt);
+        this.schedule(0);
+        return;
+      }
     }
     if (!recordSubmitIntent(this.db, job.id, this.conn.id, message.known_media_ids)) {
       return refuse('submit intent could not be recorded');
     }
+    // Kept with the job, so after a restart the credits it renders for still count.
+    if (this.active.cost !== null) setJobApprovedCost(this.db, job.id, this.active.cost);
     this.send({ type: 'job.submit_decision', job_id: job.id, allowed: true, reason: null });
   }
 
@@ -918,9 +1344,9 @@ export class QueueCoordinator {
   }
 
   private onJobFailed(message: Extract<ExtensionMessage, { type: 'job.failed' }>): void {
-    const inBatch = this.active?.kind === 'batch' && this.active.downloads.has(message.job_id);
-    const job = inBatch ? getQueueJob(this.db, message.job_id) : this.activeJob(message.job_id);
-    if (!job) return;
+    const found = this.jobFor(message.job_id, message.collect_id);
+    if (!found) return;
+    const { job, via } = found;
     let code = message.code;
     let text = message.message;
     const safety = classifyFlowFailure(message.failure_text);
@@ -930,22 +1356,41 @@ export class QueueCoordinator {
       text = `${message.failure_text ?? message.message}. ${promptFixGuidance(safety, extra?.target?.type === 'entity' ? 'entity' : 'scene')}`;
     }
     this.failJob(job, code, text);
-    if (this.active?.kind === 'batch') this.active.downloads.delete(job.id);
+    if (via === 'collect') this.forgetInFlight(job.id);
+    else if (this.active?.kind === 'batch') this.active.downloads.delete(job.id);
     else this.finishUnit();
+    // Flow's anti-abuse warning on this job's own result: stop everything, as for a warning on the page.
+    // The job has failed, so its tile can never stop the queue again.
+    if (isUnusualActivity(message.failure_text)) this.pauseForWarning('unusual_activity', message.failure_text ?? text, job.id, null);
   }
 
-  private async onDownloaded(jobId: string, media: ObservedMedia, filePath: string): Promise<void> {
+  private async onDownloaded(jobId: string, media: ObservedMedia, filePath: string, collectId?: string | null): Promise<void> {
     const active = this.active;
-    const inBatch = active?.kind === 'batch' && active.downloads.has(jobId);
-    const job = inBatch ? getQueueJob(this.db, jobId) : this.activeJob(jobId);
-    if (!job || !active) return;
+    const found = this.jobFor(jobId, collectId);
+    if (!found || !active) return;
+    const { job, via } = found;
+    const owner = job.project_id ? jobWithMedia(this.db, job.project_id, media.media_id, job.id) : undefined;
+    if (owner) {
+      // One Flow result never becomes the output of two jobs.
+      this.log.warn({ job_id: job.id, media_id: media.media_id, owner }, 'result already belongs to another job; not taken');
+      if (via === 'collect') {
+        // Keep waiting for this job's own result; passes no longer offer this one.
+        this.inFlight.remember([media.media_id], this.now(), false);
+        return;
+      }
+      this.failJob(job, 'VALIDATION_FAILED', `Flow result ${media.media_id} already belongs to job ${owner}`);
+      if (active.kind === 'batch') active.downloads.delete(jobId);
+      else if (this.active === active) this.finishUnit();
+      return;
+    }
     try {
-      await this.storeResult(job, media, filePath, inBatch);
+      await this.storeResult(job, media, filePath, via === 'batch');
     } catch (error) {
       const failure = error instanceof JobFailure ? error : new JobFailure('VALIDATION_FAILED', (error as Error).message);
       this.failJob(job, failure.code, failure.message);
     }
-    if (active.kind === 'batch') active.downloads.delete(jobId);
+    if (via === 'collect') this.forgetInFlight(jobId);
+    else if (active.kind === 'batch') active.downloads.delete(jobId);
     else if (this.active === active) this.finishUnit();
   }
 
@@ -1031,8 +1476,26 @@ export class QueueCoordinator {
       return;
     }
     const result = { flow_character_id: message.flow_character_id, name: message.name, voice: message.voice };
-    if (completeQueueJob(this.db, job.id, { media_id: message.flow_character_id, flow_title: message.name, output_path: null, result })) {
+    const views = message.views ?? [];
+    if (completeQueueJob(this.db, job.id, { media_id: message.flow_character_id, flow_title: message.name, output_path: null, result: { ...result, views } })) {
       upsertFlowCharacter(this.db, { project_id: job.project_id, character_id: target.entity_id, ...result, job_id: job.id });
+    }
+    this.finishUnit();
+  }
+
+  private onFlowProjectCreated(message: Extract<ExtensionMessage, { type: 'job.flow_project_created' }>): void {
+    const job = this.activeJob(message.job_id);
+    if (!job || job.kind !== 'flow_project' || !job.project_id) return;
+    const result = { flow_project_id: message.flow_project_id, title: message.title };
+    const linked = getFlowProjectId(this.db, job.project_id);
+    if (linked && linked !== message.flow_project_id) {
+      // Linked by hand meanwhile: never replace that link with the project just made.
+      failQueueJob(this.db, job.id, 'VALIDATION_FAILED', `Flow project ${message.flow_project_id} was made, but the project is already linked to ${linked}; the link was kept. Remove ${message.flow_project_id} in Flow if it is not needed.`);
+      this.finishUnit();
+      return;
+    }
+    if (completeQueueJob(this.db, job.id, { media_id: message.flow_project_id, flow_title: message.title, output_path: null, result })) {
+      setFlowProjectId(this.db, job.project_id, message.flow_project_id);
     }
     this.finishUnit();
   }

@@ -65,7 +65,7 @@ curl -s http://127.0.0.1:8787/videos/<VID>/scene-videos -X POST -H 'Content-Type
   -d '{"orientation": "<ORI>", "duration_s": 8, "chain": true, "scene_ids": ["<SID1>", "<SID2>"], "model_label": "Veo 3.1 - Lite"}'
 ```
 
-`"chain": true` overrides `mode`. Optional: `force`, `resolution`. The extension runs one video at a time in the visible Flow tab with random 20-45 s gaps.
+`"chain": true` overrides `mode`. Optional: `force`, `resolution`. The extension submits one video at a time in the visible Flow tab with random 20-45 s gaps between submits; up to 4 render at once.
 
 The answer (HTTP 202) is `{"queued": [jobs], "skipped": [{"id", "reason"}]}`. Chain-specific skip reasons: `scene image is not in Flow yet`, `next scene image is not in Flow yet`; plus `a video is already queued`, `scene already has a video (use force to regenerate)`, `scene has no video prompt`.
 

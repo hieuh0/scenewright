@@ -161,15 +161,17 @@ export function setFlowProjectId(db: Database, projectId: string, flowProjectId:
 }
 
 /**
- * Another Flow asset of the project with the same title (case-insensitive) and
+ * Another Flow image of the project with the same title (case-insensitive) and
  * a different media id. Flow's asset picker finds attachments by title and an
  * edited image keeps its source's title (seen 04/12), so such a title cannot
  * name one image.
  */
 export function assetSharingTitle(db: Database, projectId: string, title: string, mediaId: string): FlowAsset | undefined {
+  // Frames and ingredients are images and the picker tells "<title> Image" from "<title> Video":
+  // only another image makes a title ambiguous (Flow titles a video like a nearby image, seen 10/12).
   return db
     .prepare(
-      `SELECT * FROM flow_asset WHERE project_id = ? AND lower(trim(title)) = lower(trim(?)) AND media_id != ?
+      `SELECT * FROM flow_asset WHERE project_id = ? AND kind = 'image' AND lower(trim(title)) = lower(trim(?)) AND media_id != ?
        ORDER BY created_at DESC LIMIT 1`,
     )
     .get(projectId, title, mediaId) as FlowAsset | undefined;
