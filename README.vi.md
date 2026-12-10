@@ -38,7 +38,7 @@ Scenewright là một bộ công cụ chạy **trên máy của bạn** để s�
 
 | | |
 |---|---|
-| 🧑‍🎨 **Nhất quán nhân vật** | Ảnh tham chiếu cho mỗi entity và Flow character (ngoại hình + giọng nói) được đính kèm vào mọi cảnh |
+| 🧑‍🎨 **Nhất quán nhân vật** | Ảnh tham chiếu cho mỗi entity và Flow character (ngoại hình + giọng nói) được đính kèm vào mọi cảnh; Flow character có thể tạo từ ảnh chân dung và ảnh body của bạn, không cần prompt |
 | 🖼️ **Ảnh cảnh** | Flow Agent (tối đa 10 ảnh/tin nhắn) hoặc click từng job; cảnh `CONTINUATION` là bản chỉnh sửa ảnh cảnh trước |
 | 🎥 **Video cảnh** | Veo 3.1 Lite và Omni 1.2 Flash: khung đầu, khung đầu + cuối (nối chuỗi liền mạch), tham chiếu, chỉ văn bản |
 | ⚡ **Cuốn chiếu** | Tối đa 4 lượt render cùng lúc trên Flow, mỗi lúc vẫn chỉ một cú click |
