@@ -1,5 +1,5 @@
 import type { ClickJobSpec, JobErrorCode, ObservedMedia, ProviderJobKind } from '@scenewright/shared';
-import { FlowUiError, ResultGoneError, type FlowPage } from '../flow/flow-page.js';
+import { DetailNotOpenedError, FlowUiError, ResultGoneError, type FlowPage } from '../flow/flow-page.js';
 import { mentionedNames, promptForms } from '@scenewright/shared';
 import { runCharacterJob } from './character-driver.js';
 import { runFlowProjectJob } from './project-driver.js';
@@ -164,6 +164,8 @@ async function watchForResult(run: JobRun, known: readonly string[], failuresBef
         await page.openDetail(id);
       } catch (error) {
         if (error instanceof ResultGoneError) continue; // another candidate may be ours
+        // An upload's first tile carries a temporary id and opens nothing; the finished file gets a new tile.
+        if (spec.kind === 'upload' && error instanceof DetailNotOpenedError) continue;
         throw error;
       }
       // Flow may show a mention as its name: accept the prompt either way.

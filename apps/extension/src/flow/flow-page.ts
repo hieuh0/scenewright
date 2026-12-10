@@ -71,6 +71,9 @@ const MENU_ITEM_SELECTOR = '[role="menuitem"], [role="menuitemradio"], [role="op
 /** A listed result is no longer on the page (the grid shows only part of the project at a time). */
 export class ResultGoneError extends FlowUiError {}
 
+/** Pressing a result did not open its detail page (an upload's tile while the file is still going up, seen 10/12). */
+export class DetailNotOpenedError extends FlowUiError {}
+
 export class FlowPage {
   /** The detail page this page opened, and the grid media id it was opened for. */
   private opened: { url: string; mediaId: string } | null = null;
@@ -792,7 +795,7 @@ export class FlowPage {
       const url = this.onDetailPage();
       return url !== null && url !== before ? url : null;
     }, 8000);
-    if (!opened) throw new FlowUiError(`Detail page of ${mediaId} did not open`);
+    if (!opened) throw new DetailNotOpenedError(`Detail page of ${mediaId} did not open`);
     await this.sleep(800);
     // Only a grid tile without a data-media-id (a video) lacks an id of its own; a link names its result.
     const tileHasId = element.hasAttribute('data-media-id') || !element.closest(TILE_SELECTOR);

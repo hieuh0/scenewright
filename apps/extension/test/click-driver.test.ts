@@ -430,3 +430,22 @@ describe('upload rights dialog', () => {
     await expect(page.confirmUploadRights(1000)).rejects.toThrow(/no confirm button \(buttons: "Cancel", "Learn more", "Read policy"\)/);
   });
 });
+
+describe('uploads', () => {
+  const upload = { file_url: 'http://127.0.0.1:8787/jobs/job-1/upload-file', file_name: 'lan.png', mime: 'image/png' };
+
+  it('confirms the rights dialog, skips the tile still uploading and reports the finished file', async () => {
+    flow.behaviour.tileLayout = true;
+    flow.behaviour.rightsDialog = true;
+    flow.behaviour.delayMs = 20_000;
+    flow.acceptUploads();
+    await runClickJob(page, host, spec({ kind: 'upload', prompt: '', model_label: null, ingredients: [], upload }));
+
+    expect(document.querySelector('#rights')).toBeNull();
+    expect(host.of('job.failed')).toEqual([]);
+    const uploaded = host.of('job.uploaded');
+    expect(uploaded).toHaveLength(1);
+    expect(uploaded[0]?.media.media_id).toBe(flow.media[0]?.id); // the finished tile, not the temporary one
+    expect(flow.opened).toEqual([flow.media[0]?.id]);
+  });
+});

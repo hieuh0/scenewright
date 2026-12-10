@@ -229,12 +229,12 @@ export default function ProjectDetailPage({ projectId, onBack }: Props) {
                       {flowCharacter && (
                         <span className="text-[10px]" style={{ color: 'var(--green)' }}>{t('projectDetail.character.flowCharacter', { name: flowCharacter.name })}</span>
                       )}
-                      <div className="flex flex-wrap gap-1.5 pt-1">
-                        <ImageUploadButton onFile={(file) => uploadFor(e, file, false)} onWrongType={wrongType} title={t('projectDetail.upload.referenceHint')}>
+                      <div className="flex flex-col gap-1.5 pt-1">
+                        <ImageUploadButton className="w-full" onFile={(file) => uploadFor(e, file, false)} onWrongType={wrongType} title={t('projectDetail.upload.referenceHint')}>
                           {t('projectDetail.upload.reference')}
                         </ImageUploadButton>
                         {CHARACTER_TYPES.has(e.entity_type) && !flowCharacter && (
-                          <ImageUploadButton variant="default" onFile={(file) => uploadFor(e, file, true)} onWrongType={wrongType} title={t('projectDetail.upload.characterHint')}>
+                          <ImageUploadButton variant="default" className="w-full" onFile={(file) => uploadFor(e, file, true)} onWrongType={wrongType} title={t('projectDetail.upload.characterHint')}>
                             {t('projectDetail.upload.character')}
                           </ImageUploadButton>
                         )}

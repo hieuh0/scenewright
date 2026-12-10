@@ -11,10 +11,11 @@ interface Props {
   variant?: ComponentProps<typeof Button>['variant'];
   disabled?: boolean;
   title?: string;
+  className?: string;
 }
 
 /** A button that opens the file picker for one PNG, JPEG or WebP image. */
-export default function ImageUploadButton({ children, onFile, onWrongType, variant = 'outline', disabled, title }: Props) {
+export default function ImageUploadButton({ children, onFile, onWrongType, variant = 'outline', disabled, title, className }: Props) {
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
 
@@ -36,7 +37,7 @@ export default function ImageUploadButton({ children, onFile, onWrongType, varia
   return (
     <>
       <input ref={input} type="file" accept={UPLOAD_IMAGE_TYPES.join(',')} className="hidden" onChange={(e) => void pick(e.target.files?.[0])} />
-      <Button variant={variant} size="sm" disabled={disabled || busy} title={title} onClick={() => input.current?.click()}>
+      <Button variant={variant} size="sm" className={className} disabled={disabled || busy} title={title} onClick={() => input.current?.click()}>
         {children}
       </Button>
     </>
