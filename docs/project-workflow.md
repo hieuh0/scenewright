@@ -6,7 +6,8 @@
 This document describes **how Scenewright works end to end**: its components,
 the flow for producing a film, the lifecycle of a job on Google Flow, the safety
 principles, and the development workflow. Per-route details live in
-[api-reference.md](api-reference.md) and
+[api-reference.md](api-reference.md),
+[api-reference-flow.md](api-reference-flow.md) and
 [api-reference-post-production.md](api-reference-post-production.md).
 
 ## 1. Core idea

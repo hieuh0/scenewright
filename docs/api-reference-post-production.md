@@ -3,7 +3,7 @@
 **English** · [Tiếng Việt](api-reference-post-production.vi.md)
 
 
-Part 2 of the API documentation. Conventions (base URL, error format, access protection)
+Part 3 of the API documentation. Conventions (base URL, error format, access protection)
 are in [api-reference.md §1](api-reference.md#1-conventions).
 
 ## Contents

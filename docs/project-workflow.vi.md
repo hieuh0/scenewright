@@ -6,7 +6,8 @@
 Tài liệu mô tả **cách Scenewright vận hành từ đầu đến cuối**: các thành phần,
 luồng sản xuất một bộ phim, vòng đời của một job trên Google Flow, các nguyên tắc
 an toàn, và quy trình phát triển mã nguồn. Chi tiết từng route nằm ở
-[api-reference.vi.md](api-reference.vi.md) và
+[api-reference.vi.md](api-reference.vi.md),
+[api-reference-flow.vi.md](api-reference-flow.vi.md) và
 [api-reference-post-production.vi.md](api-reference-post-production.vi.md).
 
 ## 1. Ý tưởng cốt lõi

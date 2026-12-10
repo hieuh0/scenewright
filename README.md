@@ -141,8 +141,9 @@ Each step only produces results once the previous step has finished — check th
 | Document | For |
 |---|---|
 | [docs/project-workflow.md](docs/project-workflow.md) | Understanding the system: components, film production flow, job lifecycle, troubleshooting, development process |
-| [docs/api-reference.md](docs/api-reference.md) | API part 1: projects, entities, videos, scenes, Flow, pipeline, queue, self-check |
-| [docs/api-reference-post-production.md](docs/api-reference-post-production.md) | API part 2: post-production, review, publishing, dashboard, WebSocket, job error codes |
+| [docs/api-reference.md](docs/api-reference.md) | API part 1: conventions, projects, entities, videos, scenes, models |
+| [docs/api-reference-flow.md](docs/api-reference-flow.md) | API part 2: Flow project, pipelines, characters, voices, queue, self-check |
+| [docs/api-reference-post-production.md](docs/api-reference-post-production.md) | API part 3: post-production, review, publishing, dashboard, WebSocket, job error codes |
 | [skills/README.md](skills/README.md) | Catalog of `sw-*` skills by production stage |
 
 ## Common commands
@@ -205,6 +206,7 @@ source_of_truth:
 docs:
   workflow: docs/project-workflow.md
   api_core: docs/api-reference.md
+  api_flow: docs/api-reference-flow.md
   api_post_production: docs/api-reference-post-production.md
   skills_index: skills/README.md
 api_conventions:

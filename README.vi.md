@@ -141,8 +141,9 @@ response. Với AI agent, chạy `/sw-pipeline` để tự đi qua mọi bước
 | Tài liệu | Dành cho |
 |---|---|
 | [docs/project-workflow.vi.md](docs/project-workflow.vi.md) | Hiểu hệ thống: thành phần, luồng sản xuất phim, vòng đời job, xử lý sự cố, quy trình phát triển |
-| [docs/api-reference.vi.md](docs/api-reference.vi.md) | API phần 1: project, entity, video, scene, Flow, pipeline, hàng đợi, self-check |
-| [docs/api-reference-post-production.vi.md](docs/api-reference-post-production.vi.md) | API phần 2: hậu kỳ, review, publishing, dashboard, WebSocket, mã lỗi job |
+| [docs/api-reference.vi.md](docs/api-reference.vi.md) | API phần 1: quy ước chung, project, entity, video, scene, model |
+| [docs/api-reference-flow.vi.md](docs/api-reference-flow.vi.md) | API phần 2: Flow project, pipeline, nhân vật, giọng, hàng đợi, self-check |
+| [docs/api-reference-post-production.vi.md](docs/api-reference-post-production.vi.md) | API phần 3: hậu kỳ, review, publishing, dashboard, WebSocket, mã lỗi job |
 | [skills/README.md](skills/README.md) | Danh mục skill `sw-*` theo từng giai đoạn sản xuất |
 
 ## Lệnh thường dùng
@@ -205,6 +206,7 @@ source_of_truth:
 docs:
   workflow: docs/project-workflow.md
   api_core: docs/api-reference.md
+  api_flow: docs/api-reference-flow.md
   api_post_production: docs/api-reference-post-production.md
   skills_index: skills/README.md
 api_conventions:

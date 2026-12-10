@@ -3,7 +3,7 @@
 [English](api-reference-post-production.md) · **Tiếng Việt**
 
 
-Phần 2 của tài liệu API. Quy ước chung (base URL, định dạng lỗi, bảo vệ truy cập)
+Phần 3 của tài liệu API. Quy ước chung (base URL, định dạng lỗi, bảo vệ truy cập)
 nằm ở [api-reference.vi.md §1](api-reference.vi.md#1-quy-ước-chung).
 
 ## Mục lục
