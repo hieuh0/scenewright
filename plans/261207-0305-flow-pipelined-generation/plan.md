@@ -1,7 +1,7 @@
 ---
 title: "Cuốn chiếu: tối đa 4 lượt render cùng lúc trên Flow"
 description: "Một tab và mỗi lúc một thao tác bấm, nhưng cho tối đa 4 job đã gửi cùng chờ Flow render. Job nào xong thì tải về và gửi job kế tiếp."
-status: pending
+status: in-progress
 priority: P1
 effort: "3-4d"
 tags: [queue, extension, flow]
@@ -31,24 +31,40 @@ Ràng buộc 7 của [plan gốc](../261203-2154-scenewright-port/plan.md) đư�
 
 | # | Phase | Status |
 |---|-------|--------|
-| 1 | [Hợp đồng chung và cấu hình](./phase-01-shared-contract.md) | Pending |
-| 2 | [Coordinator chạy cuốn chiếu](./phase-02-server-coordinator.md) | Pending |
-| 3 | [Driver gửi-trả tab và lượt thu](./phase-03-extension-drivers.md) | Pending |
-| 4 | [Tài liệu và skill](./phase-04-docs-and-skills.md) | Pending |
+| 1 | [Hợp đồng chung và cấu hình](./phase-01-shared-contract.md) | Completed |
+| 2 | [Coordinator chạy cuốn chiếu](./phase-02-server-coordinator.md) | Completed |
+| 3 | [Driver gửi-trả tab và lượt thu](./phase-03-extension-drivers.md) | Completed |
+| 4 | [Tài liệu và skill](./phase-04-docs-and-skills.md) | Completed |
 | 5 | [Chạy thật trên Flow](./phase-05-live-run.md) | Pending |
 
 Phụ thuộc: 1 → 2 và 3 (2 và 3 làm song song được vì khác file) → 4 → 5.
 
 ## Success Criteria
 
-- [ ] Với `max_in_flight = 4`, khi có ≥4 job `image`, `i2v`, `r2v` hoặc `t2v` (driver `click`) cùng một project, Flow có 4 lượt render cùng lúc. Job xong được tải về, rồi job kế tiếp được gửi sau khoảng nghỉ. Test coordinator chứng minh điều này.
-- [ ] Với `max_in_flight = 1`, hành vi giống hệt bây giờ. Mọi test cũ vẫn đạt.
-- [ ] Mỗi job vẫn chỉ có đúng một submit intent và không bao giờ được gửi lại. Mất kết nối hoặc khởi động lại server thì các job đang chờ được đối soát, không gửi lại.
-- [ ] Hai job đang chờ trong cùng một project không bao giờ có cùng prompt (sau `normalizePrompt`), để kết quả luôn khớp được với đúng job.
-- [ ] Tổng credit ước tính của các job đang chờ không vượt `max_credits_per_batch`.
-- [ ] Gặp cảnh báo của Flow thì cả hàng đợi dừng, kể cả lượt thu. Khi tiếp tục, các job đang chờ được thu tiếp hoặc đối soát.
+- [x] Với `max_in_flight = 4`, khi có ≥4 job `image`, `i2v`, `r2v` hoặc `t2v` (driver `click`) cùng một project, Flow có 4 lượt render cùng lúc. Job xong được tải về, rồi job kế tiếp được gửi sau khoảng nghỉ. Test coordinator chứng minh điều này.
+- [x] Với `max_in_flight = 1`, hành vi giống hệt bây giờ. Mọi test cũ vẫn đạt.
+- [x] Mỗi job vẫn chỉ có đúng một submit intent và không bao giờ được gửi lại. Mất kết nối hoặc khởi động lại server thì các job đang chờ được đối soát, không gửi lại.
+- [x] Hai job đang chờ trong cùng một project không bao giờ có cùng prompt (sau `normalizePrompt`), để kết quả luôn khớp được với đúng job.
+- [x] Tổng credit ước tính của các job đang chờ không vượt `max_credits_per_batch`.
+- [x] Gặp cảnh báo của Flow thì cả hàng đợi dừng, kể cả lượt thu. Khi tiếp tục, các job đang chờ được thu tiếp hoặc đối soát.
 - [ ] Chạy thật (phase 5): 4 video Veo 3.1 Lite qua hàng đợi, nhanh hơn tuần tự ít nhất 2 lần, và mỗi file khớp đúng prompt.
-- [ ] Build, typecheck, lint và toàn bộ test đều đạt.
+- [x] Build, typecheck, lint và toàn bộ test đều đạt.
+
+## Ghi chú triển khai (08/12/2026)
+
+Khác với mô tả trong các phase, có lý do:
+- `handoff` là `z.boolean().optional()` (vắng mặt = false) thay vì `.default(false)`, để spec cũ và các test dựng spec tay vẫn đúng kiểu.
+- `collect.done` có thêm `matched_ids` (ô đã giao cho job) và `error` (lý do lượt thu dừng sớm). Ô đã giao không bao giờ mở lại; ô không khớp được bỏ qua 60 giây rồi mới xem lại, giống `RECHECK_MS` của driver cũ, phòng khi ô được mở lúc còn đang render.
+- Đối soát job hoặc lô độc quyền chỉ chạy khi không còn job nào đang render, vì nó đọc chữ lỗi và đếm kết quả trên cả lưới.
+- Huỷ một job đang render (`POST /jobs/:id/cancel`) đặt nó `CANCELLED`; kết quả nếu có vẫn nằm trên Flow.
+- Sau review độc lập (08/12):
+  - Job bị huỷ hoặc hết hạn vẫn giữ prompt 15 phút; prompt trùng **hoặc chứa nhau** với nó hay với job đang render đều phải đợi, vì extension nhận prompt bằng phép "chứa".
+  - Chi phí đã duyệt lưu vào `extra.approved_cost`; job nhận lại sau mất kết nối dùng nó (không có thì tính trường hợp xấu nhất).
+  - Khi còn job độc quyền hoặc job project khác cần đối soát, không gửi thêm job mới để các job đang render rút hết.
+  - Chỉ đánh `TIMEOUT` sau lượt thu `complete` (không lỗi, còn thời gian); lượt thu không xem được thì đợi thêm 10 phút sau hạn.
+  - Tin `job.*` của lượt thu mang `collect_id`; server bỏ qua tin của lượt thu cũ. Lượt thu bị huỷ thì lượt sau cách 15 giây.
+  - Chưa làm: lượt thu chưa báo phần trăm từng job (`percent` luôn null); khoá ô video theo `tiêu đề#vị trí` có thể lệch nếu Flow đặt trùng tiêu đề (cần xem ở phase 5).
+- Test cũ chạy với `max_in_flight: 1` (mặc định của `createQueueTestEnv`); test cuốn chiếu nằm ở `apps/server/test/queue-pipelined.test.ts` và `apps/extension/test/collect-driver.test.ts`.
 
 ## Ngoài phạm vi
 

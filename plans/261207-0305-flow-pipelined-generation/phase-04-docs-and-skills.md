@@ -1,7 +1,7 @@
 ---
 phase: 4
 title: "Tài liệu và skill"
-status: pending
+status: completed
 priority: P2
 effort: "2h"
 dependencies: [2, 3]

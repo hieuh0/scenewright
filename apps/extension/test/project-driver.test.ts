@@ -14,7 +14,10 @@ let host: TestHost;
 let page: FlowPage;
 
 /** A new project page: the name loads a while after the page opens; a saved name shows in the tab title. */
-function openNewProject(root: HTMLElement, keepsTitle: boolean): void {
+type Saves = 'blur' | 'real-enter' | 'never';
+
+function openNewProject(root: HTMLElement, keepsTitle: boolean | Saves): void {
+  const saves: Saves = keepsTitle === true ? 'blur' : keepsTitle === false ? 'never' : keepsTitle;
   history.pushState({}, '', `/project/${NEW_ID}`);
   document.title = 'Google Flow';
   root.innerHTML = `<input aria-label="Editable text" value="">`;
@@ -25,8 +28,12 @@ function openNewProject(root: HTMLElement, keepsTitle: boolean): void {
     document.title = 'Google Flow - Dec 04 - 16:35';
   } });
   box.addEventListener('blur', () => {
-    if (keepsTitle) document.title = `Google Flow - ${box.value}`;
-    else box.value = 'Dec 04 - 16:35';
+    if (saves === 'blur') document.title = `Google Flow - ${box.value}`;
+    else if (saves === 'never') box.value = 'Dec 04 - 16:35';
+    // 'real-enter': synthetic events leave the typed name in the box, unsaved (seen 10/12).
+  });
+  box.addEventListener('real-enter', () => {
+    if (saves === 'real-enter') document.title = `Google Flow - ${box.value}`;
   });
 }
 
@@ -37,7 +44,7 @@ function openNewProject(root: HTMLElement, keepsTitle: boolean): void {
  */
 class FakeHome {
   made = 0;
-  constructor(keepsTitle = true) {
+  constructor(keepsTitle: boolean | Saves = true) {
     const root = document.createElement('section');
     root.id = 'home';
     root.innerHTML = `<button aria-label="Home"></button>`;
@@ -111,6 +118,15 @@ describe('Flow project driver', () => {
     await runClickJob(page, host, spec());
     expect(home.made).toBe(0);
     expect(host.events).toEqual(['submit_intent']);
+  });
+
+  it('saves the title with a real Enter when Flow ignores the synthetic events', async () => {
+    new FakeHome('real-enter');
+    await runClickJob(page, host, spec());
+    expect(host.of('job.failed')).toEqual([]);
+    expect(host.of('job.flow_project_created')[0]).toMatchObject({ flow_project_id: NEW_ID, title: 'Harbor Tales' });
+    expect(document.title).toBe('Google Flow - Harbor Tales');
+    expect(host.events.filter((e) => e === 'real-key')).toHaveLength(1);
   });
 
   it('names the project it made when the title does not stick', async () => {

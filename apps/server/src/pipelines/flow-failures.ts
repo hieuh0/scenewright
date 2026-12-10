@@ -8,6 +8,14 @@ const MINOR_PATTERN = /MINOR_INPUT_IMAGE|\bminors?\b|\bchild(ren)?\b|under\s?-?a
 const UNSAFE_PATTERN = /UNSAFE_GENERATION|polic(y|ies)|unsafe|safety|violat|guidelines|(could ?n['’]?t|can['’]?t|cannot|unable to) generate/i;
 
 /** Map Flow's failure text on a result card to a safety code, or null. */
+/** Flow's anti-abuse notice, shown since 08/12 also as the failure of one generation. */
+const UNUSUAL_ACTIVITY_PATTERN = /unusual activity|hoạt động bất thường|异常活动/i;
+
+/** Does this failure text carry Flow's "unusual activity" warning? Then the whole queue must stop. */
+export function isUnusualActivity(text: string | null | undefined): boolean {
+  return !!text && UNUSUAL_ACTIVITY_PATTERN.test(text);
+}
+
 export function classifyFlowFailure(text: string | null | undefined): SafetyCode | null {
   if (!text) return null;
   if (MINOR_PATTERN.test(text)) return 'MINOR_INPUT_IMAGE';

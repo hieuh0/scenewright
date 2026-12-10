@@ -45,3 +45,16 @@ export function promptAsShown(prompt: string, names: readonly string[]): string 
     .map((part) => ('mention' in part ? part.mention : withoutMentionSigns(part.text)))
     .join('');
 }
+
+/**
+ * Every form a prompt with mentions may take in Flow: as written, as shown
+ * (each mention as its name), and as shown with the space Flow puts after a
+ * mention chip ("@Bao's hands" shows "Bao 's hands", seen 10/12). A space that
+ * follows a mention collapses into Flow's, so only text such as "'s" or "."
+ * right after a mention tells the last two apart.
+ */
+export function promptForms(prompt: string, names: readonly string[]): string[] {
+  const parts = splitMentions(prompt, names);
+  const spaced = parts.map((part) => ('mention' in part ? `${part.mention} ` : withoutMentionSigns(part.text))).join('');
+  return [...new Set([prompt, promptAsShown(prompt, names), spaced])];
+}

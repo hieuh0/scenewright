@@ -9,7 +9,7 @@ Usage: `/sw-creative-mix <project_id> <video_id>`
 
 This skill analyzes existing scenes and suggests creative enhancements using all available techniques.
 
-Everything is generated in the visible Flow tab, one unit at a time, by the Scenewright extension. Pipelines only queue jobs (HTTP 202 `{queued, skipped}`). Image pipelines take `driver` `agent` (default, one Flow Agent message per batch of up to 10 images, verified afterwards; misses are re-made with `click`) or `click` (one real click on Generate per image). CONTINUATION edits, uploads and all videos always run with `click`.
+Everything is generated in the visible Flow tab by the Scenewright extension, one click at a time (up to 4 image or video click jobs render at once). Pipelines only queue jobs (HTTP 202 `{queued, skipped}`). Image pipelines take `driver` `agent` (default, one Flow Agent message per batch of up to 10 images, verified afterwards; misses are re-made with `click`) or `click` (one real click on Generate per image). CONTINUATION edits, uploads and all videos always run with `click`.
 
 ## Techniques Available
 

@@ -47,7 +47,7 @@ Entities that already have a `media_id` (a UUID `xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxx
 
 ## Step 3: Queue ALL references at once
 
-One call queues everything; the extension then runs one unit at a time in the visible Flow tab with random 20-45 s gaps. Nothing is generated inside the HTTP call.
+One call queues everything; the extension then works in the visible Flow tab one click at a time with random 20-45 s gaps between submits (up to 4 `click` images render at once; a Flow Agent batch runs alone). Nothing is generated inside the HTTP call.
 
 ```bash
 curl -s http://127.0.0.1:8787/projects/<PID>/reference-images -X POST -H 'Content-Type: application/json' \

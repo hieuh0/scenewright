@@ -1,4 +1,4 @@
-import { normalizePrompt, type ObservedMedia, type RestrictionKind } from '@scenewright/shared';
+import { normalizePrompt, type FlowAspect, type ObservedMedia, type RestrictionKind } from '@scenewright/shared';
 import {
   CONTROL_SELECTOR,
   TEXTBOX_SELECTOR,
@@ -14,7 +14,7 @@ import {
   typeInto,
 } from './dom.js';
 import type { FlowLabels } from './labels.js';
-import { promptAsShown, splitMentions, withoutMentionSigns } from '@scenewright/shared';
+import { promptAsShown, promptForms, splitMentions, withoutMentionSigns } from '@scenewright/shared';
 
 /**
  * The fixed "This site is protected by ... and the Google Privacy Policy and
@@ -41,6 +41,8 @@ function tileKey(src: string): string {
 const MEDIA_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /** One result in Flow's grid (seen 04/12); its aria-label is Flow's title for the result. */
 const TILE_SELECTOR = 'flow-grid-tile-container';
+/** What a tile holds once Flow rejected its generation (seen 09/12, an Omni video); its text may name no failure word. */
+const ERROR_TILE_SELECTOR = 'flow-error-tile';
 
 export class FlowUiError extends Error {
   override name = 'FlowUiError';
@@ -95,10 +97,28 @@ export class FlowPage {
     return textOf(this.doc.body);
   }
 
+  /** The visible text of the page without the text of result tiles. */
+  private textOutsideTiles(): string {
+    if (!this.doc.querySelector(TILE_SELECTOR)) return this.bodyText();
+    const parts: string[] = [];
+    const walker = this.doc.createTreeWalker(this.doc.body, NodeFilter.SHOW_TEXT, {
+      acceptNode: (node) => (node.parentElement?.closest(TILE_SELECTOR) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+    });
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) parts.push(node.textContent ?? '');
+    return parts.join(' ').replace(/\s+/g, ' ').trim();
+  }
+
   /** "unusual activity", a captcha or an extension warning anywhere on the page. */
+  /**
+   * A Flow warning shown for the page. Text inside a result tile is left out:
+   * since 08/12 Flow also shows "unusual activity" as the failure of one
+   * generation, on its tile, and that tile stays in the grid. Such a failure
+   * belongs to the job of that tile (reported as its failure, which pauses
+   * the queue once); seen anywhere else it is a warning for the whole page.
+   */
   restriction(): { kind: RestrictionKind; text: string } | null {
     // Flow's footer always carries the standard protection notice; it is not a challenge.
-    const text = this.bodyText().replace(PROTECTION_NOTICE, ' ');
+    const text = this.textOutsideTiles().replace(PROTECTION_NOTICE, ' ');
     for (const kind of ['unusual_activity', 'captcha', 'extension_warning'] as const) {
       const match = this.labels.restriction[kind].exec(text);
       if (match) {
@@ -168,9 +188,31 @@ export class FlowPage {
     return (toggle !== null && isChecked(toggle)) || findAll(this.doc, CONTROL_SELECTOR, this.labels.agentPanelMarker).length > 0;
   }
 
+  /**
+   * The close button of the Agent side panel: the one "Close" that shares a
+   * container with the panel's marker, so a "Close" of any other dialog is never pressed.
+   */
+  agentPanelCloseButton(): HTMLElement | null {
+    const marker = findAll(this.doc, CONTROL_SELECTOR, this.labels.agentPanelMarker)[0];
+    for (let box = marker?.parentElement ?? null; box && box !== this.doc.body; box = box.parentElement) {
+      const hits = findAll(box, CONTROL_SELECTOR, this.labels.agentPanelClose);
+      if (hits.length === 1) return hits[0]!;
+      if (hits.length > 1) return null;
+    }
+    return null;
+  }
+
   /** Open or close the Flow Agent panel and wait until it has the wanted state. */
   async setAgentPanel(open: boolean): Promise<void> {
     if (this.agentPanelOpen() === open) return;
+    if (!open && !this.agentToggle()) {
+      // The side panel (no toggle on the page): close it, which shows the toggle again.
+      const close = this.agentPanelCloseButton();
+      if (!close) throw new FlowUiError('Flow Agent button not found, and the Agent panel has no Close button');
+      press(close);
+      await this.waitFor(() => this.agentToggle() !== null || !this.agentPanelOpen(), 5000);
+      if (!this.agentPanelOpen()) return;
+    }
     const toggle = this.agentToggle();
     if (!toggle) throw new FlowUiError('Flow Agent button not found');
     press(toggle);
@@ -238,8 +280,10 @@ export class FlowPage {
     const chips = this.composer().querySelectorAll('[data-mention-id]').length;
     const wanted = parts.filter((part) => 'mention' in part).length;
     if (chips !== wanted) throw new FlowUiError(`Prompt box holds ${chips} character mention(s), expected ${wanted}`);
-    if (this.composerText() !== normalizePrompt(promptAsShown(prompt, characters))) {
-      throw new FlowUiError(`Prompt box does not hold the prompt; it reads "${this.composerText().slice(0, 200)}"`);
+    // As shown, with or without the space Flow puts after each mention chip.
+    const shown = this.composerText();
+    if (!promptForms(prompt, characters).slice(1).some((form) => shown === normalizePrompt(form))) {
+      throw new FlowUiError(`Prompt box does not hold the prompt; it reads "${shown.slice(0, 200)}"`);
     }
   }
 
@@ -266,7 +310,7 @@ export class FlowPage {
     if (isDisabled(button)) throw new FlowUiError('Generate button is disabled');
     const r = button.getBoundingClientRect();
     const hit = this.doc.elementFromPoint?.(r.x + r.width / 2, r.y + r.height / 2);
-    if (!hit || !(hit === button || button.contains(hit))) throw new FlowUiError('Generate button is covered');
+    if (!hit || !(hit === button || button.contains(hit))) throw new FlowUiError(`Generate button is covered by ${describeElement(hit)}`);
     return { x: r.x, y: r.y, width: r.width, height: r.height };
   }
 
@@ -288,6 +332,9 @@ export class FlowPage {
 
   async openSettings(): Promise<void> {
     if (this.settingsOpen()) return;
+    press(this.one(CONTROL_SELECTOR, this.labels.settingsTrigger, 'Settings button'));
+    if (await this.waitFor(() => this.settingsOpen(), 3000)) return;
+    // Seen 08/12 right after a collect pass: the first press did not open it. Press once more.
     press(this.one(CONTROL_SELECTOR, this.labels.settingsTrigger, 'Settings button'));
     if (!(await this.waitFor(() => this.settingsOpen(), 3000))) throw new FlowUiError('Settings panel did not open');
   }
@@ -362,6 +409,24 @@ export class FlowPage {
     return textOf(this.one(CONTROL_SELECTOR, this.labels.settingsTrigger, 'Settings button'));
   }
 
+  /**
+   * Pick the aspect ratio: a radio in video mode, a menu ("Aspect ratio: 9:16",
+   * entries such as "9:16 Stories") in image mode since Flow's 07/12 build.
+   */
+  async chooseAspect(aspect: FlowAspect): Promise<void> {
+    if (this.offers('[role="radio"]', this.labels.aspect[aspect])) return this.choose(this.labels.aspect[aspect], `Aspect ${aspect}`);
+    const menu = findAll(this.doc, CONTROL_SELECTOR, this.labels.aspectMenu)[0];
+    if (!menu) throw new FlowUiError(`Aspect ${aspect}: no aspect radio or aspect menu found`);
+    const current = () => nameOf(findAll(this.doc, CONTROL_SELECTOR, this.labels.aspectMenu)[0] ?? menu).replace(this.labels.aspectMenu, '');
+    if (current() === aspect) return;
+    press(menu);
+    const item = await this.waitFor(() => findAll(this.doc, MENU_ITEM_SELECTOR, this.labels.aspectItem[aspect]).filter((el) => el !== menu)[0], 3000);
+    if (!item) throw new FlowUiError(`Aspect ${aspect} not offered in the aspect menu`);
+    press(item);
+    await this.sleep(500);
+    if (current() !== aspect) throw new FlowUiError(`Aspect menu shows "${current()}", expected ${aspect}`);
+  }
+
   async chooseModel(label: string): Promise<void> {
     const family = findAll(this.doc, CONTROL_SELECTOR, this.labels.modelFamily)[0];
     if (!family) throw new FlowUiError('Model picker not found');
@@ -433,18 +498,26 @@ export class FlowPage {
       const shown = appeared.length ? appeared.slice(0, 15).map((n) => JSON.stringify(n.slice(0, 60))).join(', ') : 'nothing new';
       throw new FlowUiError(`Asset picker did not open; the press showed: ${shown}`);
     }
+    // Look inside the picker only: the sidebar's Characters entry has the same name and would leave the page.
+    const picker = this.pickerRoot();
+    const tabOf = (pattern: RegExp) =>
+      picker ? (findAll(picker, '[role="tab"]', pattern)[0] ?? findAll(picker, CONTROL_SELECTOR, pattern)[0]) : undefined;
+    const isSelected = (tab: HTMLElement) => !tab.hasAttribute('aria-selected') || tab.getAttribute('aria-selected') === 'true';
     if (options.character) {
-      // A Flow character is listed under the picker's Characters tab. Look inside the picker only:
-      // the sidebar's Characters entry has the same name and would leave the page.
-      const picker = this.pickerRoot();
-      const tab = picker
-        ? (findAll(picker, '[role="tab"]', this.labels.pickerCharactersTab)[0] ?? findAll(picker, CONTROL_SELECTOR, this.labels.pickerCharactersTab)[0])
-        : undefined;
+      // A Flow character is listed under the picker's Characters tab.
+      const tab = tabOf(this.labels.pickerCharactersTab);
       if (!tab) throw new FlowUiError(`Asset "${title}": the picker has no Characters tab; visible: ${this.visibleNames().slice(0, 40).join(', ')}`);
       press(tab);
-      const selected = () => !tab.hasAttribute('aria-selected') || tab.getAttribute('aria-selected') === 'true';
-      if (!(await this.waitFor(selected, 3000))) throw new FlowUiError(`Asset "${title}": the picker's Characters tab did not open`);
+      if (!(await this.waitFor(() => isSelected(tab), 3000))) throw new FlowUiError(`Asset "${title}": the picker's Characters tab did not open`);
       await this.sleep(1000);
+    } else {
+      // The picker reopens on the tab used last; an image left under Characters is never found.
+      const all = tabOf(this.labels.pickerAllTab);
+      if (all && !isSelected(all)) {
+        press(all);
+        if (!(await this.waitFor(() => isSelected(all), 3000))) throw new FlowUiError(`Asset "${title}": the picker's All tab did not open`);
+        await this.sleep(1000);
+      }
     }
     let found = this.pickerOptions(title, options.character === true);
     const search = findAll(this.doc, TEXTBOX_SELECTOR, this.labels.assetSearch)[0];
@@ -456,8 +529,19 @@ export class FlowPage {
         return found.length ? found : null;
       }, 5000)) ?? [];
     }
+    if (found.length > 1 && !options.character) {
+      // Ingredients and frames are images. Flow titles results itself, so a video can carry
+      // the title of an image it was made near (seen 10/12): the All tab then lists both.
+      const images = found.filter((option) => / Image$/.test(nameOf(option)));
+      const notVideos = found.filter((option) => !/ Video$/.test(nameOf(option)));
+      if (images.length === 1) found = images;
+      else if (notVideos.length === 1) found = notVideos;
+    }
     if (found.length !== 1) {
-      const seen = found.length === 0 ? `; visible: ${this.visibleNames().slice(0, 40).join(', ')}` : '';
+      const seen =
+        found.length === 0
+          ? `; visible: ${this.visibleNames().slice(0, 40).join(', ')}`
+          : ` (${found.map((option) => JSON.stringify(nameOf(option).slice(0, 80))).join(', ')})`;
       throw new FlowUiError(`Asset "${title}": expected 1 match, found ${found.length}${seen}`);
     }
     press(found[0] as HTMLElement);
@@ -495,9 +579,8 @@ export class FlowPage {
     const ids: string[] = [];
     const tiles = [...this.doc.querySelectorAll(TILE_SELECTOR)];
     if (tiles.length) {
-      // Image tiles carry the media id; video tiles do not (seen 04/12) and get a key from their title.
       for (const tile of tiles) {
-        const id = MEDIA_ID.exec(tile.querySelector('img')?.getAttribute('data-media-id') ?? '')?.[0] ?? this.keyOfTile(tile);
+        const id = this.tileId(tile);
         if (id && !ids.includes(id)) ids.push(id);
       }
       return ids;
@@ -548,6 +631,84 @@ export class FlowPage {
     return texts;
   }
 
+  /**
+   * Results still rendering, never to be opened yet: a grid tile that shows a
+   * percentage (seen 07/12: "NN%") or no picture at all. A tile that shows a
+   * failure is done, not rendering.
+   */
+  pendingResultIds(): string[] {
+    return this.resultIds().filter((id) => {
+      const card = this.tileOf(id);
+      if (!card) return false;
+      if (this.failureIn(card)) return false;
+      const text = card.textContent ?? '';
+      return this.labels.percent.test(text) || !card.querySelector('img, video');
+    });
+  }
+
+  /** Flow's failure text shown inside a result's own grid tile, or null when its tile shows none. */
+  tileFailureText(mediaId: string): string | null {
+    const card = this.tileOf(mediaId);
+    return card ? this.failureIn(card) : null;
+  }
+
+  /**
+   * The id of a grid tile, as `resultIds` lists it: the media id of an image
+   * tile, else a key from its title (video tiles have no media id, seen 04/12).
+   */
+  tileId(tile: Element): string | null {
+    return MEDIA_ID.exec(tile.querySelector('img')?.getAttribute('data-media-id') ?? '')?.[0] ?? this.keyOfTile(tile);
+  }
+
+  /**
+   * The grid tile a submit just made: while it renders, Flow labels a new tile
+   * with the prompt itself and shows a percentage; once done the tile gets its
+   * media id and a short title, and stays the same element (seen 08/12). Only
+   * tiles still rendering, not in `exclude`, and labelled exactly with one of
+   * `prompts` (a mention may show as the bare name) qualify.
+   */
+  renderingTileFor(prompts: readonly string[], exclude: ReadonlySet<Element> = new Set()): Element | null {
+    const wanted = new Set(prompts.map(normalizePrompt).filter(Boolean));
+    if (!wanted.size) return null;
+    return (
+      [...this.doc.querySelectorAll(TILE_SELECTOR)].find(
+        (tile) => !exclude.has(tile) && wanted.has(normalizePrompt(tile.getAttribute('aria-label') ?? '')) && this.tileState(tile).state === 'rendering',
+      ) ?? null
+    );
+  }
+
+  /**
+   * What a tracked tile shows now: gone from the page (the grid was drawn
+   * again), still rendering, or done with its id and any failure text.
+   */
+  tileState(tile: Element): { state: 'gone' } | { state: 'rendering'; percent: number | null } | { state: 'done'; id: string | null; failure: string | null } {
+    if (!tile.isConnected) return { state: 'gone' };
+    const failure = this.failureIn(tile);
+    if (failure) return { state: 'done', id: this.tileId(tile), failure };
+    // A percentage shows until the result is done, 100% included (seen 08/12); a tile with no picture at all is not done either.
+    const percent = this.labels.percent.exec(tile.textContent ?? '');
+    const hasPicture = tile.querySelector('img, video') !== null;
+    if (percent || !hasPicture) return { state: 'rendering', percent: percent ? Math.min(100, Number(percent[1])) : null };
+    return { state: 'done', id: this.tileId(tile), failure: null };
+  }
+
+  /** When a tile or card shows a failure, all its text (the reason may sit apart from "Failed"); else null. */
+  private failureIn(card: Element): string | null {
+    if (card.querySelector(ERROR_TILE_SELECTOR)) return textOf(card).slice(0, 1000) || 'Flow shows an error tile';
+    const walker = this.doc.createTreeWalker(card, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const text = (node.textContent ?? '').trim();
+      if (text && this.labels.failure.test(text) && node.parentElement && isVisible(node.parentElement)) return textOf(card).slice(0, 1000) || text;
+    }
+    return null;
+  }
+
+  /** The grid tile or card holding a result, else the element that opens it. */
+  private tileOf(mediaId: string): Element | null {
+    const element = this.resultElement(mediaId);
+    return element?.closest(TILE_SELECTOR) ?? this.cardFor(mediaId) ?? element;
+  }
+
   progressPercent(): number | null {
     const match = this.labels.percent.exec(this.bodyText());
     return match ? Math.min(100, Number(match[1])) : null;
@@ -578,6 +739,25 @@ export class FlowPage {
     if (!title) return null;
     const same = [...this.doc.querySelectorAll(TILE_SELECTOR)].filter((t) => t.getAttribute('aria-label')?.trim() === title);
     return tileKey(`${title}#${same.indexOf(tile)}`);
+  }
+
+  /**
+   * Keys of grid tiles without a media id that share their title with another
+   * tile. Such a key depends on the tile's place among them, so it moves to
+   * another result when a newer one gets the same title (seen 09/12): a known
+   * or skipped key says nothing about which result it names now.
+   */
+  ambiguousTileIds(): string[] {
+    const tiles = [...this.doc.querySelectorAll(TILE_SELECTOR)].filter((tile) => !tile.querySelector('img[data-media-id]'));
+    const count = new Map<string, number>();
+    for (const tile of tiles) {
+      const title = tile.getAttribute('aria-label')?.trim();
+      if (title) count.set(title, (count.get(title) ?? 0) + 1);
+    }
+    return tiles
+      .filter((tile) => (count.get(tile.getAttribute('aria-label')?.trim() ?? '') ?? 0) > 1)
+      .map((tile) => this.keyOfTile(tile))
+      .filter((id): id is string => id !== null);
   }
 
   /** Flow's title for a result, from its grid tile's label; null when the tile has none. */
@@ -812,6 +992,14 @@ export class FlowPage {
     // Name what the menu showed in case the drop is not taken either (the watcher then times out).
     this.lastUploadMenu = shown.slice(0, 15).map((n) => JSON.stringify(n.slice(0, 60))).join(', ');
   }
+}
+
+/** A short description of an element for error messages: tag, classes, label and its parent's tag. */
+function describeElement(el: Element | null | undefined): string {
+  if (!el) return 'nothing (no element at that point)';
+  const classes = [...el.classList].slice(0, 3).join('.');
+  const label = el.getAttribute('aria-label') ?? textOf(el).slice(0, 40);
+  return `<${el.tagName.toLowerCase()}${classes ? `.${classes}` : ''}> "${label}" in <${el.parentElement?.tagName.toLowerCase() ?? 'none'}>`;
 }
 
 export function escapeRegExp(text: string): string {

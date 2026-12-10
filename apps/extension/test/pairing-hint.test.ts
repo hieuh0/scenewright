@@ -17,12 +17,14 @@ describe('disconnect badge', () => {
     const badge = await disconnectBadge({ baseUrl: BASE, extensionId: ID, fetch });
     expect(fn.mock.calls[0]?.[0]).toBe(`${BASE}/extension/pairing?id=${ID}`);
     expect(badge.text).toBe('PAIR');
+    expect(badge.state).toBe('unpaired');
     expect(badge.title).toBe(`Scenewright extension not paired — run scenewright pair-extension ${ID}`);
   });
 
   it('says when the server trusts another extension', async () => {
     const badge = await disconnectBadge({ baseUrl: BASE, extensionId: ID, fetch: answering(json({ paired: true, trusted: false })).fetch });
     expect(badge.text).toBe('PAIR');
+    expect(badge.state).toBe('paired_elsewhere');
     expect(badge.title).toContain('paired with another extension');
     expect(badge.title).toContain(`scenewright pair-extension ${ID}`);
   });
@@ -36,6 +38,7 @@ describe('disconnect badge', () => {
   it('does not blame pairing when this extension is the trusted one', async () => {
     const badge = await disconnectBadge({ baseUrl: BASE, extensionId: ID, fetch: answering(json({ paired: true, trusted: true })).fetch });
     expect(badge.text).toBe('OFF');
+    expect(badge.state).toBe('reconnecting');
     expect(badge.title).not.toContain('pair');
   });
 });

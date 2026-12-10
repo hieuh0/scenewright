@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Scenewright</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main class="popup" data-tone="off">
+      <header class="topbar">
+        <div class="brand">
+          <img class="brand-mark" src="icon-32.png" width="20" height="20" alt="" />
+          <span class="brand-name">Scenewright</span>
+        </div>
+        <span class="pill" id="pill" role="status" aria-live="polite"><span class="dot" aria-hidden="true"></span><span id="pill-text">Connecting</span></span>
+      </header>
+
+      <section class="hero" aria-labelledby="headline">
+        <h1 class="headline" id="headline">Connecting…</h1>
+        <p class="body" id="body">Looking for the Scenewright server.</p>
+        <p class="detail" id="detail" hidden></p>
+        <div class="command" id="command" hidden>
+          <span class="command-label" id="command-label"></span>
+          <div class="command-row">
+            <code class="command-text" id="command-text"></code>
+            <button type="button" class="btn btn-quiet btn-sm" id="copy">Copy</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="actions" aria-label="Actions">
+        <div class="flow-row" id="flow-row" hidden>
+          <div class="flow-text">
+            <span class="flow-title">Google Flow</span>
+            <span class="flow-hint" id="flow-hint"></span>
+          </div>
+          <button type="button" class="btn btn-primary" id="flow">Open Flow</button>
+        </div>
+        <button type="button" class="btn btn-secondary btn-block" id="dashboard" hidden>
+          Open dashboard
+          <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3h7v7M13 3 5 11" /></svg>
+        </button>
+        <p class="error" id="error" role="alert" hidden></p>
+      </section>
+
+      <footer class="footer">
+        <details class="settings" id="settings">
+          <summary>Server settings</summary>
+          <form class="port-form" id="port-form" novalidate>
+            <label class="field-label" for="port">Server port</label>
+            <div class="port-row">
+              <span class="port-host">127.0.0.1:</span>
+              <input class="input" id="port" name="port" type="number" inputmode="numeric" min="1024" max="65535" required />
+              <button type="submit" class="btn btn-secondary btn-sm" id="port-save">Save</button>
+            </div>
+            <p class="field-hint" id="port-hint">Saving reloads the extension.</p>
+          </form>
+        </details>
+        <span class="version" id="version"></span>
+      </footer>
+    </main>
+    <script src="popup.js"></script>
+  </body>
+</html>

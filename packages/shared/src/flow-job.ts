@@ -7,14 +7,19 @@ import { ProviderJobSchema } from './provider-job.js';
  * Job protocol between the Scenewright server and the browser extension.
  *
  * The server owns the queue; the extension only drives the visible Flow UI.
- * One unit of work is in flight at a time: either a single `click` job or one
- * Flow Agent batch. Every generation click is preceded by a recorded submit
- * intent that the server must approve, so a job whose outcome is unknown is
- * reconciled against Flow instead of being submitted again.
+ * One unit of work drives the Flow tab at a time: a single `click` job, one
+ * Flow Agent batch, or one collect pass. Every generation click is preceded by
+ * a recorded submit intent that the server must approve, so a job whose
+ * outcome is unknown is reconciled against Flow instead of being submitted again.
  *
  * Steps for a click job: prepare (settings, attachments, prompt) -> submit
  * (intent, real click, acceptance) -> status (watch the new result card) ->
  * download (Flow menu + chrome.downloads) -> complete | fail.
+ *
+ * A `handoff` click job stops right after Flow accepted it, so up to
+ * `max_in_flight` submitted jobs render in Flow at once. A collect pass
+ * (`jobs.collect`) then scans the grid once, matches new results to the
+ * waiting jobs by prompt and downloads the finished ones.
  */
 
 export const FlowAspectSchema = z.enum(['9:16', '16:9']);
@@ -69,12 +74,15 @@ export type JobErrorCode = z.infer<typeof JobErrorCodeSchema>;
 
 /** Runtime settings of the queue, persisted on the server. */
 export const QueueConfigSchema = z.object({
-  /** Pause between two units of work, picked uniformly in [min, max]. */
+  /** Pause between two units of work (two submits when pipelining), picked uniformly in [min, max]. */
   min_delay_s: z.number().min(0).max(3600),
   max_delay_s: z.number().min(0).max(3600),
   /** Highest credit cost one generation may have; checked before every submit. */
   max_credits_per_job: z.number().int().min(0),
-  /** Highest total credit cost of one Flow Agent batch (cost per image times its prompts). */
+  /**
+   * Highest total credit cost of one Flow Agent batch (cost per image times its
+   * prompts), and of all click jobs rendering in Flow at once.
+   */
   max_credits_per_batch: z.number().int().min(0),
   /**
    * Cost per generation by Flow model label, used when Flow does not display a
@@ -88,6 +96,13 @@ export const QueueConfigSchema = z.object({
   agent_timeout_s: z.number().int().min(30).max(3600),
   /** Longest wait for one click job's result card. */
   job_timeout_s: z.number().int().min(30).max(3600),
+  /**
+   * Most submitted `image`, `i2v`, `r2v` and `t2v` click jobs rendering in Flow
+   * at once. Clicks stay one at a time with the pause between submits. 1 is the
+   * behaviour before pipelining: one job holds the tab from its click until its
+   * download.
+   */
+  max_in_flight: z.number().int().min(1).max(4),
   lease_ttl_s: z.number().int().min(30).max(3600),
   ui_language: UiLanguageSchema,
   /** Absolute directories the extension may report downloaded files from. */
@@ -120,8 +135,12 @@ export const QueueStatusSchema = z.object({
   pause: QueuePauseSchema,
   config: QueueConfigSchema,
   extension_connected: z.boolean(),
-  active: z.object({ kind: z.enum(['job', 'batch']), id: z.string(), reconcile: z.boolean() }).nullable(),
+  active: z.object({ kind: z.enum(['job', 'batch', 'collect']), id: z.string(), reconcile: z.boolean() }).nullable(),
   next_dispatch_at: z.string().nullable(),
+  /** Submitted click jobs Flow is rendering, waiting for a collect pass; `percent` is the last one Flow showed. */
+  in_flight: z.array(
+    z.object({ job_id: z.string(), submitted_at: z.string(), percent: z.number().int().min(0).max(100).nullable() }),
+  ),
   /** Job count per provider-job status; absent statuses mean zero. */
   counts: z.record(z.string(), z.number()),
 });
@@ -205,6 +224,11 @@ export const ClickJobSpecSchema = z.object({
     .optional(),
   /** A `flow_project` job: make a new Flow project and give it this title. */
   flow_project: z.object({ title: z.string().min(1).max(200) }).nullable().optional(),
+  /**
+   * Stop right after Flow accepted the submit (`job.submitted`); a later
+   * collect pass finds and downloads the result. Absent means false.
+   */
+  handoff: z.boolean().optional(),
   timeout_s: z.number().int().positive(),
 }).refine((spec) => (spec.flow_project_url === FLOW_HOME_URL) === (spec.kind === 'flow_project'), {
   message: 'only a flow_project job starts on Flow\'s home page, and it always does',
@@ -252,6 +276,36 @@ export type ObservedMedia = z.infer<typeof ObservedMediaSchema>;
 const JobRef = { job_id: IdSchema };
 const BatchRef = { batch_id: IdSchema };
 const KnownMediaIds = z.array(FlowMediaIdSchema).max(500);
+/** Names a collect pass in link upkeep messages; absent or null for other work. */
+const CollectRef = { collect_id: z.string().nullable().optional() };
+
+/** One submitted job a collect pass looks for. */
+export const CollectItemSchema = z.object({
+  job_id: IdSchema,
+  kind: ProviderJobKindSchema,
+  prompt: z.string(),
+  /** Flow characters the prompt mentions: Flow may show a mention as the bare name. */
+  characters: z.array(z.string().min(1)).max(50),
+  /** Results that were in the grid before this job was submitted: never its result. */
+  known_media_ids: KnownMediaIds,
+});
+export type CollectItem = z.infer<typeof CollectItemSchema>;
+
+/** One pass over the project grid for the submitted jobs that are still rendering. */
+export const CollectSpecSchema = z.object({
+  collect_id: IdSchema,
+  flow_project_url: FlowProjectUrlSchema,
+  ui_language: UiLanguageSchema,
+  /** Longest time the pass may take; it reports what it has when this runs out. */
+  budget_s: z.number().int().positive(),
+  items: z.array(CollectItemSchema).min(1).max(10),
+  /**
+   * Results an earlier pass opened that belong to none of these jobs (not opened again), and
+   * media ids other jobs of the project already have (never given to one of these jobs).
+   */
+  skip_ids: KnownMediaIds,
+});
+export type CollectSpec = z.infer<typeof CollectSpecSchema>;
 /**
  * Set on a refusal of a duplicate intent: an earlier run of the same unit
  * already recorded its intent and submitted, and that run is still the one
@@ -280,8 +334,10 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('queue.resumed') }),
   /** A newer build of the extension is on disk and the queue is idle: reload it and its Flow tabs. */
   z.object({ type: z.literal('extension.reload'), build: z.string().max(40) }),
+  /** Look once for the results of submitted jobs and download the finished ones; never submits. */
+  z.object({ type: z.literal('jobs.collect'), collect: CollectSpecSchema }),
   /** Stop the named work now (for example after a user cancel). */
-  z.object({ type: z.literal('abort'), job_id: z.string().nullable(), batch_id: z.string().nullable(), reason: z.string() }),
+  z.object({ type: z.literal('abort'), job_id: z.string().nullable(), batch_id: z.string().nullable(), ...CollectRef, reason: z.string() }),
 ]);
 export type ServerMessage = z.infer<typeof ServerMessageSchema>;
 
@@ -289,7 +345,7 @@ export type ServerMessage = z.infer<typeof ServerMessageSchema>;
 export const ExtensionMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('hello'), extension_version: z.string().max(40), flow_tab_url: z.string().max(2000).nullable() }),
   /** Extends the lease of the work in flight. */
-  z.object({ type: z.literal('heartbeat'), job_id: z.string().nullable(), batch_id: z.string().nullable() }),
+  z.object({ type: z.literal('heartbeat'), job_id: z.string().nullable(), batch_id: z.string().nullable(), ...CollectRef }),
   /**
    * The Flow tab running the named work was closed, reloaded, navigated
    * away, replaced by Chrome or discarded, so its run is gone. The server gives the unit back: work without a
@@ -299,6 +355,7 @@ export const ExtensionMessageSchema = z.discriminatedUnion('type', [
     type: z.literal('work.lost'),
     job_id: z.string().nullable(),
     batch_id: z.string().nullable(),
+    ...CollectRef,
     reason: z.enum(['tab_closed', 'tab_reloaded', 'tab_navigated_away', 'tab_replaced', 'tab_discarded']),
   }),
   /**
@@ -314,11 +371,13 @@ export const ExtensionMessageSchema = z.discriminatedUnion('type', [
   }),
   /** `accepted`: Flow cleared the prompt box after the click. */
   z.object({ type: z.literal('job.submitted'), ...JobRef, accepted: z.boolean() }),
-  z.object({ type: z.literal('job.status'), ...JobRef, percent: z.number().int().min(0).max(100).nullable() }),
+  /** `collect_id`: sent by a collect pass, so a stale pass cannot speak for a newer one (also on job.downloaded and job.failed). */
+  z.object({ type: z.literal('job.status'), ...JobRef, ...CollectRef, percent: z.number().int().min(0).max(100).nullable() }),
   /** The result was saved by Chrome; `file_path` is the absolute path Chrome reports. */
   z.object({
     type: z.literal('job.downloaded'),
     ...JobRef,
+    ...CollectRef,
     media: ObservedMediaSchema,
     file_path: z.string().min(1).max(4096),
   }),
@@ -338,7 +397,7 @@ export const ExtensionMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('job.character_discarded'), ...JobRef, flow_character_id: FlowMediaIdSchema }),
   /** An upload finished; the new asset is in the Flow project. */
   z.object({ type: z.literal('job.uploaded'), ...JobRef, media: ObservedMediaSchema }),
-  z.object({ type: z.literal('job.failed'), ...JobRef, code: JobErrorCodeSchema, message: z.string().max(4000), failure_text: z.string().max(4000).nullable() }),
+  z.object({ type: z.literal('job.failed'), ...JobRef, ...CollectRef, code: JobErrorCodeSchema, message: z.string().max(4000), failure_text: z.string().max(4000).nullable() }),
   z.object({
     type: z.literal('batch.send_intent'),
     ...BatchRef,
@@ -355,6 +414,22 @@ export const ExtensionMessageSchema = z.discriminatedUnion('type', [
   }),
   z.object({ type: z.literal('batch.done'), ...BatchRef }),
   z.object({ type: z.literal('batch.failed'), ...BatchRef, code: JobErrorCodeSchema, message: z.string().max(4000) }),
+  /**
+   * A collect pass ended. Each job it found was reported on its own
+   * (`job.downloaded` or `job.failed`). `matched_ids`: results it took for a
+   * job; `unmatched_ids`: results it opened that belong to no waiting job.
+   * `complete`: it looked at every result it could have opened (no error, time
+   * left); only then is a missing job taken as timed out. `error`: why the pass
+   * stopped early, if it did.
+   */
+  z.object({
+    type: z.literal('collect.done'),
+    collect_id: IdSchema,
+    matched_ids: KnownMediaIds,
+    unmatched_ids: KnownMediaIds,
+    complete: z.boolean().optional(),
+    error: z.string().max(2000).nullable().optional(),
+  }),
   /** Flow showed "unusual activity", a captcha or an extension warning. */
   z.object({
     type: z.literal('warning'),

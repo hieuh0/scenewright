@@ -1,7 +1,7 @@
 ---
 phase: 2
 title: "Coordinator chạy cuốn chiếu"
-status: pending
+status: completed
 priority: P1
 effort: "1.5d"
 dependencies: [1]

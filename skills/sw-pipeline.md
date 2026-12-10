@@ -31,7 +31,7 @@ Options:
 Examples:
 - `/sw-pipeline`: detect state and continue the active project
 - `/sw-pipeline <PID> VERTICAL --duration 8 --tts --film`: full run
-- `/sw-pipeline <PID> --driver click --duration 6`: one image at a time with real clicks
+- `/sw-pipeline <PID> --driver click --duration 6`: one real click on Generate per image
 
 ---
 
@@ -42,8 +42,9 @@ Examples:
 - Running all remaining stages with one command, with a person watching the Flow tab
 
 Scenewright never runs unattended at scale: the extension works in the visible
-Flow tab, one unit at a time with a random 20-45 s gap, and it stops the whole
-queue on any Flow warning. Keep Chrome and the Flow project tab open.
+Flow tab, one click at a time with a random 20-45 s gap between submits (up to
+4 image or video jobs render at once), and it stops the whole queue on any Flow
+warning. Keep Chrome and the Flow project tab open.
 
 ---
 
@@ -136,9 +137,12 @@ Stages are **sequential gates**: each needs the previous one finished.
 REFS -> IMAGES -> VIDEOS -> REVIEW -> NARRATION -> FILM
 ```
 
-- Only one unit of Flow work runs at a time anyway, so there is no parallel
-  generation to orchestrate. Narration (local TTS) may run while videos are
-  still being generated, because it does not touch Flow.
+- The queue already overlaps Flow work: it clicks one job at a time, and up to
+  4 image or video click jobs of one project render in Flow at once
+  (`max_in_flight`). Uploads, Flow characters, edits and Flow Agent batches
+  still run alone. There is nothing else to parallelise: never queue a stage
+  twice. Narration (local TTS) may run while videos are still being generated,
+  because it does not touch Flow.
 - CONTINUATION scenes need their parent's image in Flow first: `/sw-gen-images`
   handles the waves.
 

@@ -3,8 +3,8 @@
 Workflow skills for AI agents and humans. Each skill is a step-by-step recipe that
 calls the local Scenewright server (`http://127.0.0.1:8787`). The server queues
 generation work; the browser extension carries it out in the visible Google Flow
-tab like a person would, one unit at a time, and stops the whole queue on any
-Flow warning.
+tab like a person would, one click at a time (up to 4 image or video jobs render
+at once), and stops the whole queue on any Flow warning.
 
 - API used by the skills: [reference/api.md](reference/api.md). `apps/server/test/skills.test.ts`
   checks every route a skill names against the routes the server registers, the

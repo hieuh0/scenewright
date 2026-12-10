@@ -38,6 +38,13 @@ const DEBUGGER_FILE = /(^|\/)src\/background\/cdp-input\.ts$/;
 /** Code that runs inside the Flow page: it never talks to the network itself (it asks the background). */
 const PAGE_CODE = /(^|\/)src\/(content|flow)\//;
 const SOURCE_FILE = /\.(m?[jt]sx?|c[jt]s|html)$/;
+/**
+ * The toolbar popup page, an extension page that never runs inside Flow. It
+ * may load its own bundle with one external script tag; any other script tag,
+ * inline code included, is still a violation.
+ */
+const POPUP_PAGE = /^(src\/popup|dist)\/popup\.html$/;
+const POPUP_SCRIPT_TAG = /<script src="popup\.js"><\/script>/;
 /** Google hosts the extension must never call from code (Flow is driven through its UI only). */
 const GOOGLE_HOST = /google(apis|usercontent)?\.com|labs\.google|aisandbox-pa/i;
 const NETWORK_GLOBALS = new Set(['fetch', 'XMLHttpRequest', 'sendBeacon', 'WebSocket', 'EventSource']);
@@ -385,6 +392,7 @@ function scanSource(file: string, root: string, violations: Violation[]): void {
   };
   const isBundle = where.startsWith('dist/');
   let code = raw;
+  if (POPUP_PAGE.test(where)) code = raw.replace(POPUP_SCRIPT_TAG, '');
   if (!file.endsWith('.html')) {
     const source = ts.createSourceFile(file, raw, ts.ScriptTarget.Latest, true, scriptKind(file));
     code = ts.createPrinter({ removeComments: true }).printFile(source);

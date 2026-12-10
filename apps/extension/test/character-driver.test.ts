@@ -378,5 +378,29 @@ describe('character driver', () => {
     expect(flow.submissions[0]?.prompt).toBe('Mai waves to Bim from the balcony, email me@example.com later');
     expect(host.of('job.downloaded')).toHaveLength(1);
   });
+
+  it("accepts the space Flow puts after a mention chip, also before \"'s\" and a full stop", async () => {
+    flow.characters = ['Mai', 'Bim'];
+    flow.behaviour.mentionSpace = true;
+    await runClickJob(
+      page,
+      host,
+      spec({
+        job_id: 'scene-3',
+        kind: 'image',
+        prompt: "Close shot of @Mai's and @Bim's hands folding paper, then a wave to @Mai.",
+        model_label: 'Nano Banana 2.1',
+        source: null,
+        character: null,
+        ingredients: [
+          { name: 'Mai', title: 'Mai', media_id: null, character: true },
+          { name: 'Bim', title: 'Bim', media_id: null, character: true },
+        ],
+      }),
+    );
+    expect(host.of('job.failed')).toEqual([]);
+    expect(flow.submissions[0]?.attached).toEqual(['mention:Mai Character', 'mention:Bim Character', 'mention:Mai Character']);
+    expect(host.of('job.downloaded')).toHaveLength(1);
+  });
 });
 

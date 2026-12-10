@@ -17,8 +17,10 @@ import {
 } from '../runtime-messages.js';
 import { downloadBatchItems, reconcileAgentBatch, runAgentBatch } from './agent-driver.js';
 import { reconcileClickJob, runClickJob } from './click-driver.js';
+import { collectJobs } from './collect-driver.js';
 import type { DriverHost } from './driver-host.js';
 import { RunQueue, hostForRun, type Run } from './run-queue.js';
+import { watchGenerateCalls } from './tile-tracker.js';
 
 const clock: Clock = {
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
@@ -67,6 +69,9 @@ async function execute(message: RunnableMessage, host: DriverHost): Promise<void
       }
       return downloadBatchItems(pageFor('en', host.clock), host, { batch_id: message.batch_id, flow_project_url: projectUrl }, message.items);
     }
+    case 'jobs.collect':
+      lastProjectUrl = message.collect.flow_project_url;
+      return collectJobs(pageFor(message.collect.ui_language, host.clock), host, message.collect);
   }
 }
 
@@ -112,6 +117,8 @@ chrome.runtime.onMessage.addListener((request: BackgroundRequest, _sender, sendR
   runs.enqueue(unitIds(message), (run) => execute(message, hostFor(run)));
   return false;
 });
+
+watchGenerateCalls();
 
 // A new document: if the background held work for this tab, the run in the previous document is gone.
 void ask({ kind: 'content-ready', doc: DOC }).catch(() => undefined);

@@ -32,6 +32,10 @@ describe('constraint scanner', () => {
     expect(scanExtension(EXTENSION_ROOT)).toEqual([]);
   }, 30_000); // parses about 500 kB of bundle; well under a second alone, slower while the other packages' tests load the machine
 
+  it('lets the popup page load its own bundle with one script tag', () => {
+    expect(scanExtension(fixture({ 'src/popup/popup.html': '<body><main></main><script src="popup.js"></script></body>' }))).toEqual([]);
+  });
+
   it('passes on a clean fixture', () => {
     expect(scanExtension(fixture({ 'src/content/a.ts': "document.querySelector('[aria-label=\"Start generation\"]');" }))).toEqual([]);
   });
@@ -96,6 +100,9 @@ describe('constraint scanner', () => {
     ['Reflect.get on the global object with a computed name', { 'src/background/x.ts': 'Reflect.get(globalThis, pick())(url);' }, undefined, RULES.flowRpc],
     ['global member found at run time', { 'src/background/x.ts': "const g = globalThis as any; g[Object.keys(g).find((k) => k.length === 5)](url);" }, undefined, RULES.flowRpc],
     ['window member with a variable name', { 'src/background/x.ts': 'let name = "x"; name = pick(); void window[name](url);' }, undefined, RULES.flowRpc],
+    ['inline script in the popup page', { 'src/popup/popup.html': '<body><script src="popup.js"></script><script>alert(1)</script></body>' }, undefined, RULES.isolatedWorld],
+    ['another script in the popup page', { 'src/popup/popup.html': '<body><script src="https://example.com/x.js"></script></body>' }, undefined, RULES.isolatedWorld],
+    ['the popup script tag in another page', { 'src/other/popup.html': '<body><script src="popup.js"></script></body>' }, undefined, RULES.isolatedWorld],
   ];
 
   it.each(cases)('fails on %s', (_name, files, manifest, rule) => {

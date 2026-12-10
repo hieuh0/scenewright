@@ -192,6 +192,13 @@ export function recordSubmitIntent(db: Database, id: string, worker: string, kno
   );
 }
 
+/** Remember the credit cost a job's submit was approved at (in `extra.approved_cost`). */
+export function setJobApprovedCost(db: Database, id: string, cost: number): void {
+  db.prepare(
+    `UPDATE provider_job SET extra = json_set(COALESCE(extra, '{}'), '$.approved_cost', @cost), updated_at = @now WHERE id = @id`,
+  ).run({ id, cost, now: nowIso() });
+}
+
 export function setJobProgress(db: Database, id: string, progress: number, message: string | null): void {
   db.prepare(
     `UPDATE provider_job SET progress = @progress, progress_message = @message, updated_at = @now
@@ -205,6 +212,28 @@ export function setJobMedia(db: Database, id: string, mediaId: string, title: st
     `UPDATE provider_job SET media_id = @media_id, flow_title = @title, updated_at = @now
      WHERE id = @id AND status IN ${LIVE}`,
   ).run({ id, media_id: mediaId, title, now: nowIso() });
+}
+
+const FLOW_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** Flow media ids that finished jobs of a project already have, newest first. */
+export function takenMediaIds(db: Database, projectId: string, limit: number): string[] {
+  const rows = db
+    .prepare(
+      `SELECT media_id FROM provider_job
+       WHERE project_id = ? AND status = 'SUCCEEDED' AND media_id IS NOT NULL
+       ORDER BY updated_at DESC LIMIT ?`,
+    )
+    .all(projectId, limit) as { media_id: string }[];
+  return rows.map((row) => row.media_id).filter((id) => FLOW_UUID.test(id));
+}
+
+/** The finished job of a project, other than `exceptJobId`, that already has this Flow media id. */
+export function jobWithMedia(db: Database, projectId: string, mediaId: string, exceptJobId: string): string | undefined {
+  const row = db
+    .prepare(`SELECT id FROM provider_job WHERE project_id = ? AND status = 'SUCCEEDED' AND media_id = ? AND id != ? LIMIT 1`)
+    .get(projectId, mediaId, exceptJobId) as { id: string } | undefined;
+  return row?.id;
 }
 
 export function completeQueueJob(
@@ -266,6 +295,23 @@ export function cancelQueueJob(db: Database, id: string): boolean {
       .prepare(
         `UPDATE provider_job SET status = 'CANCELLED', error_code = 'CANCELLED', lease_expires_at = NULL, updated_at = @now
          WHERE id = @id AND (status = 'QUEUED' OR (status IN ${LIVE} AND submit_intent_at IS NULL))`,
+      )
+      .run({ id, now: nowIso() }).changes === 1
+  );
+}
+
+/**
+ * Cancel a submitted job that is still rendering in Flow: the queue stops
+ * waiting for it and ignores its result. Flow may still make (and charge) it.
+ */
+export function cancelSubmittedJob(db: Database, id: string): boolean {
+  return (
+    db
+      .prepare(
+        `UPDATE provider_job SET status = 'CANCELLED', error_code = 'CANCELLED',
+           error_message = 'Cancelled while rendering in Flow; the result, if any, stays in Flow',
+           lease_expires_at = NULL, updated_at = @now
+         WHERE id = @id AND status = 'RUNNING' AND submit_intent_at IS NOT NULL AND batch_id IS NULL`,
       )
       .run({ id, now: nowIso() }).changes === 1
   );

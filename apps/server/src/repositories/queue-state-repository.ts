@@ -17,9 +17,11 @@ const CONFIG_KEY = 'queue.config';
 const NOT_PAUSED: QueuePause = { paused: false, reason: null, detail: null, job_id: null, batch_id: null, at: null };
 
 /**
- * Defaults keep a human pace: 20-45 s between units of work, one job or one
- * agent batch at a time. Credit costs are unknown until the user enters them,
- * so a submit is blocked unless Flow shows its cost or an estimate exists.
+ * Defaults keep a human pace: 20-45 s between submits, one click (or one agent
+ * batch) at a time, and at most 4 submitted click jobs rendering in Flow at
+ * once. Credit costs are unknown until the user enters them, so a submit is
+ * blocked unless Flow shows its cost or an estimate exists. A stored config
+ * without a newer key (such as `max_in_flight`) takes its default here.
  */
 export const DEFAULT_QUEUE_CONFIG: QueueConfig = {
   min_delay_s: 20,
@@ -31,6 +33,7 @@ export const DEFAULT_QUEUE_CONFIG: QueueConfig = {
   verification: 'text',
   agent_timeout_s: 600,
   job_timeout_s: 600,
+  max_in_flight: 4,
   lease_ttl_s: 300,
   ui_language: 'en',
   download_roots: [join(homedir(), 'Downloads')],

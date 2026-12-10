@@ -21,10 +21,20 @@ export interface FlowLabels {
   agentToggle: RegExp;
   /** A control that only exists while the Flow Agent panel is open. Seen 03/12. */
   agentPanelMarker: RegExp;
+  /**
+   * The Agent side panel's own close button. A new project can open with the Agent as a
+   * side panel and no Flow Agent toggle on the page; closing it brings the toggle back
+   * (seen 09/12).
+   */
+  agentPanelClose: RegExp;
   /** Settings radios. Seen 03/12 (names carry a Material icon word before the label). */
   mode: { image: RegExp; video: RegExp };
   videoMode: { frames: RegExp; ingredients: RegExp };
   aspect: Record<FlowAspect, RegExp>;
+  /** Image mode's aspect picker: a menu button named after the current ratio (seen 08/12). */
+  aspectMenu: RegExp;
+  /** An entry of that menu, e.g. "9:16 Stories". */
+  aspectItem: Record<FlowAspect, RegExp>;
   singleOutput: RegExp;
   resolution: Record<VideoResolution, RegExp>;
   lengthInput: RegExp;
@@ -68,6 +78,11 @@ export interface FlowLabels {
   percent: RegExp;
   /** The Characters tab of the ingredient picker (seen 04/12 among All, Images, Videos, Voices, Characters). */
   pickerCharactersTab: RegExp;
+  /**
+   * The picker's All tab. The picker reopens on the tab used last (seen 09/12: after a
+   * mention it reopened on Characters), so images are looked for under All.
+   */
+  pickerAllTab: RegExp;
   /** Confirms the picked media in the "Select media" dialog (seen 04/12 on the character page). */
   addMediaConfirm: RegExp;
   /** The character page, /project/<id>/character[/<character uuid>] (seen 04/12). */
@@ -124,9 +139,12 @@ const EN: FlowLabels = {
   settingsTrigger: /^Settings trigger$/,
   agentToggle: /^Flow Agent$/,
   agentPanelMarker: /^Open session history$/,
+  agentPanelClose: /^Close$/,
   mode: { image: /(^|\s)Image$/, video: /(^|\s)Video$/ },
   videoMode: { frames: /(^|\s)Frames$/, ingredients: /(^|\s)Ingredients$/ },
   aspect: { '9:16': /(^|\s)9:16$/, '16:9': /(^|\s)16:9$/ },
+  aspectMenu: /^Aspect ratio: /,
+  aspectItem: { '9:16': /^9:16(\s|$)/, '16:9': /^16:9(\s|$)/ },
   singleOutput: /^x1$/,
   resolution: { '360p': /^360p(\s|$)/, '720p': /^720p(\s|$)/ },
   lengthInput: /^Length$/,
@@ -155,13 +173,15 @@ const EN: FlowLabels = {
     extension_warning:
       /extensions? (that )?(modify|change|interfere)|extension.{0,50}(modif|interfer)|tiện ích.{0,30}(sửa|thay đổi)|(?:修改|更改|改动).{0,16}(?:网页|页面).{0,16}(?:扩展|插件)/i,
   },
-  failure: /generation failed|failed to generate|could ?n['’]?t generate|unable to generate|violat|against our polic|policies/i,
+  // A failed tile reads "warning Failed <reason>" (seen 08/12), the reason possibly Flow's unusual-activity notice.
+  failure: /generation failed|failed to generate|could ?n['’]?t generate|unable to generate|violat|against our polic|policies|^failed$|unusual activity/i,
   agentDone: /\b(I['’]ve|I have) (now )?(generated|created|finished)|\b(all|both) (\d+ |of the )?(images?|videos?) (are|have been) (generated|created|ready)|generated all/i,
   agentError: /something went wrong|an error occurred|(I can['’]?not|I can['’]t|I couldn['’]t|I was unable to|I'm unable to) (generate|create|complete|find)/i,
   creditCost: /(\d+)\s*credits?\b/i,
   outOfCredits: /You['’]re out of (Google )?Flow credits/i,
   percent: /\b(\d{1,3})\s?%/,
   pickerCharactersTab: /^(accessibility_new )?Characters$/,
+  pickerAllTab: /^(dashboard )?All$/,
   addMediaConfirm: /^Add media$/,
   character: {
     page: /\/project\/[0-9a-f-]{36}\/character(?:\/([^/?#]+))?\/?$/,

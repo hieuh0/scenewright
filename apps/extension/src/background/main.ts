@@ -1,5 +1,14 @@
-import type { ExtensionMessage, QueuePause, ServerMessage } from '@scenewright/shared';
-import type { BackgroundRequest, ContentRequest, FetchUploadResponse, LocateResponse, RealClickTarget, UnitIds } from '../runtime-messages.js';
+import { FLOW_HOME_URL, type ExtensionMessage, type QueuePause, type ServerMessage } from '@scenewright/shared';
+import type {
+  BackgroundRequest,
+  ContentRequest,
+  FetchUploadResponse,
+  LocateResponse,
+  PopupActionResponse,
+  PopupRequest,
+  RealClickTarget,
+  UnitIds,
+} from '../runtime-messages.js';
 import { isRunnable } from '../runtime-messages.js';
 import { chromeDebugger, guardInput, pressEnter, withInputDebugger } from './cdp-input.js';
 import { DownloadWatcher } from './downloads.js';
@@ -8,6 +17,7 @@ import { UNREACHABLE, disconnectBadge } from './pairing-hint.js';
 import { refusalEndsWork } from './refusal.js';
 import { SelfCheckPoller, runSelfCheckInTab, type TabsApi } from './self-check-poller.js';
 import { ServerLink } from './server-link.js';
+import { summarizeWork, type Connection, type PopupStatus } from './status.js';
 import { WorkTracker } from './work-tracker.js';
 
 declare const __SCENEWRIGHT_BUILD__: string;
@@ -27,6 +37,10 @@ let lastPointer: Point | null = null;
 let selfCheck: SelfCheckPoller | null = null;
 let serverBaseUrl: string | null = null;
 let closeProbe = 0;
+let serverPort = DEFAULT_PORT;
+/** What the popup shows: the server link's state and the queue's pause as the server last told it. */
+let connection: Connection = 'connecting';
+let queuePause: QueuePause | null = null;
 
 function send(message: ExtensionMessage): void {
   link?.send(message);
@@ -35,6 +49,7 @@ function send(message: ExtensionMessage): void {
 async function setBadge(text: string, color: string, title: string): Promise<void> {
   await chrome.action.setBadgeText({ text });
   await chrome.action.setBadgeBackgroundColor({ color });
+  await chrome.action.setBadgeTextColor({ color: '#ffffff' });
   await chrome.action.setTitle({ title });
 }
 
@@ -71,12 +86,16 @@ const work = new WorkTracker({
 function onServerMessage(message: ServerMessage): void {
   switch (message.type) {
     case 'welcome':
+      connection = 'connected';
+      queuePause = message.pause.paused ? message.pause : null;
       void (message.pause.paused ? notifyPause(message.pause) : setBadge('', '#000000', 'Scenewright: connected'));
       return;
     case 'queue.paused':
+      queuePause = message.pause.paused ? message.pause : null;
       void notifyPause(message.pause);
       return;
     case 'queue.resumed':
+      queuePause = null;
       void setBadge('', '#000000', 'Scenewright: connected');
       return;
     case 'extension.reload':
@@ -95,7 +114,7 @@ function onServerMessage(message: ServerMessage): void {
       if (refusalEndsWork(message)) endRefused({ job_id: null, batch_id: message.batch_id });
       return;
     case 'abort':
-      void abortUnit({ job_id: message.job_id, batch_id: message.batch_id });
+      void abortUnit({ job_id: message.job_id, batch_id: message.batch_id, collect_id: message.collect_id ?? null });
       return;
     default:
       if (isRunnable(message)) void work.assign(message);
@@ -131,6 +150,7 @@ function onServerClose(): void {
   const held = work.ids();
   if (held) void abortUnit(held);
   selfCheck?.stop();
+  connection = UNREACHABLE.state;
   void setBadge(UNREACHABLE.text, UNREACHABLE.color, UNREACHABLE.title);
   void explainDisconnect();
 }
@@ -142,6 +162,7 @@ async function explainDisconnect(): Promise<void> {
   const badge = await disconnectBadge({ baseUrl: serverBaseUrl, extensionId: chrome.runtime.id, fetch: (input, init) => fetch(input, init) });
   // A newer close, or a reconnect, owns the badge now.
   if (probe !== closeProbe || link?.open) return;
+  connection = badge.state;
   await setBadge(badge.text, badge.color, badge.title);
 }
 
@@ -245,8 +266,67 @@ async function handleContent(request: ContentRequest, sender: chrome.runtime.Mes
   }
 }
 
-chrome.runtime.onMessage.addListener((request: ContentRequest, sender, sendResponse) => {
-  handleContent(request, sender).then(sendResponse, (error: unknown) => sendResponse({ ok: false, error: String(error) }));
+async function popupStatus(): Promise<PopupStatus> {
+  const held = work.message;
+  const flowTabs = await chrome.tabs.query({ url: 'https://flow.google.com/*' });
+  return {
+    version: VERSION,
+    port: serverPort,
+    extension_id: chrome.runtime.id,
+    connection,
+    pause: queuePause,
+    work: held ? summarizeWork(held) : null,
+    work_tab_id: work.tabId,
+    flow_tab_open: flowTabs.length > 0,
+  };
+}
+
+async function focusTab(tab: chrome.tabs.Tab): Promise<void> {
+  if (tab.id === undefined) return;
+  await chrome.tabs.update(tab.id, { active: true });
+  await chrome.windows.update(tab.windowId, { focused: true });
+}
+
+async function handlePopup(request: PopupRequest): Promise<PopupStatus | PopupActionResponse> {
+  switch (request.kind) {
+    case 'popup-status':
+      return popupStatus();
+    case 'popup-show-flow': {
+      const tabId = work.tabId;
+      const tab = tabId !== null ? await chrome.tabs.get(tabId).catch(() => undefined) : await findFlowTab(null);
+      if (tab) await focusTab(tab);
+      else await chrome.tabs.create({ url: FLOW_HOME_URL });
+      return { ok: true };
+    }
+    case 'popup-open-dashboard':
+      if (!serverBaseUrl) return { ok: false, error: 'the server address is not known yet' };
+      await chrome.tabs.create({ url: `${serverBaseUrl}/` });
+      return { ok: true };
+    case 'popup-set-port': {
+      const port = request.port;
+      if (!Number.isInteger(port) || port < 1024 || port > 65535) return { ok: false, error: 'Use a port between 1024 and 65535.' };
+      // A reload cuts off the run in the Flow tab: never while work is held.
+      if (work.message) return { ok: false, error: 'Scenewright is working in Flow. Change the port when it is idle.' };
+      await chrome.storage.local.set({ serverPort: port });
+      // Answer first: the reload closes the popup's message channel.
+      setTimeout(() => chrome.runtime.reload(), 100);
+      return { ok: true };
+    }
+  }
+}
+
+/** A message from this extension's own popup page (content scripts always come with a tab). */
+const fromPopup = (sender: chrome.runtime.MessageSender) =>
+  sender.id === chrome.runtime.id && !sender.tab && sender.url?.startsWith(chrome.runtime.getURL('popup.html')) === true;
+
+chrome.runtime.onMessage.addListener((request: ContentRequest | PopupRequest, sender, sendResponse) => {
+  if (fromPopup(sender)) {
+    if (!request.kind.startsWith('popup-')) return false;
+    handlePopup(request as PopupRequest).then(sendResponse, (error: unknown) => sendResponse({ ok: false, error: String(error) }));
+    return true;
+  }
+  if (request.kind.startsWith('popup-')) return false;
+  handleContent(request as ContentRequest, sender).then(sendResponse, (error: unknown) => sendResponse({ ok: false, error: String(error) }));
   return true;
 });
 
@@ -278,6 +358,7 @@ async function start(): Promise<void> {
   await reloadFlowTabsAfterUpdate().catch(() => undefined);
   const stored = await chrome.storage.local.get('serverPort');
   const port = Number(stored.serverPort) || DEFAULT_PORT;
+  serverPort = port;
   serverBaseUrl = `http://127.0.0.1:${port}`;
   selfCheck = new SelfCheckPoller({
     baseUrl: serverBaseUrl,

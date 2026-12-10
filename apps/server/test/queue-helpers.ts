@@ -38,7 +38,11 @@ export interface QueueTestEnv {
   cleanup: () => Promise<void>;
 }
 
-/** App with an in-memory database, a temp output folder and a temp "Chrome downloads" folder. */
+/**
+ * App with an in-memory database, a temp output folder and a temp "Chrome
+ * downloads" folder. One job renders at a time (`max_in_flight: 1`) unless
+ * `config` says otherwise.
+ */
 export async function createQueueTestEnv(config: Record<string, unknown> = {}): Promise<QueueTestEnv> {
   const root = mkdtempSync(join(tmpdir(), 'sw-queue-'));
   const downloads = join(root, 'downloads');
@@ -58,6 +62,7 @@ export async function createQueueTestEnv(config: Record<string, unknown> = {}): 
         max_delay_s: 0,
         download_roots: [downloads],
         credit_cost_estimates: { 'Nano Banana Pro': 0 },
+        max_in_flight: 1,
         ...config,
       },
     }),

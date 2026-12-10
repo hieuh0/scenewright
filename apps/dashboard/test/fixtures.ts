@@ -48,11 +48,12 @@ export function queueStatus(over: Partial<QueueStatus> = {}): QueueStatus {
     pause: { paused: false, reason: null, detail: null, job_id: null, batch_id: null, at: null },
     config: {
       min_delay_s: 20, max_delay_s: 45, max_credits_per_job: 20, max_credits_per_batch: 200, credit_cost_estimates: {}, batch_size: 10, verification: 'text',
-      agent_timeout_s: 900, job_timeout_s: 600, lease_ttl_s: 120, ui_language: 'en', download_roots: ['/Users/me/Downloads'],
+      agent_timeout_s: 900, job_timeout_s: 600, max_in_flight: 4, lease_ttl_s: 120, ui_language: 'en', download_roots: ['/Users/me/Downloads'],
     },
     extension_connected: true,
     active: null,
     next_dispatch_at: null,
+    in_flight: [],
     counts: {},
     ...over,
   };

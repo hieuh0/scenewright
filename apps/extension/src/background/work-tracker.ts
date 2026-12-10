@@ -50,14 +50,24 @@ const TERMINAL = new Set([
   'warning',
 ]);
 
-function endsUnit(message: ExtensionMessage): boolean {
+/**
+ * Does `message` end the held unit `held`? A collect pass ends only with
+ * `collect.done`: each job it finds is reported on the way. A hand-off job
+ * ends once Flow took its submit; its result is collected later.
+ */
+function endsUnit(held: RunnableMessage, message: ExtensionMessage): boolean {
+  if (held.type === 'jobs.collect') return message.type === 'collect.done';
+  // A batch keeps running after one job's download; it ends with batch.done or batch.failed.
+  if (held.type === 'batch.download' && message.type.startsWith('job.')) return false;
   if (TERMINAL.has(message.type)) return true;
+  if (message.type === 'job.submitted' && held.type === 'job.assign' && held.job.handoff === true) return true;
   return (message.type === 'job.submitted' || message.type === 'batch.sent') && !message.accepted;
 }
 
 function projectUrl(message: RunnableMessage): string | null {
   if (message.type === 'job.assign' || message.type === 'job.reconcile') return message.job.flow_project_url;
   if (message.type === 'batch.assign' || message.type === 'batch.reconcile') return message.batch.flow_project_url;
+  if (message.type === 'jobs.collect') return message.collect.flow_project_url;
   return null;
 }
 
@@ -127,9 +137,7 @@ export class WorkTracker {
    */
   endIf(tabId: number, doc: string, message: ExtensionMessage): boolean {
     const work = this.work;
-    if (!work || !endsUnit(message)) return false;
-    // A batch keeps running after one job's download; it ends with batch.done or batch.failed.
-    if (work.message.type === 'batch.download' && message.type.startsWith('job.')) return false;
+    if (!work || !endsUnit(work.message, message)) return false;
     if (!this.runs(tabId, doc, messageIds(message))) return false;
     this.work = null;
     return true;

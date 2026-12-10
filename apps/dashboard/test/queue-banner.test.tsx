@@ -55,6 +55,26 @@ describe('paused queue banner', () => {
     renderApp(<><QueueBanner /><QueueSummary /></>);
     expect(await screen.findByText('queue running')).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByText(/rendering in Flow/)).toBeNull();
+  });
+});
+
+describe('jobs rendering in Flow', () => {
+  it('lists each one with its progress, and nothing when none renders', async () => {
+    mockApi({
+      'GET /queue': () =>
+        queueStatus({
+          in_flight: [
+            { job_id: 'aaaaaaaa-1111', submitted_at: '2026-12-07T01:00:00.000Z', percent: 40 },
+            { job_id: 'bbbbbbbb-2222', submitted_at: '2026-12-07T01:00:20.000Z', percent: null },
+          ],
+        }),
+      'GET /jobs': () => [],
+    });
+    renderApp(<QueueSummary />);
+    expect(await screen.findByText('rendering in Flow (2/4):')).toBeTruthy();
+    expect(screen.getByText('aaaaaaaa 40%')).toBeTruthy();
+    expect(screen.getByText('bbbbbbbb …')).toBeTruthy();
   });
 });
 

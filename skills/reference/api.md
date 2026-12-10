@@ -21,7 +21,9 @@ Conventions:
   `<project-slug>_<id8>/` per project). `*_url` fields on scenes and entities
   hold those local paths. Nothing expires, so nothing needs refreshing.
 - Generation never happens in the HTTP call. Pipelines queue jobs (HTTP 202);
-  the browser extension runs them in the visible Flow tab one unit at a time.
+  the browser extension works them in the visible Flow tab one click at a time;
+  up to `max_in_flight` (default 4) `image`, `i2v`, `r2v` or `t2v` click jobs of
+  one project render in Flow at once. Every other job runs alone.
   Watch progress with `GET /queue`, `GET /jobs?project_id=<PID>` and the scene
   or entity status fields.
 
@@ -30,13 +32,13 @@ Conventions:
 | Method and path | Purpose |
 |---|---|
 | `GET /health` | Liveness, database included |
-| `GET /queue` | Pause state, `extension_connected`, active work, `next_dispatch_at`, job counts |
+| `GET /queue` | Pause state, `extension_connected`, active work (`job`, `batch` or `collect`), `next_dispatch_at` (the pause between submits, or until a job whose prompt overlaps a cancelled or timed-out one may go: up to 15 minutes), `in_flight` (jobs rendering in Flow: `job_id`, `submitted_at`, `percent`), job counts |
 | `POST /queue/pause` | `{"detail": "why"}` stops new work (work already in Flow finishes) |
 | `POST /queue/resume` | `{"confirm": true}`; only a person resumes after a Flow warning |
-| `GET /queue/config` / `PATCH /queue/config` | `min_delay_s`, `max_delay_s`, `max_credits_per_job`, `max_credits_per_batch`, `credit_cost_estimates` (by model label), `batch_size` (1-10), `verification` (`text`, `text+vision`, `off`), `agent_timeout_s`, `job_timeout_s`, `lease_ttl_s`, `ui_language`, `download_roots` |
+| `GET /queue/config` / `PATCH /queue/config` | `min_delay_s`, `max_delay_s`, `max_credits_per_job`, `max_credits_per_batch` (one Flow Agent batch, and all click jobs rendering at once), `credit_cost_estimates` (by model label), `batch_size` (1-10), `verification` (`text`, `text+vision`, `off`), `agent_timeout_s`, `job_timeout_s`, `max_in_flight` (1-4, default 4: click jobs rendering at once; 1 holds the tab from click to download), `lease_ttl_s`, `ui_language`, `download_roots` |
 | `GET /jobs?status=&project_id=&limit=` | Queue jobs with `driver`, `status`, `error_code`, `media_id`, `flow_title`, `output_path` |
 | `GET /jobs/:id` | One job |
-| `POST /jobs/:id/cancel` | Cancel a job that Flow does not have yet (409 once submitted: it will be reconciled) |
+| `POST /jobs/:id/cancel` | Cancel a job that Flow does not have yet, or stop waiting for one rendering in Flow (`in_flight`; its result stays in Flow). 409 for a submitted job that is being reconciled |
 | `POST /jobs/:id/retry` | `{"driver": "click"}` (default) or `{"driver": "agent"}` for image jobs; a person decides to retry a FAILED or CANCELLED job |
 | `POST /jobs/:id/reconcile` | A failed job that already reached Flow (submit intent recorded): look for its result on Flow and download it instead of generating again. 409 for a job sent in a batch (use its batch) or never submitted |
 | `GET /batches` / `GET /batches/:id` | Flow Agent batches with their message, verification and jobs |

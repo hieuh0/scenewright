@@ -285,6 +285,53 @@ describe('the work held by the background', () => {
     expect(h.tracker.endIf(TAB, 'doc-1', { type: 'batch.done', batch_id: 'batch-1' })).toBe(true);
   });
 
+  it('runs a collect pass through its per-job downloads until its own collect.done, and heartbeats for it', async () => {
+    const h = harness();
+    const collect = (id: string): RunnableMessage => ({
+      type: 'jobs.collect',
+      collect: { collect_id: id, flow_project_url: PROJECT, ui_language: 'en', budget_s: 120, items: [{ job_id: 'job-1', kind: 'image', prompt: 'A fox', characters: [], known_media_ids: [] }], skip_ids: [] },
+    });
+    await h.tracker.assign(collect('c-1'));
+    expect(h.delivered[0]).toMatchObject({ tabId: TAB, request: { kind: 'run', message: { type: 'jobs.collect' } } });
+    expect(h.tracker.heartbeat()).toEqual({ type: 'heartbeat', job_id: null, batch_id: null, collect_id: 'c-1' });
+    expect(h.tracker.runs(TAB, 'doc-1', { job_id: null, batch_id: null, collect_id: 'c-1' })).toBe(true);
+    const media: ObservedMedia = { media_id: '00000000-0000-4000-8000-000000000001', title: null, prompt: 'A fox', ingredient_count: 0, width: 768, height: 1376, status: 'ready', failure_text: null };
+    expect(h.tracker.endIf(TAB, 'doc-1', { type: 'job.downloaded', job_id: 'job-1', media, file_path: '/tmp/x.png' })).toBe(false);
+    expect(h.tracker.endIf(TAB, 'doc-1', { type: 'job.failed', job_id: 'job-1', code: 'FLOW_REJECTED', message: 'x', failure_text: null })).toBe(false);
+
+    // A later pass replaces it: a late collect.done of the earlier one does not end the new one.
+    await h.tracker.assign(collect('c-2'));
+    expect(h.tracker.endIf(TAB, 'doc-1', { type: 'collect.done', collect_id: 'c-1', matched_ids: [], unmatched_ids: [] })).toBe(false);
+    expect(h.tracker.endIf(TAB, 'doc-2', { type: 'collect.done', collect_id: 'c-2', matched_ids: [], unmatched_ids: [] })).toBe(false);
+    expect(h.tracker.endIf(TAB, 'doc-1', { type: 'collect.done', collect_id: 'c-2', matched_ids: [], unmatched_ids: [] })).toBe(true);
+    expect(h.tracker.heartbeat()).toBeNull();
+  });
+
+  it('reports a lost collect pass by its collect id, and an abort for it forgets it', async () => {
+    const h = harness();
+    await h.tracker.assign({
+      type: 'jobs.collect',
+      collect: { collect_id: 'c-1', flow_project_url: PROJECT, ui_language: 'en', budget_s: 120, items: [{ job_id: 'job-1', kind: 'image', prompt: 'A fox', characters: [], known_media_ids: [] }], skip_ids: [] },
+    });
+    h.tracker.onTabRemoved(TAB);
+    expect(h.server).toEqual([{ type: 'work.lost', job_id: null, batch_id: null, collect_id: 'c-1', reason: 'tab_closed' }]);
+    await h.tracker.assign({
+      type: 'jobs.collect',
+      collect: { collect_id: 'c-2', flow_project_url: PROJECT, ui_language: 'en', budget_s: 120, items: [{ job_id: 'job-1', kind: 'image', prompt: 'A fox', characters: [], known_media_ids: [] }], skip_ids: [] },
+    });
+    expect(h.tracker.clearIf({ job_id: null, batch_id: null, collect_id: 'c-1' })).toBe(false);
+    expect(h.tracker.clearIf({ job_id: null, batch_id: null, collect_id: 'c-2' })).toBe(true);
+  });
+
+  it('ends a hand-off job once Flow took its submit, and a normal job only at its result', async () => {
+    const h = harness();
+    await h.tracker.assign({ type: 'job.assign', job: { ...assign.job, handoff: true } });
+    expect(h.tracker.endIf(TAB, 'doc-1', { type: 'job.submitted', job_id: 'job-1', accepted: true })).toBe(true);
+    await h.tracker.assign(assign);
+    expect(h.tracker.endIf(TAB, 'doc-1', { type: 'job.submitted', job_id: 'job-1', accepted: true })).toBe(false);
+    expect(h.tracker.endIf(TAB, 'doc-1', { type: 'job.submitted', job_id: 'job-1', accepted: false })).toBe(true);
+  });
+
   it('forgets only the named unit', async () => {
     const h = harness();
     await h.tracker.assign(assign);

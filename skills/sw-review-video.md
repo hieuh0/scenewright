@@ -208,8 +208,8 @@ Regenerating spends Flow credits: confirm with the user before you queue anythin
 
 Before queuing: `GET /queue` must show `extension_connected: true` and `pause.paused: false`, the
 project must be linked to its Flow project (`GET /projects/<PID>/flow-project`), and the Flow project
-tab must be open. Pipelines answer 202 `{queued, skipped}`; the extension runs one job at a time in
-the visible Flow tab with 20-45 s gaps. Check `GET /queue`, `GET /jobs?project_id=<PID>` and the
+tab must be open. Pipelines answer 202 `{queued, skipped}`; the extension clicks one job at a time in
+the visible Flow tab with 20-45 s gaps between submits, and up to 4 videos render at once. Check `GET /queue`, `GET /jobs?project_id=<PID>` and the
 scene's status fields every 30-60 s; never write polling loops. If Flow shows a warning, the queue
 pauses and only the user resumes it (`scenewright queue resume`) after checking the Flow tab.
 

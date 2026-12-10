@@ -1,9 +1,13 @@
-import type { ClickJobSpec, JobErrorCode, ObservedMedia } from '@scenewright/shared';
+import type { ClickJobSpec, JobErrorCode, ObservedMedia, ProviderJobKind } from '@scenewright/shared';
 import { FlowUiError, ResultGoneError, type FlowPage } from '../flow/flow-page.js';
-import { mentionedNames, promptAsShown } from '@scenewright/shared';
+import { mentionedNames, promptForms } from '@scenewright/shared';
 import { runCharacterJob } from './character-driver.js';
 import { runFlowProjectJob } from './project-driver.js';
 import { ensureProjectGrid, failureFor, guard, Stopped, type DriverHost } from './driver-host.js';
+import { heldTiles, trackTile } from './tile-tracker.js';
+
+/** How long after a submit Flow takes to show the new tile (about 0.8 s, seen 08/12). */
+const TILE_TIMEOUT_MS = 5000;
 
 const ACCEPT_TIMEOUT_MS = 8000;
 const POLL_MS = 3000;
@@ -47,7 +51,7 @@ async function applySettings(run: JobRun): Promise<{ cost: number | null; label:
     } else {
       await page.choose(labels.mode.image, 'Image mode');
     }
-    await page.choose(labels.aspect[spec.aspect], `Aspect ${spec.aspect}`);
+    await page.chooseAspect(spec.aspect);
     await page.choose(labels.singleOutput, 'One output');
     // The model first: it decides the lengths the length slider offers.
     if (spec.model_label) await page.chooseModel(spec.model_label);
@@ -97,24 +101,41 @@ async function attachInputs(run: JobRun): Promise<void> {
   }
 }
 
-/** Download a finished result through Flow's menu and report it. */
+/**
+ * Download the finished result whose detail page is open, through Flow's own
+ * menu, and report it for `job`. Ends back on the project grid. Shared by the
+ * click driver and collect passes; a pass names itself in `from`.
+ */
+export async function takeResult(
+  page: FlowPage,
+  host: DriverHost,
+  job: { job_id: string; kind: ProviderJobKind },
+  media: ObservedMedia,
+  projectUrl: string,
+  from: { collect_id?: string } = {},
+): Promise<void> {
+  // Download from the detail page when it offers one (a video cannot be reopened by its edit id).
+  if (!page.canDownloadHere()) await page.backToGrid(projectUrl);
+  const kind = VIDEO_KINDS.has(job.kind) ? 'video' : 'image';
+  const result = await host.download(kind, () => page.startDownload(media.media_id, kind, () => host.realClick('download')), DOWNLOAD_TIMEOUT_MS);
+  if (result.ok) host.send({ type: 'job.downloaded', job_id: job.job_id, ...from, media, file_path: result.path });
+  else {
+    const message = `Generated as ${media.media_id} but the download failed: ${result.error}`;
+    host.send({ type: 'job.failed', job_id: job.job_id, ...from, code: 'DOWNLOAD_FAILED', message, failure_text: null });
+  }
+  await page.backToGrid(projectUrl);
+}
+
+/** Report this job's result, whose detail page is open; ends back on the project grid. */
 async function deliver(run: JobRun, media: ObservedMedia): Promise<void> {
   const { page, host, spec } = run;
-  if (media.status === 'failed') {
-    run.fail('FLOW_REJECTED', 'Flow reported the generation as failed', media.failure_text);
+  if (media.status === 'failed' || spec.kind === 'upload') {
+    if (media.status === 'failed') run.fail('FLOW_REJECTED', 'Flow reported the generation as failed', media.failure_text);
+    else host.send({ type: 'job.uploaded', job_id: spec.job_id, media });
+    await page.backToGrid(spec.flow_project_url);
     return;
   }
-  if (spec.kind === 'upload') {
-    host.send({ type: 'job.uploaded', job_id: spec.job_id, media });
-    return;
-  }
-  const kind = VIDEO_KINDS.has(spec.kind) ? 'video' : 'image';
-  const result = await host.download(kind, () => page.startDownload(media.media_id, kind, () => host.realClick('download')), DOWNLOAD_TIMEOUT_MS);
-  if (!result.ok) {
-    run.fail('DOWNLOAD_FAILED', `Generated as ${media.media_id} but the download failed: ${result.error}`);
-    return;
-  }
-  host.send({ type: 'job.downloaded', job_id: spec.job_id, media, file_path: result.path });
+  await takeResult(page, host, spec, media, spec.flow_project_url);
 }
 
 /**
@@ -147,12 +168,9 @@ async function watchForResult(run: JobRun, known: readonly string[], failuresBef
       }
       // Flow may show a mention as its name: accept the prompt either way.
       const characters = spec.ingredients.filter((ref) => ref.character).map((ref) => ref.title);
-      const media = page.readDetail(spec.prompt ? [spec.prompt, promptAsShown(spec.prompt, characters)] : []);
+      const media = page.readDetail(spec.prompt ? promptForms(spec.prompt, characters) : []);
       if (spec.kind === 'upload' || media.prompt !== null) {
-        // Download from the detail page when it offers one (a video cannot be reopened by its edit id).
-        if (!page.canDownloadHere()) await page.backToGrid(spec.flow_project_url);
         await deliver(run, media);
-        await page.backToGrid(spec.flow_project_url);
         return 'delivered';
       }
       await page.backToGrid(spec.flow_project_url);
@@ -199,7 +217,8 @@ async function runUpload(run: JobRun): Promise<void> {
  * settings, attachments, prompt), get the server to record the submit intent
  * and check the credit ceiling, click Generate once with a real click,
  * confirm Flow took it (prompt box clears), then find, verify and download
- * the result. Nothing here retries a submit.
+ * the result; a `handoff` job stops once Flow took it. Nothing here retries
+ * a submit.
  */
 export async function runClickJob(page: FlowPage, host: DriverHost, spec: ClickJobSpec): Promise<void> {
   if (spec.kind === 'character') return runCharacterJob(page, host, spec);
@@ -252,8 +271,17 @@ export async function runClickJob(page: FlowPage, host: DriverHost, spec: ClickJ
         return false;
       }
     }, ACCEPT_TIMEOUT_MS);
+    if (accepted && spec.handoff === true) {
+      // Keep the tile this submit made: a collect pass takes the result from it, whatever tiles come after.
+      const characters = spec.ingredients.filter((ref) => ref.character).map((ref) => ref.title);
+      const prompts = promptForms(spec.prompt, characters);
+      const tile = await page.waitFor(() => page.renderingTileFor(prompts, heldTiles()), TILE_TIMEOUT_MS, 200);
+      if (tile) trackTile(spec.job_id, tile, prompts);
+      else console.info('[Scenewright] no rendering tile labelled with the prompt after the submit; its result will be matched by prompt', spec.job_id);
+    }
     host.send({ type: 'job.submitted', job_id: spec.job_id, accepted: accepted === true });
-    if (!accepted) return;
+    // A hand-off job ends here: it renders in Flow while the tab moves on, and a collect pass takes its result.
+    if (!accepted || spec.handoff === true) return;
     if (spec.kind === 'edit_image') await page.backToGrid(spec.flow_project_url);
     if ((await watchForResult(run, known, failures)) === 'timeout') {
       run.fail('TIMEOUT', `No result within ${spec.timeout_s}s; it may still appear in Flow`);

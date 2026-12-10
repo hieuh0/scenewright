@@ -18,6 +18,12 @@ export interface Media {
   height: number;
   ingredients: number;
   failed?: string;
+  /** Still rendering: the tile shows this percentage and no picture. */
+  rendering?: number;
+  /** Rejected: the tile holds Flow's error tile, whose text (`failed`) names no failure word (seen 09/12). */
+  errorTile?: boolean;
+  /** A video result: the picker lists it as "<title> Video", an image as "<title> Image". */
+  video?: boolean;
 }
 
 let counter = 0;
@@ -42,6 +48,8 @@ export class FakeFlow {
   media: Media[];
   readonly log: string[] = [];
   readonly downloads: string[] = [];
+  /** Results whose detail page was opened, in order. */
+  readonly opened: string[] = [];
   submissions: { prompt: string; settings: Record<string, string>; attached: string[]; length: string; model: string }[] = [];
   agentMessages: string[] = [];
   /** Flow characters of the project, listed under the picker's Characters tab. */
@@ -51,7 +59,34 @@ export class FakeFlow {
   pending: { at: number; make: () => void }[] = [];
   now = 0;
   /** What the next generation produces. */
-  behaviour: { delayMs: number; fail?: string; restrictAfterSubmit?: string; agentSkip?: number[]; agentExtra?: string; agentReply?: string } = {
+  behaviour: {
+    delayMs: number;
+    fail?: string;
+    restrictAfterSubmit?: string;
+    agentSkip?: number[];
+    agentExtra?: string;
+    agentReply?: string;
+    /** Render time of each next submit in turn (then `delayMs`): several generations render at once. */
+    delays?: number[];
+    /** Failure text by prompt, for generations that fail while others succeed. */
+    failPrompts?: Record<string, string>;
+    /** Prompts whose failure Flow shows as an error tile (seen 09/12) instead of "warning Failed …". */
+    errorTilePrompts?: string[];
+    /** Show a rendering tile (a percentage, no picture) at the top of the grid right after a submit, like Flow. */
+    renderingTiles?: boolean;
+    /**
+     * Draw results as Flow's grid tiles (seen 08/12): a rendering tile is
+     * labelled with the prompt and shows a percentage over a blurred picture;
+     * when done the same element gets the media id and a short title.
+     */
+    tileLayout?: boolean;
+    /** With `tileLayout`: done tiles are video tiles, with no media id on the page (seen 04/12). */
+    videoTiles?: boolean;
+    /** Put a space after each mention chip, as Flow does (seen 10/12). */
+    mentionSpace?: boolean;
+    /** Name picker options "<title> Image" / "<title> Video", as Flow's All tab does. */
+    pickerKinds?: boolean;
+  } = {
     delayMs: 30_000,
   };
 
@@ -110,20 +145,58 @@ export class FakeFlow {
       </div>
       <aside id="agent" hidden>
         <button aria-label="Open session history"></button>
+        <button id="agent-close" aria-label="Close" hidden></button>
         <div id="agent-log" role="log"></div>
         <div id="agent-box" role="textbox" contenteditable="true" aria-label="Describe your goal"></div>
       </aside>
-      <div id="picker" hidden><div><button role="tab">image Images</button><button id="tab-chars" role="tab">accessibility_new Characters</button></div><input aria-label="Search assets"><div id="options" role="listbox" aria-label="Asset list"></div><button id="add" aria-label="Add to prompt" hidden></button></div>
+      <div id="picker" hidden><div><button id="tab-all" role="tab" aria-selected="true">dashboard All</button><button role="tab">image Images</button><button id="tab-chars" role="tab" aria-selected="false">accessibility_new Characters</button></div><input aria-label="Search assets"><div id="options" role="listbox" aria-label="Asset list"></div><button id="add" aria-label="Add to prompt" hidden></button></div>
       <div id="menu" role="menu" hidden></div>
       <div id="notice"></div>`;
     this.renderGrid();
     this.wire();
   }
 
+  private tileInner(m: Media): string {
+    if (m.rendering !== undefined) return `<img alt="Generating"><span>${m.rendering}%</span>`;
+    if (m.errorTile) return `<flow-error-tile><div><span>${m.failed ?? ''}</span></div></flow-error-tile>`;
+    if (m.failed) return `<span>warning</span><span>Failed</span><span>${m.failed}</span><button aria-label="refresh">refresh</button>`;
+    if (this.behaviour.videoTiles) return `<img data-fake-id="${m.id}" alt="Generated video thumbnail" width="${m.width}" height="${m.height}"><button aria-label="More options" data-media="${m.id}"></button>`;
+    return `<img data-media-id="${m.id}" alt="${m.title}" width="${m.width}" height="${m.height}"><button aria-label="More options" data-media="${m.id}"></button>`;
+  }
+
+  private tileHtml(m: Media): string {
+    const label = m.rendering !== undefined ? m.prompt : m.title;
+    return `<flow-grid-tile-container data-fake="${m.id}" aria-label="${label}">${this.tileInner(m)}</flow-grid-tile-container>`;
+  }
+
+  /** A new project opens with the Agent as a side panel and no Flow Agent toggle (seen 09/12). */
+  openAgentSidePanel(): void {
+    this.$('#agent').hidden = false;
+    this.$('#agent-close').hidden = false;
+    this.$('#agent-toggle').hidden = true;
+    this.$('#agent-toggle').setAttribute('aria-pressed', 'true');
+    this.$('#box').hidden = true;
+  }
+
+  /** Draw the whole grid again (new elements), as Flow may after a navigation. */
+  redrawGrid(): void {
+    this.refreshGrid();
+  }
+
   private renderGrid(): void {
+    if (this.behaviour.tileLayout) {
+      this.$('#grid').innerHTML = this.media.map((m) => this.tileHtml(m)).join('');
+      return;
+    }
     this.$('#grid').innerHTML = this.media
-      .map(
-        (m) => `<div class="tile">
+      .map((m) =>
+        m.rendering !== undefined
+          ? `<div class="tile"><a href="/project/${PROJECT_ID}/edit/${m.id}"><span>${m.rendering}%</span></a>
+          <button aria-label="More options" data-media="${m.id}"></button></div>`
+          : m.failed && this.behaviour.renderingTiles
+            ? `<div class="tile"><a href="/project/${PROJECT_ID}/edit/${m.id}"><span>${m.failed}</span></a>
+          <button aria-label="More options" data-media="${m.id}"></button></div>`
+            : `<div class="tile">
           <a href="/project/${PROJECT_ID}/edit/${m.id}"><img alt="Tile displaying a user's image" width="${m.width}" height="${m.height}"></a>
           ${m.failed ? `<span>${m.failed}</span>` : ''}
           <button aria-label="More options" data-media="${m.id}"></button></div>`,
@@ -169,11 +242,19 @@ export class FakeFlow {
       }),
     );
     this.$('#agent-toggle').addEventListener('click', () => {
-      const open = this.$('#agent').hidden;
+      const open = this.$('#agent-toggle').getAttribute('aria-pressed') !== 'true';
       this.log.push(open ? 'agent-open' : 'agent-close');
       this.$('#agent').hidden = !open;
       this.$('#agent-toggle').setAttribute('aria-pressed', String(open));
       this.$('#box').hidden = open; // the agent chat takes over the prompt label
+    });
+    this.$('#agent-close').addEventListener('click', () => {
+      // Closing the side panel leaves the Agent on in the composer, with its toggle back (seen 09/12).
+      this.log.push('agent-side-close');
+      this.$('#agent').hidden = true;
+      this.$('#agent-close').hidden = true;
+      this.$('#agent-toggle').hidden = false;
+      this.$('#agent-toggle').setAttribute('aria-pressed', 'true');
     });
     this.$('#box').addEventListener('input', () => {
       this.$<HTMLButtonElement>('#submit').disabled = !this.$('#box').textContent?.trim();
@@ -192,12 +273,20 @@ export class FakeFlow {
         }),
       );
     };
+    // The picker reopens on the tab used last (seen 09/12).
+    const showTab = (tab: 'all' | 'chars') => {
+      this.$('#tab-all').setAttribute('aria-selected', String(tab === 'all'));
+      this.$('#tab-chars').setAttribute('aria-selected', String(tab === 'chars'));
+      const kind = (m: Media) => (this.behaviour.pickerKinds ? ` ${m.video ? 'Video' : 'Image'}` : '');
+      showOptions(tab === 'chars' ? this.characters.map((name) => `${name} Character`) : this.media.map((m) => `${m.title}${kind(m)}`));
+    };
     const openPicker = (slot: string) => {
       this.$('#picker').hidden = false;
       this.$('#picker').dataset.slot = slot;
-      showOptions(this.media.map((m) => m.title));
+      showTab(this.$('#tab-chars').getAttribute('aria-selected') === 'true' ? 'chars' : 'all');
     };
-    this.$('#tab-chars').addEventListener('click', () => showOptions(this.characters.map((name) => `${name} Character`)));
+    this.$('#tab-all').addEventListener('click', () => showTab('all'));
+    this.$('#tab-chars').addEventListener('click', () => showTab('chars'));
     doc.querySelector('[aria-label="Add ingredients to the prompt box"]')?.addEventListener('click', () => openPicker('ingredient'));
     this.$('#slot-start').addEventListener('click', () => openPicker('start'));
     this.$('#slot-end').addEventListener('click', () => openPicker('end'));
@@ -210,7 +299,7 @@ export class FakeFlow {
         const box = ['#box', '#agent-box'].map((id) => this.$(id)).find((el) => el.textContent?.endsWith('@')) ?? this.$('#box');
         const last = [...box.childNodes].reverse().find((node) => node.nodeType === 3 && node.textContent?.endsWith('@'));
         if (last) last.textContent = (last.textContent ?? '').slice(0, -1);
-        box.insertAdjacentHTML('beforeend', `<span data-mention-id="m-${choice}" contenteditable="false">${choice.replace(/ Character$/, '')}</span>`);
+        box.insertAdjacentHTML('beforeend', `<span data-mention-id="m-${choice}" contenteditable="false">${choice.replace(/ Character$/, '')}</span>${this.behaviour.mentionSpace ? ' ' : ''}`);
       }
       this.$('#chips').insertAdjacentHTML('beforeend', '<img alt="Ingredient image" width="40" height="40">');
       if (slot === 'start' || slot === 'end') this.$(`#slot-${slot}`).hidden = true;
@@ -219,9 +308,18 @@ export class FakeFlow {
     });
     doc.addEventListener('click', (event: MouseEvent) => {
       const target = event.target as HTMLElement;
+      const tilePicture = this.behaviour.tileLayout ? target.closest('flow-grid-tile-container img[data-media-id], flow-grid-tile-container img[data-fake-id]') : null;
+      if (tilePicture) {
+        const id = tilePicture.getAttribute('data-media-id') ?? tilePicture.getAttribute('data-fake-id') ?? '';
+        this.opened.push(id);
+        history.pushState({}, '', `/project/${PROJECT_ID}/edit/${id}`);
+        this.renderView();
+        return;
+      }
       const link = target.closest('a[href*="/edit/"]');
       if (link) {
         event.preventDefault();
+        this.opened.push(/\/edit\/([0-9a-f-]{36})/.exec(link.getAttribute('href') ?? '')?.[1] ?? '');
         history.pushState({}, '', link.getAttribute('href') ?? '');
         this.renderView();
         return;
@@ -269,14 +367,34 @@ export class FakeFlow {
     this.attached = [];
     this.$('#chips').innerHTML = '';
     if (this.behaviour.restrictAfterSubmit) this.$('#notice').textContent = this.behaviour.restrictAfterSubmit;
-    this.later(() =>
-      this.add({ prompt, title: `Result ${this.media.length}`, width: portrait ? 768 : 1376, height: portrait ? 1376 : 768, ingredients, ...(this.behaviour.fail ? { failed: this.behaviour.fail } : {}) }),
-    );
+    const delay = this.behaviour.delays?.shift() ?? this.behaviour.delayMs;
+    const fail = this.behaviour.failPrompts?.[prompt] ?? this.behaviour.fail;
+    const result = { prompt, title: `Result ${this.media.length}`, width: portrait ? 768 : 1376, height: portrait ? 1376 : 768, ingredients };
+    if (this.behaviour.renderingTiles) {
+      const tile = this.add({ ...result, rendering: 37 });
+      this.later(() => {
+        delete tile.rendering;
+        if (fail) tile.failed = fail;
+        if (fail && this.behaviour.errorTilePrompts?.includes(prompt)) tile.errorTile = true;
+        const element = this.behaviour.tileLayout ? this.doc.querySelector(`[data-fake="${tile.id}"]`) : null;
+        if (element) {
+          // Flow updates the tile in place.
+          element.setAttribute('aria-label', tile.title);
+          element.innerHTML = this.tileInner(tile);
+        } else {
+          this.refreshGrid();
+        }
+      }, delay);
+    } else {
+      this.later(() => this.add({ ...result, ...(fail ? { failed: fail } : {}) }), delay);
+    }
     void isDetail;
   }
 
   /** A real Enter in the Flow Agent chat. */
   realEnter(): void {
+    // A trusted Enter reaches the focused element; fakes that only trust real keys listen for this.
+    this.doc.activeElement?.dispatchEvent(new Event('real-enter'));
     const box = this.$('#agent-box');
     const message = box.innerText || box.textContent || '';
     if (this.$('#agent').hidden || !message.trim()) return;
@@ -296,18 +414,21 @@ export class FakeFlow {
   }
 
   add(media: Omit<Media, 'id'>): Media {
-    const item = { id: newId(), ...media };
+    const item: Media = { id: newId(), ...media };
     this.media.unshift(item);
-    if (this.$('#detail').hidden) this.renderGrid();
-    else {
-      this.renderGrid();
-      this.$('#grid').hidden = true;
-    }
+    if (this.behaviour.tileLayout) this.$('#grid').insertAdjacentHTML('afterbegin', this.tileHtml(item));
+    else this.refreshGrid();
     return item;
   }
 
-  private later(make: () => void): void {
-    this.pending.push({ at: this.now + this.behaviour.delayMs, make });
+  /** Draw the grid again, keeping it hidden while a detail page is open. */
+  private refreshGrid(): void {
+    this.renderGrid();
+    if (!this.$('#detail').hidden) this.$('#grid').hidden = true;
+  }
+
+  private later(make: () => void, delayMs = this.behaviour.delayMs): void {
+    this.pending.push({ at: this.now + delayMs, make });
   }
 
   /** Advance virtual time, firing due generations. */

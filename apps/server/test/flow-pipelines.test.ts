@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Entity, Project, QueueJob, Scene } from '@scenewright/shared';
 import { classifyFlowFailure, promptFixGuidance } from '../src/pipelines/flow-failures.js';
+import { upsertFlowAsset } from '../src/repositories/flow-asset-repository.js';
 import { json } from './helpers.js';
 import {
   FakeExtension,
@@ -162,6 +163,22 @@ describe('scene images and videos', () => {
     );
     expect(shared.queued).toHaveLength(0);
     expect(shared.skipped[0]!.reason).toMatch(/is shared with another image in the project/);
+  });
+
+  it('does not count a video that Flow gave an image\'s title as a shared title (seen 10/12)', async () => {
+    const { scenes, videoId, ext } = await prepared();
+    json(await env.app.inject({ method: 'POST', url: `/videos/${videoId}/scene-images`, payload: { orientation: 'VERTICAL', driver: 'click' } }), 202);
+    await completeAll(ext);
+    const assets = json<{ media_id: string; title: string; scene_id: string | null }[]>(await env.app.inject({ method: 'GET', url: `/projects/${project.id}/flow-assets` }), 200);
+    const image = assets.find((x) => x.scene_id === scenes[1]!.id)!;
+    // Another scene's finished video that Flow titled like this scene's image.
+    upsertFlowAsset(env.app.db, { project_id: project.id, media_id: '00000000-0000-4000-8000-00000000a11d', title: image.title, kind: 'video', role: 'scene_video', scene_id: scenes[0]!.id, orientation: 'VERTICAL' });
+    const result = json<Queued>(
+      await env.app.inject({ method: 'POST', url: `/videos/${videoId}/scene-videos`, payload: { orientation: 'VERTICAL', mode: 'reference', duration_s: 8, model_label: 'Omni 1.2 Flash', scene_ids: [scenes[1]!.id] } }),
+      202,
+    );
+    expect(result.skipped).toEqual([]);
+    expect(result.queued).toHaveLength(1);
   });
 
   it('supports Omni reference and text modes, and reports unsupported features', async () => {

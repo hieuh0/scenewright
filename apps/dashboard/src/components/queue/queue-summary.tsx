@@ -2,7 +2,7 @@ import { useQueue } from '../../api/queue-context';
 import { useTranslation } from '../../i18n/use-translation';
 import { groupCounts } from '../../lib/jobs';
 
-/** Running or paused, the extension link, the work in flight and job counts per group. */
+/** Running or paused, the extension link, the work in hand, the jobs rendering in Flow and job counts per group. */
 export default function QueueSummary() {
   const { t } = useTranslation();
   const { status, error } = useQueue();
@@ -45,6 +45,16 @@ export default function QueueSummary() {
         {status.active && <span>{t('queue.active', { kind: status.active.kind, id: status.active.id.slice(0, 8) })}{status.active.reconcile ? ` · ${t('queue.reconciling')}` : ''}</span>}
         {status.next_dispatch_at && <span>{t('queue.nextDispatch', { time: new Date(status.next_dispatch_at).toLocaleTimeString() })}</span>}
       </div>
+      {status.in_flight.length > 0 && (
+        <div className="flex items-center gap-3 flex-wrap text-[10px]" style={{ color: 'var(--muted)' }}>
+          <span>{t('queue.inFlight', { count: status.in_flight.length, max: status.config.max_in_flight })}</span>
+          {status.in_flight.map((job) => (
+            <span key={job.job_id} title={t('queue.inFlightSince', { time: new Date(job.submitted_at).toLocaleTimeString() })} style={{ color: 'var(--yellow)' }}>
+              {job.job_id.slice(0, 8)} {job.percent === null ? '…' : `${job.percent}%`}
+            </span>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

@@ -69,14 +69,22 @@ export async function runFlowProjectJob(page: FlowPage, host: DriverHost, spec: 
       const box = titleBox();
       if (!box) throw new FlowUiError(`The new project shows no title box; visible: ${visible(page)}`);
       typeInto(box, title);
-      // Flow saves the name once the box takes Enter or loses focus; the tab title then follows.
-      // blur() does nothing in a window without focus, so the events are sent as well (as for character names).
-      box.dispatchEvent(new Event('change', { bubbles: true }));
-      box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }));
-      box.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', bubbles: true }));
-      box.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
-      box.blur();
-      box.dispatchEvent(new FocusEvent('blur'));
+      if (attempt === 0) {
+        // Flow saves the name once the box takes Enter or loses focus; the tab title then follows.
+        // blur() does nothing in a window without focus, so the events are sent as well (as for character names).
+        box.dispatchEvent(new Event('change', { bubbles: true }));
+        box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }));
+        box.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', bubbles: true }));
+        box.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+        box.blur();
+        box.dispatchEvent(new FocusEvent('blur'));
+      } else {
+        // Flow can ignore those events and keep its default name with the typed one still in the
+        // box (seen 10/12): a real Enter in the focused box saves it.
+        box.focus();
+        const key = await host.realKey('Enter');
+        if (!key.ok) throw new FlowUiError(`Enter in the title box failed: ${key.message}`);
+      }
       saved = (await page.waitFor(() => savedName() === wanted, 10_000, 500)) === true;
     }
     if (!saved) throw new FlowUiError(`The new project did not take the title "${title}" (Flow shows "${savedName() ?? page.doc.title}")`);
