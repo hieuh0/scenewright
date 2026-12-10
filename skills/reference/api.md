@@ -19,7 +19,8 @@ Conventions:
 - Media is stored as local files under the project output directory
   (`$SCENEWRIGHT_OUTPUT_DIR`, default `~/.scenewright/output`, one folder
   `<project-slug>_<id8>/` per project). `*_url` fields on scenes and entities
-  hold those local paths. Nothing expires, so nothing needs refreshing.
+  hold those local paths (an upload sent as a `path` keeps the path you gave;
+  a raw image body is copied to `<project>/uploads/`). Nothing expires, so nothing needs refreshing.
 - Generation never happens in the HTTP call. Pipelines queue jobs (HTTP 202);
   the browser extension works them in the visible Flow tab one click at a time;
   up to `max_in_flight` (default 4) `image`, `i2v`, `r2v` or `t2v` click jobs of
@@ -39,7 +40,7 @@ Conventions:
 | `GET /jobs?status=&project_id=&limit=` | Queue jobs with `driver`, `status`, `error_code`, `media_id`, `flow_title`, `output_path` |
 | `GET /jobs/:id` | One job |
 | `POST /jobs/:id/cancel` | Cancel a job that Flow does not have yet, or stop waiting for one rendering in Flow (`in_flight`; its result stays in Flow). 409 for a submitted job that is being reconciled |
-| `POST /jobs/:id/retry` | `{"driver": "click"}` (default) or `{"driver": "agent"}` for image jobs; a person decides to retry a FAILED or CANCELLED job |
+| `POST /jobs/:id/retry` | `{"driver": "click"}` (default) or `{"driver": "agent"}` for image jobs; a person decides to retry a FAILED or CANCELLED job; 201 with the new job (409 for `flow_project` jobs) |
 | `POST /jobs/:id/reconcile` | A failed job that already reached Flow (submit intent recorded): look for its result on Flow and download it instead of generating again. 409 for a job sent in a batch (use its batch) or never submitted |
 | `GET /batches` / `GET /batches/:id` | Flow Agent batches with their message, verification and jobs |
 | `POST /batches/:id/reconcile` | A finished batch whose message reached Flow: reopen its failed jobs and reconcile against Flow, never sending again |
@@ -93,9 +94,9 @@ and makes one real click on Generate per job). Answers are
 |---|---|
 | `POST /projects/:id/reference-images` | `driver`, `entity_ids[]` (default all), `force`, `model_label` (e.g. `"Nano Banana Pro"`). Locations are landscape, everything else portrait |
 | `POST /videos/:id/scene-images` | `orientation` (required), `driver`, `scene_ids[]`, `force`, `model_label`. ROOT and INSERT scenes are generated with their entities' references; CONTINUATION scenes become `click` edits of the parent's image once the parent exists in Flow |
-| `POST /projects/:id/flow-characters` | `entity_ids[]` (default: every character and creature), `views[]` (`portrait`, `body`: extra pictures Flow draws), `body_prompt` (what the `body` view draws instead of the prompt made from the entity's look; one entity only), `portrait_path` / `body_path` (your own pictures). Makes a Flow character from each entity's reference image, with its name, personality and voice. Always `click`; free (image model). Needs the reference image in Flow first. A character job is never retried; one that fails after the image was picked moves its draft to Flow's trash. An entity that already has a Flow character is skipped: discard it first to make a new one (two characters with one name would make every pick ambiguous) |
-| `GET /projects/:id/flow-characters` | The project's Flow characters. Once an entity has one, `click` scene images and all scene videos attach the character (look and voice) from the picker's Characters tab instead of the reference image; Flow Agent batches keep the reference image |
-| `POST /projects/:id/flow-characters/discard` | `flow_character_id` (the uuid in the character page URL), `name` (its card's name in Flow's Characters list). Moves that character to Flow's trash (restorable there) and forgets it. A character job that fails after picking its image trashes its own draft |
+| `POST /projects/:id/flow-characters` | `entity_ids[]` (default: every character and creature), `views[]` (`portrait`, `body`: extra pictures Flow draws), `body_prompt` (what the `body` view draws instead of the prompt made from the entity's look; one entity only), `portrait_path` / `body_path` (your own pictures). Makes a Flow character per entity from its uploaded portrait, else its reference image in Flow, else a picture Flow draws from its `image_prompt`, with its name, personality, `flow_voice` and `voice_style`. `portrait_path` / `body_path` are absolute local files and need exactly one entity (`body_path` cannot combine with the `body` view). Always `click`; free (image model). The queue never retries a character job on its own; one that fails after the image was picked moves its draft to Flow's trash. An entity that already has a Flow character is skipped: discard it first to make a new one (two characters with one name would make every pick ambiguous) |
+| `GET /projects/:id/flow-characters` | The project's Flow characters. Once an entity has one, `click` scene images and `reference` videos attach the character (look and voice) from the picker's Characters tab instead of the reference image, and any prompt can mention it as `@name`; Flow Agent batches keep the reference image |
+| `POST /projects/:id/flow-characters/discard` | `flow_character_id` (the uuid in the character page URL), `name` (its card's name in Flow's Characters list). Queues a character job (202) that moves that character to Flow's trash (restorable there), then forgets it. A character job that fails after picking its image trashes its own draft |
 | `GET /flow-voices` | Flow's character voices: `name`, `gender`, `description` ("Female, firm, mid pitch"), `sample_url` (Flow's stock sample, public). Pick `flow_voice` from here to suit the character |
 | `POST /projects/:id/flow-voices/preview` | `{"voice": "Kore", "text": "<line ≤120 chars>", "style": "<optional performance>"}`. Flow speaks the line in that voice: `200` with `url` when cached, else `202` with the `voice` job; play `url` once the job succeeded. Needs a linked Flow project |
 | `POST /projects/:id/flow-voices/refresh` | Queue a `voice` job that re-reads the voice list from Flow (202) |
@@ -143,5 +144,5 @@ and makes one real click on Generate per job). Answers are
 
 - Refreshing media URLs: files are stored locally and never expire.
 - Music generation and YouTube upload: the film takes an existing music file, and the user uploads the film, SEO text and thumbnail in YouTube Studio.
-- Video upscale and Veo reference-to-video: the Flow UI has neither (422).
+- Video upscale: the Flow UI has none (422).
 - Any direct call to Flow: every generation goes through the visible UI.

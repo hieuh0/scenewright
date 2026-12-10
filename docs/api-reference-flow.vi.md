@@ -139,7 +139,7 @@ chưa có ảnh). Khi entity đã có Flow character, driver `click` đính kèm
 |---|---|---|
 | `orientation` | — | bắt buộc |
 | `duration_s` | — | bắt buộc. **Veo 3.1 - Lite: chỉ 8**; **Omni 1.2 Flash: 3–15**. Sai → `400` |
-| `mode` | `first_frame` | `first_frame` (ảnh cảnh làm khung đầu, job `i2v`), `first_last` (khung đầu + ảnh cảnh kế làm khung cuối), `reference` (Omni, tối đa 7 ảnh tham chiếu, job `r2v`), `text` (chỉ prompt, job `t2v`) |
+| `mode` | `first_frame` | `first_frame` (ảnh cảnh làm khung đầu, job `i2v`), `first_last` (khung đầu + ảnh cảnh kế làm khung cuối), `reference` (Omni hoặc Veo, tối đa 7 ảnh tham chiếu, job `r2v`), `text` (chỉ prompt, job `t2v`) |
 | `resolution` | `720p` | hoặc `360p` |
 | `chain` | `false` | mỗi cảnh chạy từ ảnh của nó sang ảnh cảnh kế với `transition_prompt` (trống thì dùng `video_prompt`); cảnh cuối chạy như `first_frame` |
 

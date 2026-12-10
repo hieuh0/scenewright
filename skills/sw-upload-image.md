@@ -9,7 +9,7 @@ Usage: `/sw-upload-image <file_path> [--project <project_id>] [--entity <entity_
 
 Useful for: setting channel icons, covers, or any local image as an entity reference or scene image.
 
-Uploads always use the `click` driver (the extension operates Flow's upload button; the server forces it).
+Uploads always use the `click` driver (the extension operates Flow's upload button; the body has no `driver` key).
 
 ## Step 1: Check the queue and the Flow link
 
@@ -44,7 +44,7 @@ curl -s http://127.0.0.1:8787/projects/<PID>/uploads -X POST -H 'Content-Type: a
 curl -s http://127.0.0.1:8787/jobs/<JOB_ID>
 ```
 
-When done, the job has `media_id` (the UUID from Flow's `/edit/<uuid>` link), `flow_title` and `output_path` (the local copy in the project output folder). That `media_id` is the id used everywhere (entity refs, scene images, video start frames).
+When done, the job has `media_id` (the UUID from Flow's `/edit/<uuid>` link), `flow_title` and `output_path` (the path you sent: an upload by `path` is not copied; only a raw image body sent to `POST /projects/<PID>/uploads/file` is saved under `<project>/uploads/`). That `media_id` is the id used everywhere (entity refs, scene images, video start frames).
 
 If the queue pauses (unusual-activity warning, captcha, extension warning), stop: the user checks the Flow tab and resumes (`scenewright queue resume` or `POST /queue/resume` with `{"confirm": true}`). Never resume automatically, never solve captchas.
 
@@ -52,7 +52,7 @@ If the queue pauses (unusual-activity warning, captcha, extension warning), stop
 
 ### Option A: Set as entity reference image
 
-Pass `entity_id` in Step 2. On success the entity's `media_id` and `reference_image_url` are set automatically, and the upload is the entity's reference from then on (newest reference wins, matched by its Flow title).
+Pass `entity_id` in Step 2. On success the entity's `media_id` and `reference_image_url` (that same path) are set automatically, and the upload is the entity's reference from then on (newest reference wins, matched by its Flow title).
 
 ### Option B: Set as scene image
 

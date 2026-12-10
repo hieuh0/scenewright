@@ -130,7 +130,7 @@ Entities are created and linked atomically with the project. The server builds e
 curl -s http://127.0.0.1:8787/projects -X POST -H 'Content-Type: application/json' -d '{
   "name": "...", "description": "...", "story": "...", "material": "3d_pixar", "language": "en",
   "entities": [
-    {"name": "...", "entity_type": "character", "description": "...", "voice_description": "Deep calm voice, speaks slowly with confidence"},
+    {"name": "...", "entity_type": "character", "description": "...", "voice_description": "Deep calm voice, speaks slowly with confidence", "personality": "Calm, stubborn, protective", "flow_voice": "Charon", "voice_style": "A deep calm voice, slow and confident"},
     {"name": "...", "entity_type": "location", "description": "..."},
     {"name": "...", "entity_type": "visual_asset", "description": "..."}
   ]}'
@@ -297,12 +297,12 @@ Scene 4's video uses `transition_prompt` because its end frame is scene 5's imag
 
 - `chain_type: "ROOT"` — standalone or first scene of a new chain
 - `chain_type: "CONTINUATION"` + `parent_scene_id: "<SID>"` — continues from parent (same character/perspective)
-- `character_names`: list ALL entities that should appear (characters + locations + assets); their reference images are attached by Flow asset title
+- `character_names`: list ALL entities that should appear (characters + locations + assets); their reference images are attached by Flow asset title (click jobs attach an entity's Flow character instead when it has one)
 - Without `display_order` the scene goes to the end of the video
 
 ```bash
 curl -s http://127.0.0.1:8787/videos/<VID>/scenes -X POST -H 'Content-Type: application/json' \
-  -d '{"display_order": N, "prompt": "...", "video_prompt": "...", "transition_prompt": "...", "narrator_text": "...", "character_names": [...], "chain_type": "ROOT", "parent_scene_id": "..."}'
+  -d '{"display_order": N, "prompt": "...", "video_prompt": "...", "transition_prompt": "...", "narrator_text": "...", "character_names": [...], "chain_type": "ROOT"}'
 ```
 
 Note: `transition_prompt` only needed for chain scenes that have a child scene right after them. Leave it out for ROOT scenes and last-in-chain scenes. `image_prompt` is optional; when set it is used for the image instead of `prompt`.
@@ -344,7 +344,7 @@ When a character appears in the scene image, their face MUST be fully visible (f
 
 **Rule:** If a character is in frame → show full face. If you don't want to show the face → use POV camera (hands/arms only) or wide environmental shot without the character. Never half-crop a face.
 
-**`voice_description`** on characters (max ~30 words) is stored on the entity. Scenewright does not append it to video prompts automatically, so carry the voice into each `video_prompt` dialogue line yourself (e.g. `in a deep calm heroic voice`). Dialogue tone must match the voice profile. Example: `"Deep calm heroic voice, speaks slowly with confidence"`.
+**`voice_description`** on characters (up to 500 characters, about 30 words) is stored on the entity and read by nothing else. The voice Flow actually uses for a Flow character is `flow_voice` (one of `GET /flow-voices`) with `voice_style`; see Stage 0a of `/sw-pipeline`. Scenewright does not append `voice_description` to video prompts, so carry the voice into each `video_prompt` dialogue line yourself (e.g. `in a deep calm heroic voice`). Dialogue tone must match the voice profile. Example: `"Deep calm heroic voice, speaks slowly with confidence"`.
 
 See `/sw-camera-guide` for full camera language reference.
 

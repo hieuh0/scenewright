@@ -46,7 +46,7 @@ Display in a readable table (from `image_models`, `video_models`, `default_image
 
 | Id | Flow UI label | Family | Durations (s) | Modes |
 |----|---------------|--------|---------------|-------|
-| `VEO_3_1_LITE` | Veo 3.1 - Lite | veo | 8 (no length control) | first_frame, first_last, text (Flow offers no reference mode) |
+| `VEO_3_1_LITE` | Veo 3.1 - Lite | veo | 8 (no length control) | first_frame, first_last, reference (max 7 images), text |
 | `OMNI_1_2_FLASH` | Omni 1.2 Flash | omni_flash | 3-15 | first_frame, first_last, reference (max 7 images), text |
 
 Only models Flow keeps offering are listed (checked in the Flow picker on 04/12/2026). The Modes column comes from the Flow UI, not from `GET /models`.
@@ -121,6 +121,6 @@ No restart needed.
 
 - Labels are **case-sensitive** — use the exact strings from `GET /models`
 - Defaults persist in the Scenewright database and survive server restarts
-- Veo has no reference-to-video in the Flow UI: the server does not reject `mode: "reference"` with a Veo model, but the job fails in Flow — use an Omni model
+- Both video models take `mode: "reference"` (Veo 3.1 - Lite takes ingredients too, seen in Flow on 04/12/2026)
 - A duration the model does not offer answers 400 before anything is queued
 - Not available in Scenewright: upscale models (`POST /videos/<VID>/upscale` answers 422 for any existing video)

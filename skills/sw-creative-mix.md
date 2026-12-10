@@ -80,7 +80,7 @@ Pattern B is preferred for dramatic close-ups — you get the cinematic zoom AND
 Generate video from character reference images — no start frame.
 - **When:** Opening/intro shots, character reveal, abstract/dream sequences
 - **How:** `POST /videos/<VID>/scene-videos` with `"mode": "reference"`, an Omni model (`"model_label": "Omni 1.2 Flash"`) and the scene in `scene_ids`. The references are the scene's `character_names` entities (plus the scene's own image if it has one), up to 7.
-- Veo has no reference mode in the Flow UI. The server does not reject it: with a Veo model the job is queued and then fails in Flow, so always use Omni 1.2 Flash here.
+- Both Omni 1.2 Flash and Veo 3.1 - Lite take reference mode (Veo is fixed at 8 s).
 - The AI composes a video from the reference images directly
 
 ### T4: Parallel Orientation

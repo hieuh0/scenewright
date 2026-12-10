@@ -17,7 +17,7 @@ Options:
   message per batch of up to 10 images). Videos, CONTINUATION edits and uploads
   always use `click`.
 - `--duration N`: video length in seconds (required when videos are pending;
-  Veo 4/6/8, Omni 1.2 3-15).
+  Veo 3.1 - Lite: 8 only; Omni 1.2 Flash: 3-15).
 - `--chain`: generate videos with `/sw-gen-chain-videos` instead of `/sw-gen-videos`.
 - `--tts`: include narration (needs `narrator_text` on scenes and a voice template).
 - `--film`: assemble the final film at the end (`/sw-concat-fit-narrator`, or
@@ -101,7 +101,7 @@ Count from the API answers (read the JSON, do not write a polling script):
 | Scene images | `<PREFIX>_image_status == COMPLETED` | other scenes |
 | Videos | `<PREFIX>_video_status == COMPLETED` | other scenes |
 | Review | review passed or 2 fix cycles spent | scenes under 7.5 |
-| Narration | `POST /videos/<VID>/narrate` answered COMPLETED or SKIPPED per scene | scenes with `narrator_text` and no WAV |
+| Narration | `POST /videos/<VID>/narrate` answered COMPLETED, SKIPPED or FAILED per scene | scenes with `narrator_text` and no WAV |
 | Film | the video has `<PREFIX>_url` set | — |
 
 Also note jobs already `QUEUED`, `CLAIMED` or `RUNNING` for the project: those
@@ -168,7 +168,13 @@ curl -s -X POST http://127.0.0.1:8787/projects/<PID>/flow-characters -H 'Content
 character is saved: `portrait` checks the picture Flow draws for every
 character, `body` presses "Create body" and draws the character alone, head to
 toe, from the entity's description (story context left out, which otherwise
-made Flow draw a whole scene). Both are free. With a performance note in
+made Flow draw a whole scene; send `body_prompt` with one `entity_ids` entry to
+write that picture's prompt yourself). Both are free. To use your own pictures,
+send `portrait_path` (and optionally `body_path`, without the `body` view) as
+absolute local PNG/JPEG/WebP paths with exactly one `entity_ids` entry; an
+uploaded portrait wins over a reference image in Flow, which wins over drawing
+from `image_prompt`. Skip reasons include a name shared with another entity's
+Flow character and an entity with no portrait, reference or `image_prompt`. With a performance note in
 `voice_style`, Flow saves a custom voice named "<character> voice".
 
 `flow_voice` is one of Flow's voices (Achernar: female, soft, high; Fenrir: male,
@@ -179,8 +185,11 @@ user hear a pick, `POST /projects/<PID>/flow-voices/preview` with
 `{"voice": "Kore", "text": "<the character's line, ≤120 chars>", "style": "<voice_style>"}`
 and give them the returned `url` once its job has succeeded.
 Wait until `GET /projects/<PID>/flow-characters` lists each one. From then on,
-`click` scene images and all scene videos attach the Flow character instead of
-the reference image, so faces and voices stay the same. Write `@Mai`, `@Bim`
+`click` scene images attach the Flow character of each `character_names` entry
+instead of the reference image, and `reference` videos attach it as an
+ingredient; `first_frame` and `first_last` videos use the scene images as frames
+and get a character only through an `@name` mention, so faces and voices stay
+the same. Write `@Mai`, `@Bim`
 in scene prompts, video prompts and transition prompts where a character
 appears, acts or speaks: the driver makes each a Flow mention (images, every
 video mode of Omni 1.2 Flash and Veo 3.1 - Lite including start + end frames,
@@ -309,7 +318,7 @@ Pipeline complete for <project_name>
   Videos:    2/2
   Review:    passed (2 good)
   Narration: 2/2
-  Film:      ~/.scenewright/output/harbor_tales_1a2b3c4d/videos/<VID>/harbor_tales_ep1_final.mp4
+  Film:      ~/.scenewright/output/harbor_tales_1a2b3c4d/videos/<VID>/<video-title-slug>_final.mp4
   Failed:    0
 
 Next: /sw-brand-logo, /sw-youtube-seo, then upload in YouTube Studio
