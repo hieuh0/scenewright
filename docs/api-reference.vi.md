@@ -552,6 +552,9 @@ Luôn `422`: Flow UI không có nút upscale video.
 ### `POST /projects/:id/flow-characters`
 
 Tạo **Flow character** từ ảnh tham chiếu của entity (tên, tính cách, giọng).
+Nếu entity chưa có ảnh tham chiếu trên Flow, Flow vẽ nhân vật từ `image_prompt` của entity.
+Muốn dùng ảnh của bạn thì upload ảnh với `flow_character: true` (xem
+[uploads](#post-projectsiduploads)): nhân vật được tạo từ chính ảnh đó, không cần prompt.
 
 ```json
 { "entity_ids": ["e_1"], "views": ["portrait", "body"] }
@@ -586,7 +589,35 @@ Upload một ảnh cục bộ vào project Flow (luôn `click`).
 { "path": "/Users/me/refs/ngo-quyen.png", "entity_id": "e_1", "orientation": "VERTICAL" }
 ```
 
-`path` phải là đường dẫn tuyệt đối; chỉ một trong `entity_id`/`scene_id`.
+| Trường | Bắt buộc | Ghi chú |
+|---|---|---|
+| `path` | ✓ | đường dẫn tuyệt đối tới file PNG, JPEG hoặc WebP trên máy chạy server |
+| `entity_id` | | ảnh thành ảnh tham chiếu của entity |
+| `scene_id` | | ảnh thành ảnh của cảnh (khung hình đầu của video `first_frame`) |
+| `orientation` | | `VERTICAL` / `HORIZONTAL`; mặc định suy từ chiều rộng và chiều cao của ảnh |
+| `flow_character` | | `true` (cần `entity_id`): khi ảnh đã lên Flow, xếp job tạo Flow character của entity từ ảnh đó, không cần prompt |
+| `views` | | đi cùng `flow_character`: giống `views` của `POST /projects/:id/flow-characters` |
+
+Chỉ một trong `entity_id`/`scene_id`. Với `flow_character`, trả `409` nếu entity đã có Flow
+character hoặc đang có job tạo character. Job tạo character chỉ được xếp khi upload thành công.
+→ `202 QueueJob`.
+
+### `POST /projects/:id/uploads/file`
+
+Cùng chức năng upload, nhưng gửi ảnh trực tiếp trong body thay vì đường dẫn (các nút
+**Tải ảnh lên**, **Tạo nhân vật từ ảnh** và **Tải ảnh cảnh lên** trên dashboard dùng endpoint này).
+`Content-Type` phải là `image/png`, `image/jpeg` hoặc `image/webp`; tối đa 30 MB. Các trường
+khác đặt trong query string:
+
+```bash
+curl -X POST "http://127.0.0.1:8787/projects/p_123/uploads/file?entity_id=e_1&flow_character=true&file_name=ngo-quyen.png" \
+  -H "Content-Type: image/png" --data-binary @ngo-quyen.png
+```
+
+Query: `entity_id`, `scene_id`, `orientation`, `flow_character` (`true`/`false`), `views`
+(phân tách bằng dấu phẩy, ví dụ `portrait,body`), `file_name`. Server lưu file tại
+`<output>/<project>/uploads/<tên>-<id>.<ext>` rồi xếp cùng loại job như `POST /projects/:id/uploads`.
+`400` nếu body không phải ảnh PNG, JPEG hoặc WebP; `415` nếu `Content-Type` khác.
 → `202 QueueJob`.
 
 ### `POST /projects/:id/thumbnail-jobs`

@@ -109,12 +109,20 @@ flowchart TD
 
 `sw-pipeline` detects the project's state and runs the remaining steps, one gate at a time.
 
+**Your own pictures instead of prompts.** Steps 4, 5 and 6 can start from images you already have.
+In the dashboard, each entity card (project → *Entities*) has **Upload image** (the picture becomes
+its reference image) and, for characters and creatures without a Flow character, **Create character
+from image** (the picture is uploaded to Flow, then the Flow character is made from it, no prompt
+needed). The scene sheet (project → *Pipeline* → a scene) has **Upload scene image**: the picture
+becomes the scene image, so its `first_frame` video starts from it. All of them upload to Flow
+through the extension (`POST /projects/:id/uploads/file`).
+
 ### 3.1 Dependency rules between steps
 
 - **Scene images** for `ROOT`/`INSERT` need reference images (or a Flow character)
   for the entities in `character_names`; `CONTINUATION` needs the parent scene's
   image **already on Flow**.
-- **Videos** with `first_frame` need the scene image; `first_last`/`chain` also
+- **Videos** with `first_frame` need the scene image (generated or uploaded); `first_last`/`chain` also
   need the next scene's image.
 - **The final film** needs a local clip for **every** scene in the chosen orientation.
 - Asset titles on Flow must be **unique**, because the extension attaches images by title.

@@ -553,6 +553,9 @@ Always `422`: the Flow UI has no video upscale button.
 ### `POST /projects/:id/flow-characters`
 
 Creates a **Flow character** from an entity's reference image (name, personality, voice).
+With no reference image in Flow, Flow draws the character from the entity's `image_prompt`.
+To use your own picture instead, upload it with `flow_character: true` (see
+[uploads](#post-projectsiduploads)): the character is then made from that picture, no prompt needed.
 
 ```json
 { "entity_ids": ["e_1"], "views": ["portrait", "body"] }
@@ -587,7 +590,35 @@ Uploads a local image into the Flow project (always `click`).
 { "path": "/Users/me/refs/ngo-quyen.png", "entity_id": "e_1", "orientation": "VERTICAL" }
 ```
 
-`path` must be an absolute path; only one of `entity_id`/`scene_id`.
+| Field | Required | Notes |
+|---|---|---|
+| `path` | ✓ | absolute path of a PNG, JPEG or WebP file on the server's machine |
+| `entity_id` | | the image becomes the entity's reference image |
+| `scene_id` | | the image becomes the scene's image (the first frame of its `first_frame` video) |
+| `orientation` | | `VERTICAL` / `HORIZONTAL`; default from the image's width and height |
+| `flow_character` | | `true` (needs `entity_id`): once the upload is in Flow, queue the entity's Flow character from it, no prompt needed |
+| `views` | | with `flow_character`: like `views` of `POST /projects/:id/flow-characters` |
+
+Only one of `entity_id`/`scene_id`. With `flow_character`, `409` if the entity already has a
+Flow character or one is queued. The character job is queued only when the upload succeeds.
+→ `202 QueueJob`.
+
+### `POST /projects/:id/uploads/file`
+
+The same upload, with the image sent as the raw request body instead of a path (the dashboard's
+**Upload image**, **Create character from image** and **Upload scene image** buttons use it).
+`Content-Type` must be `image/png`, `image/jpeg` or `image/webp`; at most 30 MB. The other fields
+go in the query string:
+
+```bash
+curl -X POST "http://127.0.0.1:8787/projects/p_123/uploads/file?entity_id=e_1&flow_character=true&file_name=ngo-quyen.png" \
+  -H "Content-Type: image/png" --data-binary @ngo-quyen.png
+```
+
+Query: `entity_id`, `scene_id`, `orientation`, `flow_character` (`true`/`false`), `views`
+(comma separated, e.g. `portrait,body`), `file_name`. The server keeps the file at
+`<output>/<project>/uploads/<name>-<id>.<ext>` and queues the same job as `POST /projects/:id/uploads`.
+`400` if the body is not a PNG, JPEG or WebP image, `415` for another `Content-Type`.
 → `202 QueueJob`.
 
 ### `POST /projects/:id/thumbnail-jobs`

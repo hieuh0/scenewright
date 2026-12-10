@@ -109,11 +109,19 @@ flowchart TD
 
 `sw-pipeline` tự phát hiện trạng thái project và chạy các bước còn lại, mỗi lần một cổng.
 
+**Dùng ảnh của bạn thay cho prompt.** Bước 4, 5 và 6 có thể bắt đầu từ ảnh bạn có sẵn. Trên
+dashboard, mỗi thẻ entity (project → *Thực thể*) có nút **Tải ảnh lên** (ảnh thành ảnh tham chiếu)
+và, với `character`/`creature` chưa có Flow character, nút **Tạo nhân vật từ ảnh** (ảnh được upload
+lên Flow, sau đó Flow character được tạo từ ảnh đó, không cần prompt). Bảng chi tiết cảnh
+(project → *Pipeline* → chọn một cảnh) có nút **Tải ảnh cảnh lên**: ảnh thành ảnh của cảnh, nên
+video `first_frame` của cảnh bắt đầu từ ảnh này. Mọi nút đều upload lên Flow qua extension
+(`POST /projects/:id/uploads/file`).
+
 ### 3.1 Quy tắc phụ thuộc giữa các bước
 
 - **Ảnh cảnh** `ROOT`/`INSERT` cần ảnh tham chiếu (hoặc Flow character) của các
   entity trong `character_names`; `CONTINUATION` cần ảnh cảnh cha **đã có trên Flow**.
-- **Video** `first_frame` cần ảnh cảnh; `first_last`/`chain` cần thêm ảnh cảnh kế.
+- **Video** `first_frame` cần ảnh cảnh (sinh ra hoặc upload); `first_last`/`chain` cần thêm ảnh cảnh kế.
 - **Phim cuối** cần clip cục bộ của **mọi** cảnh theo hướng đã chọn.
 - Tiêu đề asset trên Flow phải **duy nhất**, vì extension đính kèm ảnh theo tiêu đề.
   Khi trùng: đổi tên trong Flow rồi `PATCH /flow-assets/:id`.

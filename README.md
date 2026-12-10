@@ -46,7 +46,7 @@ Scenewright is a toolkit that runs **on your own machine** to produce short film
 | 🔍 **AI review** | Scores each clip on 6 criteria through the `claude` / `agy` / `codex` CLI, or by hand |
 | 🎙️ **Post-production** | TTS narration (OmniVoice), text overlays, SRT/VTT subtitles, crossfades, background music |
 | 📺 **Publishing** | 1280×720 thumbnail, channel intro/outro/logo, title + description + tags within YouTube limits |
-| 📊 **Dashboard** | Track projects, the queue, the gallery and the review board at `http://127.0.0.1:8787/dashboard/` |
+| 📊 **Dashboard** | Track projects, the queue, the gallery and the review board at `http://127.0.0.1:8787/dashboard/`; upload your own images for characters and scenes |
 | 🤖 **AI-agent friendly** | 38 `sw-*` skills in [`skills/`](skills/README.md) are step-by-step API call recipes |
 
 ## Architecture

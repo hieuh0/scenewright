@@ -1,3 +1,4 @@
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Entity, Project, QueueJob, Scene } from '@scenewright/shared';
@@ -225,6 +226,43 @@ describe('scene images and videos', () => {
     expect(served.statusCode).toBe(200);
     expect(served.headers['content-type']).toBe('image/png');
     expect((await env.app.inject({ method: 'POST', url: `/projects/${project.id}/uploads`, payload: { path: 'relative.png' } })).statusCode).toBe(400);
+  });
+
+  it('keeps an image sent as the body and makes the Flow character from it once uploaded', async () => {
+    const pip = entities.find((e) => e.name === 'Pip')!;
+    const bytes = readFileSync(writePng(join(env.root, 'sent.png'), 600, 900));
+    const url = `/projects/${project.id}/uploads/file?entity_id=${pip.id}&flow_character=true&views=portrait&file_name=Pip%20face.png`;
+    const job = json<QueueJob>(await env.app.inject({ method: 'POST', url, headers: { 'content-type': 'image/png' }, payload: bytes }), 202);
+    expect(job).toMatchObject({ kind: 'upload', driver: 'click', orientation: 'VERTICAL' });
+    const extra = job.extra as { upload: { path: string; file_name: string }; then_character: { views: string[] } };
+    expect(extra.upload.path.startsWith(join(env.output, ''))).toBe(true);
+    expect(extra.upload.file_name).toMatch(/^Pip-face-[0-9a-f]{8}\.png$/);
+    expect(readFileSync(extra.upload.path).equals(bytes)).toBe(true);
+    expect(extra.then_character).toEqual({ views: ['portrait'] });
+
+    // The extension uploads the picture; only then is the Flow character queued, from that picture.
+    const ext = await connect();
+    await vi.waitFor(() => expect(ext.of('job.assign')).toHaveLength(1));
+    await env.app.queue.receive(ext, { type: 'job.submit_intent', job_id: job.id, visible_cost: 0, model_label: null, known_media_ids: [] });
+    await env.app.queue.receive(ext, { type: 'job.uploaded', job_id: job.id, media: observed(7, { title: 'Pip face' }) });
+    await vi.waitFor(() => expect(ext.of('job.assign')).toHaveLength(2));
+    const character = ext.of('job.assign')[1]!.job;
+    expect(character.kind).toBe('character');
+    expect(json<QueueJob>(await env.app.inject({ method: 'GET', url: `/jobs/${character.job_id}` }), 200).extra).toMatchObject({
+      target: { type: 'flow_character', entity_id: pip.id },
+      source: { title: 'Pip face' },
+      character: { name: 'Pip', views: ['portrait'], describe: null },
+    });
+  });
+
+  it('refuses a body that is not an image, or a Flow character without an entity', async () => {
+    const png = readFileSync(writePng(join(env.root, 'x.png'), 10, 10));
+    const base = `/projects/${project.id}/uploads/file`;
+    expect((await env.app.inject({ method: 'POST', url: base, headers: { 'content-type': 'image/png' }, payload: Buffer.from('not an image') })).statusCode).toBe(400);
+    expect((await env.app.inject({ method: 'POST', url: base, headers: { 'content-type': 'text/plain' }, payload: 'hi' })).statusCode).toBe(415);
+    expect((await env.app.inject({ method: 'POST', url: `${base}?flow_character=true`, headers: { 'content-type': 'image/png' }, payload: png })).statusCode).toBe(400);
+    expect((await env.app.inject({ method: 'POST', url: `${base}?views=body`, headers: { 'content-type': 'image/png' }, payload: png })).statusCode).toBe(400);
+    expect(existsSync(join(env.output))).toBe(false);
   });
 });
 

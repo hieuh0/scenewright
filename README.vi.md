@@ -46,7 +46,7 @@ Scenewright là một bộ công cụ chạy **trên máy của bạn** để s�
 | 🔍 **Review bằng AI** | Chấm 6 tiêu chí mỗi clip qua CLI `claude` / `agy` / `codex`, hoặc chấm tay |
 | 🎙️ **Hậu kỳ** | Lời dẫn TTS (OmniVoice), text overlay, phụ đề SRT/VTT, crossfade, nhạc nền |
 | 📺 **Xuất bản** | Thumbnail 1280×720, intro/outro/logo kênh, tiêu đề + mô tả + tag theo giới hạn YouTube |
-| 📊 **Dashboard** | Theo dõi project, hàng đợi, gallery, bảng review tại `http://127.0.0.1:8787/dashboard/` |
+| 📊 **Dashboard** | Theo dõi project, hàng đợi, gallery, bảng review tại `http://127.0.0.1:8787/dashboard/`; upload ảnh của bạn cho nhân vật và cảnh |
 | 🤖 **Thân thiện AI agent** | 38 skill `sw-*` trong [`skills/`](skills/README.md) là công thức gọi API từng bước |
 
 ## Kiến trúc

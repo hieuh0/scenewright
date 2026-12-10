@@ -1,7 +1,10 @@
-import { isAbsolute, basename } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { isAbsolute, basename, join } from 'node:path';
 import type { Database } from 'better-sqlite3';
 import { z } from 'zod';
 import {
+  CharacterViewSchema,
   DriverSchema,
   IdSchema,
   OrientationSchema,
@@ -11,7 +14,8 @@ import {
   type QueueJob,
 } from '@scenewright/shared';
 import { HttpError, notFound } from '../http/errors.js';
-import { readImageInfo } from '../media/image-size.js';
+import { projectOutputDir } from '../config/paths.js';
+import { imageSizeFromBuffer, readImageInfo } from '../media/image-size.js';
 import { getEntity, listProjectEntities } from '../repositories/entity-repository.js';
 import { sceneAssetFor } from '../repositories/flow-asset-repository.js';
 import { getFlowCharacter } from '../repositories/flow-character-repository.js';
@@ -50,8 +54,35 @@ export const UploadRequestSchema = z
     entity_id: IdSchema.optional(),
     scene_id: IdSchema.optional(),
     orientation: OrientationSchema.optional(),
+    /** With entity_id: make the entity's Flow character from this picture once it is in Flow, no image prompt needed. */
+    flow_character: z.boolean().default(false),
+    /** Extra pictures Flow makes on the character page (only with flow_character). */
+    views: z.array(CharacterViewSchema).max(2).refine((views) => new Set(views).size === views.length, 'each view at most once').default([]),
   })
-  .refine((value) => !(value.entity_id && value.scene_id), { message: 'Give entity_id or scene_id, not both' });
+  .refine((value) => !(value.entity_id && value.scene_id), { message: 'Give entity_id or scene_id, not both' })
+  .refine((value) => !value.flow_character || value.entity_id, { message: 'flow_character needs entity_id', path: ['flow_character'] })
+  .refine((value) => value.flow_character || value.views.length === 0, { message: 'views need flow_character', path: ['views'] });
+
+/** Largest image the dashboard may send to `POST /projects/:id/uploads/file`. */
+export const UPLOAD_FILE_MAX_BYTES = 30 * 1024 * 1024;
+
+const UPLOAD_EXTENSIONS = { png: 'png', jpeg: 'jpg', webp: 'webp' } as const;
+
+/**
+ * Save image bytes sent by the dashboard under the project's output folder
+ * (`<project>/uploads/`), so an upload job can serve them to the extension.
+ * Returns the absolute path. Throws 400 when the bytes are not PNG, JPEG or WebP.
+ */
+export async function storeUploadedImage(project: Project, bytes: Buffer, fileName: string | undefined, root: string): Promise<string> {
+  const info = imageSizeFromBuffer(bytes);
+  if (!info || info.width <= 0 || info.height <= 0) throw new HttpError(400, 'The file is not a PNG, JPEG or WebP image');
+  const stem = (fileName ?? '').replace(/\.[^.]*$/, '').replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'image';
+  const dir = join(projectOutputDir(project, root), 'uploads');
+  await mkdir(dir, { recursive: true });
+  const path = join(dir, `${stem}-${randomUUID().slice(0, 8)}.${UPLOAD_EXTENSIONS[info.format]}`);
+  await writeFile(path, bytes);
+  return path;
+}
 
 const ENTITY_REQUEST_TYPES = ['GENERATE_CHARACTER_IMAGE', 'REGENERATE_CHARACTER_IMAGE', 'EDIT_CHARACTER_IMAGE'] as const;
 const SCENE_IMAGE_REQUEST_TYPES = ['GENERATE_IMAGE', 'REGENERATE_IMAGE', 'EDIT_IMAGE'] as const;
@@ -228,7 +259,9 @@ export function queueSceneImages(
 
 /**
  * Queue an upload of a local image through Flow's upload button. The result
- * becomes the entity's reference image or the scene's image.
+ * becomes the entity's reference image or the scene's image. With
+ * `flow_character`, the entity's Flow character is queued from the uploaded
+ * picture as soon as the upload is in Flow.
  */
 export async function queueUpload(
   db: Database,
@@ -248,6 +281,16 @@ export async function queueUpload(
       throw new HttpError(400, 'entity_id is not linked to this project');
     }
     if (!getEntity(db, input.entity_id)) throw notFound('Entity');
+    if (input.flow_character) {
+      const existing = getFlowCharacter(db, project.id, input.entity_id);
+      if (existing) {
+        throw new HttpError(
+          409,
+          `The entity already has a Flow character (${existing.flow_character_id}); to make a new one, first POST /projects/${project.id}/flow-characters/discard with that id and the name "${existing.name}"`,
+        );
+      }
+      if (openCharacterJob(db, project.id, input.entity_id)) throw new HttpError(409, 'A Flow character is already queued for this entity');
+    }
     target = { type: 'entity', entity_id: input.entity_id };
   } else if (input.scene_id) {
     const scene = getScene(db, input.scene_id);
@@ -264,6 +307,10 @@ export async function queueUpload(
     prompt: '',
     orientation,
     project_id: project.id,
-    extra: { target, upload: { path: input.path, mime, file_name: basename(input.path) } },
+    extra: {
+      target,
+      upload: { path: input.path, mime, file_name: basename(input.path) },
+      then_character: input.flow_character ? { views: input.views } : null,
+    },
   });
 }

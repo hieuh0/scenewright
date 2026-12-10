@@ -40,6 +40,7 @@ import {
 } from '../repositories/agent-batch-repository.js';
 import { getFlowProjectId, listFlowAssets, setFlowProjectId } from '../repositories/flow-asset-repository.js';
 import { getProject } from '../repositories/project-repository.js';
+import { queueFlowCharacters } from '../pipelines/character-pipeline.js';
 import {
   adoptQueueJob,
   cancelQueueJob,
@@ -341,6 +342,11 @@ export class QueueCoordinator {
   }
 
   /** Wake the dispatcher (new jobs were queued). */
+  /** The media root fixed when the coordinator started (project output folders live under it). */
+  get outputRoot(): string {
+    return this.options.outputRoot;
+  }
+
   kick(): void {
     void this.enqueue(() => this.schedule(0));
   }
@@ -1462,8 +1468,24 @@ export class QueueCoordinator {
     const produced = { media_id: media.media_id, title: media.title, local_path: local, width: media.width, height: media.height };
     if (extra && completeQueueJob(this.db, job.id, { ...produced, flow_title: media.title, output_path: local, result: { ...produced } })) {
       applyJobSuccess(this.db, job, extra, produced);
+      this.queueCharacterFromUpload(job, extra);
     }
     this.finishUnit();
+  }
+
+  /** An upload asked to become its entity's Flow character: queue that job now the picture is in Flow. */
+  private queueCharacterFromUpload(job: QueueJob, extra: JobExtra): void {
+    const target = extra.target;
+    if (!extra.then_character || target?.type !== 'entity' || !job.project_id) return;
+    const project = getProject(this.db, job.project_id);
+    if (!project) return;
+    try {
+      const { queued, skipped } = queueFlowCharacters(this.db, project, { entity_ids: [target.entity_id], views: extra.then_character.views });
+      for (const next of queued) this.log.info({ job_id: job.id, character_job: next.id }, 'queued the Flow character from the uploaded picture');
+      for (const skip of skipped) this.log.warn({ job_id: job.id, entity_id: skip.id }, `Flow character not queued after the upload: ${skip.reason}`);
+    } catch (error) {
+      this.log.warn({ job_id: job.id }, `Flow character not queued after the upload: ${(error as Error).message}`);
+    }
   }
 
   private onCharacterSaved(message: Extract<ExtensionMessage, { type: 'job.character_saved' }>): void {

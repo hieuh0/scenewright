@@ -21,6 +21,8 @@ export const JobExtraSchema = z.object({
   source: FlowAssetRefSchema.nullable().default(null),
   video: VideoSettingsSchema.nullable().default(null),
   upload: z.object({ path: z.string().min(1), mime: z.string().min(1), file_name: z.string().min(1) }).nullable().default(null),
+  /** An upload job for an entity: make its Flow character from the uploaded picture once the upload is in Flow. */
+  then_character: z.object({ views: z.array(CharacterViewSchema).default([]) }).nullable().default(null),
   /** A `character` job's Flow character; its picture comes from `source`. */
   character: z
     .object({
