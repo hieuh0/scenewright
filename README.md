@@ -183,6 +183,10 @@ The queue (pauses, credit cap, number of parallel renders...) is configured thro
 - When you change a route, update the related skills — `apps/server/test/skills.test.ts` fails if a skill mentions a route that does not exist.
 - Run `pnpm test && pnpm lint && pnpm typecheck` before opening a PR.
 
+## License
+
+Scenewright is released under the [MIT License](LICENSE).
+
 ---
 
 <details>

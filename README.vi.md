@@ -183,6 +183,10 @@ Hàng đợi (khoảng nghỉ, trần credit, số lượt render song song...) 
 - Đổi route thì cập nhật skill liên quan — `apps/server/test/skills.test.ts` sẽ báo lỗi nếu skill nhắc route không tồn tại.
 - Chạy `pnpm test && pnpm lint && pnpm typecheck` trước khi mở PR.
 
+## Giấy phép
+
+Scenewright phát hành theo [Giấy phép MIT](LICENSE).
+
 ---
 
 <details>
