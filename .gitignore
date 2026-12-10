@@ -8,5 +8,10 @@ output/
 .env
 .env.local
 *.tsbuildinfo
-spike/downloads/
 .worktrees/
+
+# OS files
+.DS_Store
+
+# Local planning notes: plans, reports and journals stay on the maintainer's machine
+plans/
