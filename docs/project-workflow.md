@@ -116,7 +116,9 @@ its reference image) and, for characters and creatures without a Flow character,
 from images**: pick a portrait (required) and a body picture (optional); the extension uploads the
 portrait with **Upload** on Flow's new-character page and the body picture into its **Body** slot,
 then names the character and gives it its voice, no prompt needed (`POST /projects/:id/files`, then
-`POST /projects/:id/flow-characters` with `portrait_path` / `body_path`). The scene sheet (project →
+`POST /projects/:id/flow-characters` with `portrait_path` / `body_path`). Without a body picture,
+**let Flow draw the body** shows the body prompt made from the entity's look, ready to edit; Flow's
+"Create body" then draws from it (`views: ["body"]`, `body_prompt`). The scene sheet (project →
 *Pipeline* → a scene) has **Upload scene image**: the picture becomes the scene image, so its
 `first_frame` video starts from it (`POST /projects/:id/uploads/file`).
 

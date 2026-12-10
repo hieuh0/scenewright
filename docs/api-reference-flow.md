@@ -169,6 +169,7 @@ comes from, in this order:
 ```json
 { "entity_ids": ["e_1"], "views": ["portrait", "body"] }
 { "entity_ids": ["e_1"], "portrait_path": "/Users/me/refs/lan-face.png", "body_path": "/Users/me/refs/lan-body.png" }
+{ "entity_ids": ["e_1"], "portrait_path": "/Users/me/refs/lan-face.png", "views": ["body"], "body_prompt": "Full body of Lan in an indigo shirt and conical hat, barefoot, plain background" }
 ```
 
 - `entity_ids` default: every `character` and `creature`.
@@ -178,6 +179,9 @@ comes from, in this order:
   one entity in `entity_ids`. `body_path` is uploaded into the **Body** slot ("Create body", then
   Upload) instead of drawing one, so it cannot be combined with the `body` view. `400` if a file is
   not a supported image.
+- `body_prompt` (≤ 4000): what "Create body" draws for the `body` view, instead of the prompt
+  made from the entity's look ("Full body view of <name> alone, head to toe, …" plus its
+  `description` without the story context). Needs the `body` view and exactly one entity.
 - Entities that already have a Flow character are skipped (discard it first). Character jobs
   never retry automatically.
 

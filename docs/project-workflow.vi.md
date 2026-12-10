@@ -116,7 +116,9 @@ và, với `character`/`creature` chưa có Flow character, nút **Tạo nhân v
 dung (bắt buộc) và ảnh body (không bắt buộc); extension upload ảnh chân dung bằng nút **Upload** trên
 trang New character của Flow và ảnh body vào ô **Body**, rồi đặt tên và gán giọng, không cần prompt
 (`POST /projects/:id/files`, sau đó `POST /projects/:id/flow-characters` với `portrait_path` /
-`body_path`). Bảng chi tiết cảnh (project → *Pipeline* → chọn một cảnh) có nút **Tải ảnh cảnh lên**:
+`body_path`). Nếu không có ảnh body, tick **để Flow vẽ body** sẽ hiện prompt body tự ghép từ ngoại
+hình của entity để bạn sửa; nút "Create body" của Flow sẽ vẽ theo prompt đó (`views: ["body"]`,
+`body_prompt`). Bảng chi tiết cảnh (project → *Pipeline* → chọn một cảnh) có nút **Tải ảnh cảnh lên**:
 ảnh thành ảnh của cảnh, nên video `first_frame` của cảnh bắt đầu từ ảnh này
 (`POST /projects/:id/uploads/file`).
 

@@ -169,6 +169,7 @@ lấy theo thứ tự ưu tiên:
 ```json
 { "entity_ids": ["e_1"], "views": ["portrait", "body"] }
 { "entity_ids": ["e_1"], "portrait_path": "/Users/me/refs/lan-face.png", "body_path": "/Users/me/refs/lan-body.png" }
+{ "entity_ids": ["e_1"], "portrait_path": "/Users/me/refs/lan-face.png", "views": ["body"], "body_prompt": "Full body of Lan in an indigo shirt and conical hat, barefoot, plain background" }
 ```
 
 - `entity_ids` mặc định: mọi `character` và `creature`.
@@ -177,6 +178,9 @@ lấy theo thứ tự ưu tiên:
   server (`POST /projects/:id/files` lưu ảnh gửi từ trình duyệt và trả về đường dẫn). Cần đúng một
   entity trong `entity_ids`. `body_path` được upload vào ô **Body** ("Create body" rồi Upload) thay
   vì để Flow vẽ, nên không dùng chung với view `body`. Trả `400` nếu file không phải ảnh hỗ trợ.
+- `body_prompt` (≤ 4000): nội dung "Create body" vẽ cho view `body`, thay cho prompt tự ghép từ
+  ngoại hình của entity ("Full body view of <tên> alone, head to toe, …" cộng `description` đã bỏ
+  phần bối cảnh truyện). Cần view `body` và đúng một entity.
 - Entity đã có Flow character bị bỏ qua (phải discard trước). Job character
   không bao giờ tự retry.
 
