@@ -146,7 +146,13 @@ async function deliver(run: JobRun, media: ObservedMedia): Promise<void> {
 /** How long before a new tile that did not match is opened again. */
 const RECHECK_MS = 60_000;
 
-async function watchForResult(run: JobRun, known: readonly string[], failuresBefore: readonly string[]): Promise<'delivered' | 'timeout'> {
+async function watchForResult(
+  run: JobRun,
+  known: readonly string[],
+  failuresBefore: readonly string[],
+  /** Filled with the new tiles that were passed over and why, for the timeout's message. */
+  passedOver: Map<string, string> = new Map(),
+): Promise<'delivered' | 'timeout'> {
   const { page, host, spec } = run;
   const clock = host.clock;
   const deadline = clock.now() + spec.timeout_s * 1000;
@@ -163,9 +169,11 @@ async function watchForResult(run: JobRun, known: readonly string[], failuresBef
       try {
         await page.openDetail(id);
       } catch (error) {
-        if (error instanceof ResultGoneError) continue; // another candidate may be ours
-        // An upload's first tile carries a temporary id and opens nothing; the finished file gets a new tile.
-        if (spec.kind === 'upload' && error instanceof DetailNotOpenedError) continue;
+        if (error instanceof ResultGoneError || (spec.kind === 'upload' && error instanceof DetailNotOpenedError)) {
+          // Another candidate may be ours; an upload's first tile carries a temporary id and opens nothing.
+          passedOver.set(id, error.message);
+          continue;
+        }
         throw error;
       }
       // Flow may show a mention as its name: accept the prompt either way.
@@ -208,9 +216,12 @@ async function runUpload(run: JobRun): Promise<void> {
     return;
   }
   host.send({ type: 'job.submitted', job_id: spec.job_id, accepted: true });
-  if ((await watchForResult(run, known, failures)) === 'timeout') {
+  const passedOver = new Map<string, string>();
+  if ((await watchForResult(run, known, failures, passedOver)) === 'timeout') {
     const menu = page.lastUploadMenu ? ` (the file was dropped on the page; Add media showed: ${page.lastUploadMenu})` : '';
-    run.fail('TIMEOUT', `The upload did not appear in the project${menu}`);
+    const tried = [...passedOver].map(([id, why]) => `${id}: ${why}`).join('; ');
+    const seen = `; new tiles passed over: ${tried || 'none'}; tiles on the page: ${page.resultIds().length} (${page.newResultIds(known).length} new)`;
+    run.fail('TIMEOUT', `The upload did not appear in the project${menu}${seen}`);
   }
 }
 
