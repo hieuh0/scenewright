@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { FLOW_VOICES, type FlowVoice } from './entity.js';
+import type { QueueJob } from './flow-job.js';
 
 /** Flow's preview line is capped at 120 characters (its "Sample dialogue" box, seen 10/12/2026). */
 export const VOICE_PREVIEW_TEXT_MAX = 120;
@@ -59,7 +60,22 @@ export function flowVoiceSampleUrl(name: string): string {
 }
 
 /** The gender at the head of a Flow voice description, lower-cased; null when it names none. */
-export function flowVoiceGender(description: string): 'female' | 'male' | 'ungendered' | null {
+export function flowVoiceGender(description: string): FlowVoiceGender | null {
   const head = description.split(',')[0]?.trim().toLowerCase();
   return head === 'female' || head === 'male' || head === 'ungendered' ? head : null;
 }
+
+export type FlowVoiceGender = 'female' | 'male' | 'ungendered';
+
+/** `GET /flow-voices`. */
+export interface FlowVoiceListing {
+  /** `flow`: read from Flow's Voices tab at `read_at`; `builtin`: the list seen on 10/12/2026. */
+  source: 'flow' | 'builtin';
+  read_at: string | null;
+  voices: { name: string; gender: FlowVoiceGender | null; description: string; sample_url: string }[];
+}
+
+/** `POST /projects/:id/flow-voices/preview`: the cached preview (200), or the job making it (202). */
+export type VoicePreviewOutcome =
+  | { status: 'ready'; voice: string; key: string; url: string }
+  | { status: 'queued'; voice: string; key: string; url: string; job: QueueJob };

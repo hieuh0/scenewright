@@ -11,6 +11,8 @@ import {
   flowVoiceGender,
   flowVoiceSampleUrl,
   type FlowVoiceInfo,
+  type FlowVoiceListing,
+  type VoicePreviewOutcome,
   type Project,
   type QueueJob,
 } from '@scenewright/shared';
@@ -34,13 +36,6 @@ export const VoicePreviewRequestSchema = z.strictObject({
   style: z.string().trim().min(1).max(500).optional(),
 });
 export type VoicePreviewRequest = z.output<typeof VoicePreviewRequestSchema>;
-
-export interface FlowVoiceListing {
-  /** `flow`: read from Flow's Voices tab at `read_at`; `builtin`: the list seen on 10/12/2026. */
-  source: 'flow' | 'builtin';
-  read_at: string | null;
-  voices: { name: string; gender: 'female' | 'male' | 'ungendered' | null; description: string; sample_url: string }[];
-}
 
 function storedCatalog(db: Database): z.infer<typeof StoredCatalogSchema> | null {
   const raw = getState(db, CATALOG_KEY);
@@ -125,10 +120,6 @@ function queueVoiceJob(db: Database, project: Project, preview: { name: string; 
 export function queueVoiceRefresh(db: Database, project: Project): QueueJob {
   return openJobsOfKind(db, 'voice')[0] ?? queueVoiceJob(db, project, null);
 }
-
-export type VoicePreviewOutcome =
-  | { status: 'ready'; voice: string; key: string; url: string }
-  | { status: 'queued'; voice: string; key: string; url: string; job: QueueJob };
 
 /**
  * A preview of `voice` speaking `text`: the cached file when there is one,

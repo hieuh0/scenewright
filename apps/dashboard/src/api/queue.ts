@@ -11,6 +11,7 @@ import { request } from './client';
  *   POST /queue/pause         user pause (optional detail)
  *   POST /queue/resume        user-only, body { confirm: true }
  *   GET  /jobs?status&limit   newest jobs first
+ *   GET  /jobs/:id            one job
  *   POST /jobs/:id/cancel     cancel a job Flow does not have yet
  *   POST /jobs/:id/retry      run a failed or cancelled job again (new job)
  */
@@ -31,6 +32,10 @@ export const JOB_LIST_LIMIT = 500;
 
 export async function getQueueStatus(signal?: AbortSignal): Promise<QueueStatus> {
   return parse(QueueStatusSchema, await request<unknown>('GET', '/queue', undefined, signal), '/queue');
+}
+
+export async function getJob(id: string, signal?: AbortSignal): Promise<QueueJob> {
+  return parse(QueueJobSchema, await request<unknown>('GET', `/jobs/${encodeURIComponent(id)}`, undefined, signal), '/jobs/:id');
 }
 
 export async function listJobs(options: { status?: string; projectId?: string; limit?: number } = {}, signal?: AbortSignal): Promise<QueueJob[]> {

@@ -4,6 +4,7 @@ import type {
   CliRole,
   Entity,
   FlowCharacter,
+  FlowVoiceListing,
   Orientation,
   Project,
   ProjectStatus,
@@ -15,6 +16,7 @@ import type {
   Scene,
   SceneReview,
   Video,
+  VoicePreviewOutcome,
 } from '@scenewright/shared';
 import { request, sendFile } from './client';
 
@@ -43,7 +45,7 @@ export const patchProject = (id: string, patch: ProjectUpdate) =>
 export const listEntities = (projectId: string) =>
   request<Entity[]>('GET', `/projects/${encodeURIComponent(projectId)}/entities`);
 
-export const patchEntity = (id: string, patch: Partial<Pick<Entity, 'description' | 'name'>>) =>
+export const patchEntity = (id: string, patch: Partial<Pick<Entity, 'description' | 'name' | 'flow_voice' | 'voice_style'>>) =>
   request<Entity>('PATCH', `/entities/${encodeURIComponent(id)}`, patch);
 
 export const listVideos = (projectId: string) =>
@@ -98,6 +100,15 @@ export function createFlowCharacterFromImages(projectId: string, entityId: strin
 
 export const listFlowCharacters = (projectId: string) =>
   request<FlowCharacter[]>('GET', `/projects/${encodeURIComponent(projectId)}/flow-characters`);
+
+// ─── Flow voices ────────────────────────────────────────────────
+
+/** The voices a Flow character can speak with, each with Flow's stock sample. */
+export const listFlowVoices = (signal?: AbortSignal) => request<FlowVoiceListing>('GET', '/flow-voices', undefined, signal);
+
+/** Have Flow speak `text` in `voice`: the cached preview, or the job that makes it. */
+export const previewFlowVoice = (projectId: string, input: { voice: string; text: string; style?: string }) =>
+  request<VoicePreviewOutcome>('POST', `/projects/${encodeURIComponent(projectId)}/flow-voices/preview`, input);
 
 // ─── Active project ─────────────────────────────────────────────
 
