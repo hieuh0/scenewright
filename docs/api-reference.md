@@ -198,7 +198,7 @@ Schema: [`packages/shared/src/entity.ts`](../packages/shared/src/entity.ts).
 | `reference_image_url` | string \| null | local path of the reference image file |
 | `media_id` | string \| null | Flow media UUID of the reference image |
 | `personality` | string \| null | personality for the Flow character (≤ 1000) |
-| `flow_voice` | enum \| null | one of 30 Gemini voices, e.g. `Achernar`, `Fenrir`, `Kore`, `Puck` |
+| `flow_voice` | enum \| null | one of 30 Gemini voices, e.g. `Achernar`, `Fenrir`, `Kore`, `Puck`; list and preview them with [Flow voices](#flow-voices) |
 | `voice_style` | string \| null | how the voice performs (≤ 500) |
 
 ### `GET /projects/:id/entities` → `200 Entity[]`
@@ -590,6 +590,64 @@ Moves a Flow character to the Flow trash (recoverable) and forgets it.
 
 → `202 QueueJob`.
 
+### Flow voices
+
+The voices a Flow character can speak with, to pick one that suits a character
+(`flow_voice`) and listen to it first. The extension reads them from the **Voices**
+tab of the composer's picker; nothing is saved in Flow and no credits are spent.
+
+#### `GET /flow-voices`
+
+```json
+200 {
+  "source": "flow",
+  "read_at": "2026-12-10T07:02:11.000Z",
+  "voices": [
+    { "name": "Kore", "gender": "female", "description": "Female, firm, mid pitch",
+      "sample_url": "https://www.gstatic.com/aitestkitchen/voices/samples/Kore.wav" }
+  ]
+}
+```
+
+- `source`: `flow` once the extension has read the list (`read_at` says when), otherwise
+  `builtin`: the 30 voices as Flow listed them on 10/12/2026.
+- `gender`: `female`, `male`, `ungendered` or `null`, taken from the head of `description`.
+- `sample_url`: Flow's stock sample of the voice (what its Preview plays with no line), public.
+
+#### `POST /projects/:id/flow-voices/refresh`
+
+Queues a `voice` job that reads the list again from Flow (`click`). An open voice job is
+reused. `409` if the project has no Flow project. → `202 QueueJob`.
+
+#### `POST /projects/:id/flow-voices/preview`
+
+Has Flow speak a line in a voice (Flow's "Play preview"), e.g. the character's own line in
+Vietnamese. The job also refreshes the list.
+
+```json
+{ "voice": "Kore", "text": "Xin chào, tôi là Lan.", "style": "Nói chậm, ấm áp" }
+```
+
+| Field | Required | Notes |
+|---|---|---|
+| `voice` | ✓ | a name from `GET /flow-voices` (case ignored) |
+| `text` | ✓ | ≤ 120 characters (Flow's "Sample dialogue") |
+| `style` | | ≤ 500; Flow's "Customize performance", the same as an entity's `voice_style` |
+
+```json
+202 { "status": "queued", "voice": "Kore", "key": "3f1c…", "url": "/flow-voices/previews/3f1c…", "job": { "id": "j_9", "kind": "voice", … } }
+200 { "status": "ready",  "voice": "Kore", "key": "3f1c…", "url": "/flow-voices/previews/3f1c…" }
+```
+
+Previews are cached by voice, line and style under `~/.scenewright/voice-previews/`: the
+same request answers `200` at once. While the job runs, the same request returns the same
+job. Wait for it with `GET /jobs/<id>`, then play `url`. `400` for an unknown voice or a
+line over 120 characters, `409` without a Flow project.
+
+#### `GET /flow-voices/previews/:key`
+
+Streams a preview (`audio/wav`, `Range` supported). `404` until its job has finished.
+
 ### `POST /projects/:id/uploads`
 
 Uploads a local image into the Flow project (always `click`).
@@ -719,7 +777,7 @@ PATCH /queue/config
 | Field | Notes |
 |---|---|
 | `id`, `provider` (`flow`) | |
-| `kind` | `image`, `edit_image`, `i2v`, `r2v`, `t2v`, `upscale`, `upload`, `character`, `flow_project` |
+| `kind` | `image`, `edit_image`, `i2v`, `r2v`, `t2v`, `upscale`, `upload`, `character`, `flow_project`, `voice` |
 | `driver` | `agent` \| `click` |
 | `status` | `QUEUED` → `CLAIMED` → `RUNNING` → `SUCCEEDED` \| `FAILED` \| `CANCELLED` |
 | `prompt`, `orientation` | |

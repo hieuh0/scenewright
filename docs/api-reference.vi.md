@@ -197,7 +197,7 @@ Schema: [`packages/shared/src/entity.ts`](../packages/shared/src/entity.ts).
 | `reference_image_url` | string \| null | đường dẫn file ảnh tham chiếu cục bộ |
 | `media_id` | string \| null | Flow media UUID của ảnh tham chiếu |
 | `personality` | string \| null | tính cách cho Flow character (≤ 1000) |
-| `flow_voice` | enum \| null | một trong 30 giọng Gemini, ví dụ `Achernar`, `Fenrir`, `Kore`, `Puck` |
+| `flow_voice` | enum \| null | một trong 30 giọng Gemini, ví dụ `Achernar`, `Fenrir`, `Kore`, `Puck`; xem danh sách và nghe thử ở [Giọng Flow](#giọng-flow) |
 | `voice_style` | string \| null | cách giọng biểu diễn (≤ 500) |
 
 ### `GET /projects/:id/entities` → `200 Entity[]`
@@ -588,6 +588,65 @@ lấy theo thứ tự ưu tiên:
 
 → `202 QueueJob`.
 
+### Giọng Flow
+
+Các giọng Flow character có thể dùng, để chọn giọng hợp với nhân vật (`flow_voice`) và
+nghe thử trước. Extension đọc chúng từ tab **Voices** trong hộp chọn của ô soạn; không
+lưu gì vào Flow và không tốn credit.
+
+#### `GET /flow-voices`
+
+```json
+200 {
+  "source": "flow",
+  "read_at": "2026-12-10T07:02:11.000Z",
+  "voices": [
+    { "name": "Kore", "gender": "female", "description": "Female, firm, mid pitch",
+      "sample_url": "https://www.gstatic.com/aitestkitchen/voices/samples/Kore.wav" }
+  ]
+}
+```
+
+- `source`: `flow` khi extension đã đọc danh sách (`read_at` là lúc đọc); nếu chưa thì là
+  `builtin`: 30 giọng như Flow hiển thị ngày 10/12/2026.
+- `gender`: `female`, `male`, `ungendered` hoặc `null`, lấy từ phần đầu của `description`.
+- `sample_url`: file mẫu có sẵn của Flow cho giọng đó (Preview phát file này khi không có
+  câu mẫu), truy cập công khai.
+
+#### `POST /projects/:id/flow-voices/refresh`
+
+Xếp một job `voice` để đọc lại danh sách từ Flow (`click`). Nếu đang có job voice chưa
+xong thì dùng lại job đó. `409` nếu project chưa liên kết Flow project. → `202 QueueJob`.
+
+#### `POST /projects/:id/flow-voices/preview`
+
+Cho Flow đọc một câu bằng một giọng (nút "Play preview" của Flow), ví dụ câu thoại tiếng
+Việt của nhân vật. Job này cũng đọc lại danh sách giọng.
+
+```json
+{ "voice": "Kore", "text": "Xin chào, tôi là Lan.", "style": "Nói chậm, ấm áp" }
+```
+
+| Trường | Bắt buộc | Ghi chú |
+|---|---|---|
+| `voice` | ✓ | tên lấy từ `GET /flow-voices` (không phân biệt hoa thường) |
+| `text` | ✓ | ≤ 120 ký tự (ô "Sample dialogue" của Flow) |
+| `style` | | ≤ 500; ô "Customize performance" của Flow, giống `voice_style` của entity |
+
+```json
+202 { "status": "queued", "voice": "Kore", "key": "3f1c…", "url": "/flow-voices/previews/3f1c…", "job": { "id": "j_9", "kind": "voice", … } }
+200 { "status": "ready",  "voice": "Kore", "key": "3f1c…", "url": "/flow-voices/previews/3f1c…" }
+```
+
+Bản nghe thử được lưu cache theo giọng, câu và style trong `~/.scenewright/voice-previews/`:
+gửi lại đúng request đó sẽ nhận `200` ngay. Trong lúc job đang chạy, request giống hệt trả
+về cùng job đó. Chờ job xong bằng `GET /jobs/<id>`, rồi phát `url`. `400` nếu giọng không có
+trong danh sách hoặc câu dài quá 120 ký tự, `409` nếu chưa có Flow project.
+
+#### `GET /flow-voices/previews/:key`
+
+Trả file nghe thử (`audio/wav`, hỗ trợ `Range`). `404` cho đến khi job tạo nó chạy xong.
+
 ### `POST /projects/:id/uploads`
 
 Upload một ảnh cục bộ vào project Flow (luôn `click`).
@@ -716,7 +775,7 @@ PATCH /queue/config
 | Trường | Ghi chú |
 |---|---|
 | `id`, `provider` (`flow`) | |
-| `kind` | `image`, `edit_image`, `i2v`, `r2v`, `t2v`, `upscale`, `upload`, `character`, `flow_project` |
+| `kind` | `image`, `edit_image`, `i2v`, `r2v`, `t2v`, `upscale`, `upload`, `character`, `flow_project`, `voice` |
 | `driver` | `agent` \| `click` |
 | `status` | `QUEUED` → `CLAIMED` → `RUNNING` → `SUCCEEDED` \| `FAILED` \| `CANCELLED` |
 | `prompt`, `orientation` | |
