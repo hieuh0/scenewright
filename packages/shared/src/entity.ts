@@ -79,3 +79,15 @@ export const FlowCharacterSchema = z.object({
   updated_at: TimestampSchema,
 });
 export type FlowCharacter = z.infer<typeof FlowCharacterSchema>;
+
+/**
+ * What "Create body" draws: the character alone, head to toe, in its look and
+ * outfit. The stored description ("<name>: <look> Story context: <story>")
+ * is cut down to the look: the story made Flow draw a whole scene (04/12).
+ */
+export function characterBodyPrompt(entity: { name: string; description: string | null }): string {
+  const prefix = `${entity.name}: `;
+  let look = (entity.description ?? '').split(' Story context: ')[0]!.trim();
+  if (look.startsWith(prefix)) look = look.slice(prefix.length).trim();
+  return `Full body view of ${entity.name} alone, head to toe, standing, on a plain neutral background, no other characters or props. ${look || 'Same look and outfit as the portrait.'}`;
+}

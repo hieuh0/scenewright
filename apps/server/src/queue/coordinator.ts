@@ -28,6 +28,7 @@ import { projectOutputDir } from '../config/paths.js';
 import { readImageInfo } from '../media/image-size.js';
 import { expectedVideoSize, validateVideo, type VideoExpectation, type VideoInfo } from '../media/video-check.js';
 import { classifyFlowFailure, isUnusualActivity, promptFixGuidance } from '../pipelines/flow-failures.js';
+import { saveFlowVoices, storeVoicePreview, voicePreviewUrl } from '../pipelines/voice-pipeline.js';
 import {
   adoptAgentBatch,
   batchesNeedingReconcile,
@@ -871,6 +872,7 @@ export class QueueCoordinator {
         ? { ...character, portrait_file: served(character.portrait_file, 'portrait'), body_file: served(character.body_file, 'body') }
         : null,
       flow_project: extra.flow_project,
+      voice: extra.voice ? { preview: extra.voice.preview ? { name: extra.voice.preview.name, text: extra.voice.preview.text, style: extra.voice.preview.style } : null } : null,
       timeout_s: config.job_timeout_s,
     };
   }
@@ -906,6 +908,10 @@ export class QueueCoordinator {
         'RECONCILE_NOT_FOUND',
         'The Flow project may have been made before the connection dropped; check Flow\'s home page and link it with PUT /projects/<id>/flow-project, or remove it and queue again',
       );
+    }
+    if (job.kind === 'voice') {
+      // Reading voices and playing a preview change nothing in Flow: the caller just asks again.
+      return this.failUnstarted(job, 'RECONCILE_NOT_FOUND', 'The voice job was interrupted before it finished; queue it again');
     }
     if (job.kind === 'character') {
       // A character page cannot be matched back to its job: never start a second one.
@@ -1171,6 +1177,8 @@ export class QueueCoordinator {
         return this.onCharacterSaved(message);
       case 'job.flow_project_created':
         return this.onFlowProjectCreated(message);
+      case 'job.voice_result':
+        return this.onVoiceResult(message);
       case 'job.character_discarded': {
         const job = this.activeJob(message.job_id);
         if (!job || job.kind !== 'character' || !job.project_id) return;
@@ -1507,6 +1515,33 @@ export class QueueCoordinator {
     if (completeQueueJob(this.db, job.id, { media_id: message.flow_project_id, flow_title: message.title, output_path: null, result })) {
       setFlowProjectId(this.db, job.project_id, message.flow_project_id);
     }
+    this.finishUnit();
+  }
+
+  private async onVoiceResult(message: Extract<ExtensionMessage, { type: 'job.voice_result' }>): Promise<void> {
+    const job = this.activeJob(message.job_id);
+    if (!job || job.kind !== 'voice') return;
+    saveFlowVoices(this.db, message.voices);
+    const preview = parseJobExtra(job.extra)?.voice?.preview ?? null;
+    let outputPath: string | null = null;
+    if (preview) {
+      if (!message.preview) {
+        failQueueJob(this.db, job.id, 'DOWNLOAD_FAILED', `Flow played no preview for ${preview.name}`);
+        this.finishUnit();
+        return;
+      }
+      try {
+        outputPath = await storeVoicePreview(preview.key, message.preview.mime, Buffer.from(message.preview.audio_base64, 'base64'));
+      } catch (error) {
+        failQueueJob(this.db, job.id, 'VALIDATION_FAILED', error instanceof Error ? error.message : String(error));
+        this.finishUnit();
+        return;
+      }
+    }
+    const result = preview
+      ? { voices: message.voices.length, voice: preview.name, key: preview.key, url: voicePreviewUrl(preview.key) }
+      : { voices: message.voices.length };
+    completeQueueJob(this.db, job.id, { media_id: null, flow_title: preview?.name ?? null, output_path: outputPath, result });
     this.finishUnit();
   }
 

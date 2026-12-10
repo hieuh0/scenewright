@@ -7,6 +7,7 @@ import { useResource } from '../api/use-resource';
 import PipelineView from '../components/pipeline/pipeline-view';
 import EditableText from '../components/projects/editable-text';
 import CharacterFromImages from '../components/projects/character-from-images';
+import VoicePicker from '../components/projects/voice-picker';
 import ImageUploadButton from '../components/projects/image-upload-button';
 import { STATUS_COLORS } from '../components/status-colors';
 import { Badge } from '../components/ui/badge';
@@ -87,6 +88,12 @@ export default function ProjectDetailPage({ projectId, onBack }: Props) {
     if (!(await save(() => uploadImage(projectId, file, { entity_id: entity.id })))) return;
     setNotice(t('projectDetail.upload.queued', { name: entity.name, file: file.name }));
   }
+
+  // Stable, so the voice picker loads its list once per opening.
+  const showError = useCallback((message: string) => {
+    setNotice(null);
+    setSaveError(message);
+  }, []);
 
   const wrongType = (file: File) => {
     setNotice(null);
@@ -234,6 +241,19 @@ export default function ProjectDetailPage({ projectId, onBack }: Props) {
                         <ImageUploadButton className="w-full" onFile={(file) => uploadFor(e, file)} onWrongType={wrongType} title={t('projectDetail.upload.referenceHint')}>
                           {t('projectDetail.upload.reference')}
                         </ImageUploadButton>
+                        {CHARACTER_TYPES.has(e.entity_type) && (
+                          <VoicePicker
+                            projectId={project.id}
+                            entity={e}
+                            hasFlowCharacter={flowCharacter !== undefined}
+                            onSaved={(message) => {
+                              void reload();
+                              setSaveError(null);
+                              setNotice(message);
+                            }}
+                            onError={showError}
+                          />
+                        )}
                         {CHARACTER_TYPES.has(e.entity_type) && !flowCharacter && (
                           <CharacterFromImages
                             projectId={project.id}

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { Entity } from '@scenewright/shared';
+import { characterBodyPrompt, type Entity } from '@scenewright/shared';
 import { errorMessage } from '../../api/client';
 import { createFlowCharacterFromImages, storeImage } from '../../api/resources';
 import { useTranslation } from '../../i18n/use-translation';
@@ -24,6 +24,9 @@ export default function CharacterFromImages({ projectId, entity, onQueued, onErr
   const [open, setOpen] = useState(false);
   const [portrait, setPortrait] = useState<File | null>(null);
   const [body, setBody] = useState<File | null>(null);
+  /** Without a body picture, Flow may draw the body from this prompt ("Create body"). */
+  const [drawBody, setDrawBody] = useState(false);
+  const [bodyText, setBodyText] = useState(() => characterBodyPrompt(entity));
   const [busy, setBusy] = useState(false);
   const wrongType = (file: File) => onError(t('upload.wrongType', { file: file.name }));
 
@@ -31,6 +34,8 @@ export default function CharacterFromImages({ projectId, entity, onQueued, onErr
     setOpen(false);
     setPortrait(null);
     setBody(null);
+    setDrawBody(false);
+    setBodyText(characterBodyPrompt(entity));
   }
 
   async function create() {
@@ -39,13 +44,14 @@ export default function CharacterFromImages({ projectId, entity, onQueued, onErr
     try {
       const portraitPath = (await storeImage(projectId, portrait)).path;
       const bodyPath = body ? (await storeImage(projectId, body)).path : undefined;
-      const result = await createFlowCharacterFromImages(projectId, entity.id, portraitPath, bodyPath);
+      const bodyPrompt = !body && drawBody ? bodyText.trim() : '';
+      const result = await createFlowCharacterFromImages(projectId, entity.id, portraitPath, { ...(bodyPath ? { path: bodyPath } : {}), ...(bodyPrompt ? { prompt: bodyPrompt } : {}) });
       const skipped = result.skipped[0];
       if (skipped) {
         onError(skipped.reason);
         return;
       }
-      onQueued(t(body ? 'character.fromImages.queuedWithBody' : 'character.fromImages.queued', { name: entity.name }));
+      onQueued(t(body ? 'character.fromImages.queuedWithBody' : bodyPrompt ? 'character.fromImages.queuedDrawBody' : 'character.fromImages.queued', { name: entity.name }));
       close();
     } catch (err) {
       onError(errorMessage(err));
@@ -73,8 +79,27 @@ export default function CharacterFromImages({ projectId, entity, onQueued, onErr
       <ImageUploadButton className="w-full" onFile={(file) => Promise.resolve(setBody(file))} onWrongType={wrongType}>
         {t(body ? 'character.fromImages.change' : 'character.fromImages.chooseBody')}
       </ImageUploadButton>
+      {!body && (
+        <label className="flex items-center gap-1.5 text-[10px]" style={{ color: 'var(--muted)' }}>
+          <input type="checkbox" checked={drawBody} onChange={(event) => setDrawBody(event.target.checked)} />
+          {t('character.fromImages.drawBody')}
+        </label>
+      )}
+      {!body && drawBody && (
+        <label className="flex flex-col gap-0.5 text-[10px]" style={{ color: 'var(--muted)' }}>
+          {t('character.fromImages.bodyPrompt')}
+          <textarea
+            className="rounded px-1.5 py-1 text-[11px]"
+            style={{ background: 'var(--bg)', border: '1px solid var(--border)', color: 'var(--text)' }}
+            rows={4}
+            maxLength={4000}
+            value={bodyText}
+            onChange={(event) => setBodyText(event.target.value)}
+          />
+        </label>
+      )}
       <div className="flex flex-col gap-1.5 pt-1">
-        <Button variant="default" size="sm" className="w-full" disabled={!portrait || busy} onClick={() => void create()}>
+        <Button variant="default" size="sm" className="w-full" disabled={!portrait || busy || (!body && drawBody && !bodyText.trim())} onClick={() => void create()}>
           {t('character.fromImages.create')}
         </Button>
         <Button variant="ghost" size="sm" className="w-full" disabled={busy} onClick={close}>

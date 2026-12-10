@@ -239,4 +239,28 @@ describe('Flow characters', () => {
     const entity = json<Entity[]>(await env.app.inject({ method: 'GET', url: `/projects/${project.id}/entities` }), 200).find((e) => e.id === pip.id)!;
     expect(entity.reference_image_url).toBe(portrait.path);
   });
+
+  it('draws the body from the prompt the caller gives, after an uploaded portrait', async () => {
+    const pip = entities[0]!;
+    const bytes = readFileSync(writePng(join(env.root, 'face.png'), 600, 900));
+    const portrait = json<{ path: string }>(
+      await env.app.inject({ method: 'POST', url: `/projects/${project.id}/files?file_name=face.png`, headers: { 'content-type': 'image/png' }, payload: bytes }),
+      201,
+    );
+    const prompt = 'Full body of Pip in a yellow raincoat and red boots, standing on a plain grey background';
+
+    // body_prompt only with the body view, for one entity.
+    expect((await post(`/projects/${project.id}/flow-characters`, { entity_ids: [pip.id], body_prompt: prompt })).statusCode).toBe(400);
+    expect((await post(`/projects/${project.id}/flow-characters`, { views: ['body'], body_prompt: prompt })).statusCode).toBe(400);
+    expect((await post(`/projects/${project.id}/flow-characters`, { entity_ids: [pip.id], views: ['body'], body_prompt: '  ' })).statusCode).toBe(400);
+
+    const result = json<Queued>(
+      await post(`/projects/${project.id}/flow-characters`, { entity_ids: [pip.id], portrait_path: portrait.path, views: ['body'], body_prompt: `  ${prompt} ` }),
+      202,
+    );
+    expect(result.skipped).toEqual([]);
+    const ext = await connect();
+    await vi.waitFor(() => expect(ext.of('job.assign')).toHaveLength(1));
+    expect(ext.of('job.assign')[0]!.job.character).toMatchObject({ views: ['body'], body_prompt: prompt, body_file: null });
+  });
 });

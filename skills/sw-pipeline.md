@@ -173,6 +173,11 @@ made Flow draw a whole scene). Both are free. With a performance note in
 
 `flow_voice` is one of Flow's voices (Achernar: female, soft, high; Fenrir: male,
 excitable, younger; Charon: male, informative, lower; Kore, Puck, Zephyr, ...).
+`GET /flow-voices` lists them all with gender and character ("Female, firm, mid
+pitch"): match them to each character's age, gender and temperament. To let the
+user hear a pick, `POST /projects/<PID>/flow-voices/preview` with
+`{"voice": "Kore", "text": "<the character's line, ≤120 chars>", "style": "<voice_style>"}`
+and give them the returned `url` once its job has succeeded.
 Wait until `GET /projects/<PID>/flow-characters` lists each one. From then on,
 `click` scene images and all scene videos attach the Flow character instead of
 the reference image, so faces and voices stay the same. Write `@Mai`, `@Bim`

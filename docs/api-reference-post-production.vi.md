@@ -3,7 +3,7 @@
 [English](api-reference-post-production.md) · **Tiếng Việt**
 
 
-Phần 2 của tài liệu API. Quy ước chung (base URL, định dạng lỗi, bảo vệ truy cập)
+Phần 3 của tài liệu API. Quy ước chung (base URL, định dạng lỗi, bảo vệ truy cập)
 nằm ở [api-reference.vi.md §1](api-reference.vi.md#1-quy-ước-chung).
 
 ## Mục lục
@@ -224,7 +224,7 @@ trong [`flow-job.ts`](../packages/shared/src/flow-job.ts). Tóm tắt:
 | Chiều | Loại tin nhắn |
 |---|---|
 | Server → extension | `welcome`, `job.assign`, `job.reconcile`, `job.submit_decision`, `batch.assign`, `batch.reconcile`, `batch.send_decision`, `batch.download`, `jobs.collect`, `queue.paused`, `queue.resumed`, `extension.reload`, `abort` |
-| Extension → server | `hello`, `heartbeat`, `work.lost`, `job.submit_intent`, `job.submitted`, `job.status`, `job.downloaded`, `job.uploaded`, `job.character_saved`, `job.character_discarded`, `job.flow_project_created`, `job.failed`, `batch.send_intent`, `batch.sent`, `batch.observed`, `batch.done`, `batch.failed`, `collect.done`, `warning` |
+| Extension → server | `hello`, `heartbeat`, `work.lost`, `job.submit_intent`, `job.submitted`, `job.status`, `job.downloaded`, `job.uploaded`, `job.character_saved`, `job.character_discarded`, `job.flow_project_created`, `job.voice_result`, `job.failed`, `batch.send_intent`, `batch.sent`, `batch.observed`, `batch.done`, `batch.failed`, `collect.done`, `warning` |
 
 Cách các tin nhắn này phối hợp được mô tả ở
 [project-workflow.vi.md §4](project-workflow.vi.md#4-vòng-đời-một-job).

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { IdSchema } from './common.js';
 import { ProviderJobKindSchema, type Orientation } from './enums.js';
 import { ProviderJobSchema } from './provider-job.js';
+import { FlowVoiceInfoSchema, VOICE_PREVIEW_BASE64_MAX, VOICE_PREVIEW_TEXT_MAX } from './flow-voice.js';
 
 /**
  * Job protocol between the Scenewright server and the browser extension.
@@ -233,6 +234,22 @@ export const ClickJobSpecSchema = z.object({
   /** A `flow_project` job: make a new Flow project and give it this title. */
   flow_project: z.object({ title: z.string().min(1).max(200) }).nullable().optional(),
   /**
+   * A `voice` job: read the Voices tab of the composer's picker and, with
+   * `preview`, have Flow speak `text` in that voice and send the audio back.
+   */
+  voice: z
+    .object({
+      preview: z
+        .object({
+          name: z.string().min(1).max(60),
+          text: z.string().min(1).max(VOICE_PREVIEW_TEXT_MAX),
+          style: z.string().max(500).nullable(),
+        })
+        .nullable(),
+    })
+    .nullable()
+    .optional(),
+  /**
    * Stop right after Flow accepted the submit (`job.submitted`); a later
    * collect pass finds and downloads the result. Absent means false.
    */
@@ -401,6 +418,16 @@ export const ExtensionMessageSchema = z.discriminatedUnion('type', [
   }),
   /** A flow_project job made a Flow project (`flow_project_id` from its URL) and titled it. */
   z.object({ type: z.literal('job.flow_project_created'), ...JobRef, flow_project_id: FlowMediaIdSchema, title: z.string().min(1).max(200) }),
+  /**
+   * A voice job read Flow's voices; with a preview, `audio_base64` is the WAV
+   * Flow played for the job's line.
+   */
+  z.object({
+    type: z.literal('job.voice_result'),
+    ...JobRef,
+    voices: z.array(FlowVoiceInfoSchema).min(1).max(200),
+    preview: z.object({ mime: z.string().min(1).max(60), audio_base64: z.string().min(1).max(VOICE_PREVIEW_BASE64_MAX) }).nullable(),
+  }),
   /** A character job moved the named Flow character to Flow's trash. */
   z.object({ type: z.literal('job.character_discarded'), ...JobRef, flow_character_id: FlowMediaIdSchema }),
   /** An upload finished; the new asset is in the Flow project. */

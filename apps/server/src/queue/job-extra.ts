@@ -49,6 +49,13 @@ export const JobExtraSchema = z.object({
     .default(null),
   /** A `flow_project` job: the title the new Flow project gets. */
   flow_project: z.object({ title: z.string().min(1) }).nullable().default(null),
+  /** A `voice` job: read Flow's voices and, with `preview`, have Flow speak the line. */
+  voice: z
+    .object({
+      preview: z.object({ name: z.string().min(1), text: z.string().min(1), style: z.string().nullable(), key: z.string().min(1) }).nullable(),
+    })
+    .nullable()
+    .default(null),
 });
 export type JobExtra = z.infer<typeof JobExtraSchema>;
 export type JobExtraInput = z.input<typeof JobExtraSchema>;

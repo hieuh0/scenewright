@@ -102,6 +102,14 @@ export function listQueueJobs(
   return rows.map(toJob);
 }
 
+/** Jobs of one kind that have not finished, oldest first. */
+export function openJobsOfKind(db: Database, kind: ProviderJobKind): QueueJob[] {
+  const rows = db
+    .prepare(`SELECT * FROM provider_job WHERE kind = ? AND status IN ('QUEUED','CLAIMED','RUNNING') ORDER BY created_at, rowid`)
+    .all(kind) as QueueJobRow[];
+  return rows.map(toJob);
+}
+
 export function countJobsByStatus(db: Database): Record<string, number> {
   const rows = db.prepare('SELECT status, COUNT(*) AS n FROM provider_job GROUP BY status').all() as {
     status: string;
@@ -239,7 +247,7 @@ export function jobWithMedia(db: Database, projectId: string, mediaId: string, e
 export function completeQueueJob(
   db: Database,
   id: string,
-  outcome: { media_id: string; flow_title: string | null; output_path: string | null; result: JsonObject },
+  outcome: { media_id: string | null; flow_title: string | null; output_path: string | null; result: JsonObject },
 ): boolean {
   const now = nowIso();
   return (

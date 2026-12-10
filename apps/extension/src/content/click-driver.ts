@@ -3,6 +3,7 @@ import { DetailNotOpenedError, FlowUiError, ResultGoneError, type FlowPage } fro
 import { mentionedNames, promptForms } from '@scenewright/shared';
 import { runCharacterJob } from './character-driver.js';
 import { runFlowProjectJob } from './project-driver.js';
+import { runVoiceJob } from './voice-driver.js';
 import { ensureProjectGrid, failureFor, guard, Stopped, type DriverHost } from './driver-host.js';
 import { heldTiles, trackTile } from './tile-tracker.js';
 
@@ -236,6 +237,7 @@ async function runUpload(run: JobRun): Promise<void> {
 export async function runClickJob(page: FlowPage, host: DriverHost, spec: ClickJobSpec): Promise<void> {
   if (spec.kind === 'character') return runCharacterJob(page, host, spec);
   if (spec.kind === 'flow_project') return runFlowProjectJob(page, host, spec);
+  if (spec.kind === 'voice') return runVoiceJob(page, host, spec);
   const run = new JobRun(page, host, spec);
   try {
     await ensureProjectGrid(page, spec.flow_project_url);

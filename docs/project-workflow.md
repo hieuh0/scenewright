@@ -6,7 +6,8 @@
 This document describes **how Scenewright works end to end**: its components,
 the flow for producing a film, the lifecycle of a job on Google Flow, the safety
 principles, and the development workflow. Per-route details live in
-[api-reference.md](api-reference.md) and
+[api-reference.md](api-reference.md),
+[api-reference-flow.md](api-reference-flow.md) and
 [api-reference-post-production.md](api-reference-post-production.md).
 
 ## 1. Core idea
@@ -115,9 +116,18 @@ its reference image) and, for characters and creatures without a Flow character,
 from images**: pick a portrait (required) and a body picture (optional); the extension uploads the
 portrait with **Upload** on Flow's new-character page and the body picture into its **Body** slot,
 then names the character and gives it its voice, no prompt needed (`POST /projects/:id/files`, then
-`POST /projects/:id/flow-characters` with `portrait_path` / `body_path`). The scene sheet (project →
+`POST /projects/:id/flow-characters` with `portrait_path` / `body_path`). Without a body picture,
+**let Flow draw the body** shows the body prompt made from the entity's look, ready to edit; Flow's
+"Create body" then draws from it (`views: ["body"]`, `body_prompt`). The scene sheet (project →
 *Pipeline* → a scene) has **Upload scene image**: the picture becomes the scene image, so its
 `first_frame` video starts from it (`POST /projects/:id/uploads/file`).
+
+**Choosing a voice.** Character and creature cards also have **Choose voice**: Flow's voices,
+filtered by gender, each with Flow's own sample to play; type a line the character says (any
+language) and **Hear … say this line** has Flow speak it in that voice through the extension
+(a `voice` job, nothing saved in Flow); **Use …** saves it as the entity's `flow_voice` and
+`voice_style` (`GET /flow-voices`, `POST /projects/:id/flow-voices/preview`, `PATCH /entities/:id`).
+A character that already has a Flow character keeps its old voice until it is made again.
 
 ### 3.1 Dependency rules between steps
 

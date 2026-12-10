@@ -88,6 +88,12 @@ export interface FlowLabels {
    * mention it reopened on Characters), so images are looked for under All.
    */
   pickerAllTab: RegExp;
+  /**
+   * The picker's Voices tab (seen 10/12): options read "voice_selection <Name> <Gender, trait, pitch>",
+   * and the pane beside them has a "Sample dialogue" box, a "Customize performance" box and this button.
+   */
+  pickerVoicesTab: RegExp;
+  voicePreviewPlay: RegExp;
   /** Confirms the picked media in the "Select media" dialog (seen 04/12 on the character page). */
   addMediaConfirm: RegExp;
   /** The character page, /project/<id>/character[/<character uuid>] (seen 04/12). */
@@ -197,6 +203,8 @@ const EN: FlowLabels = {
   percent: /\b(\d{1,3})\s?%/,
   pickerCharactersTab: /^(accessibility_new )?Characters$/,
   pickerAllTab: /^(dashboard )?All$/,
+  pickerVoicesTab: /^(\S+ )?Voices$/,
+  voicePreviewPlay: /^(play_arrow )?Play preview$/,
   addMediaConfirm: /^Add media$/,
   character: {
     page: /\/project\/[0-9a-f-]{36}\/character(?:\/([^/?#]+))?\/?$/,
