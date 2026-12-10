@@ -65,8 +65,6 @@ export interface UploadImageTarget {
   /** The picture becomes this scene's image (the first frame of its video). */
   scene_id?: string;
   orientation?: Orientation;
-  /** With entity_id: make the entity's Flow character from the picture once it is in Flow. */
-  flow_character?: boolean;
 }
 
 /** Send a local image to the server, which queues uploading it to Flow. */
@@ -75,8 +73,27 @@ export function uploadImage(projectId: string, file: File, target: UploadImageTa
   if (target.entity_id) query.set('entity_id', target.entity_id);
   if (target.scene_id) query.set('scene_id', target.scene_id);
   if (target.orientation) query.set('orientation', target.orientation);
-  if (target.flow_character) query.set('flow_character', 'true');
   return sendFile<QueueJob>(`/projects/${encodeURIComponent(projectId)}/uploads/file?${query.toString()}`, file);
+}
+
+/** Keep a local image on the server for a later request; answers its server-side path. */
+export function storeImage(projectId: string, file: File): Promise<{ path: string; file_name: string }> {
+  const query = new URLSearchParams({ file_name: file.name });
+  return sendFile(`/projects/${encodeURIComponent(projectId)}/files?${query.toString()}`, file);
+}
+
+export interface QueuedResult {
+  queued: QueueJob[];
+  skipped: { id: string; reason: string }[];
+}
+
+/** Queue an entity's Flow character from uploaded pictures: the portrait, and a body picture if given. */
+export function createFlowCharacterFromImages(projectId: string, entityId: string, portraitPath: string, bodyPath?: string): Promise<QueuedResult> {
+  return request<QueuedResult>('POST', `/projects/${encodeURIComponent(projectId)}/flow-characters`, {
+    entity_ids: [entityId],
+    portrait_path: portraitPath,
+    ...(bodyPath ? { body_path: bodyPath } : {}),
+  });
 }
 
 export const listFlowCharacters = (projectId: string) =>

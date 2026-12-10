@@ -6,6 +6,7 @@ import { getActiveProject, getProject, listEntities, listFlowCharacters, listSce
 import { useResource } from '../api/use-resource';
 import PipelineView from '../components/pipeline/pipeline-view';
 import EditableText from '../components/projects/editable-text';
+import CharacterFromImages from '../components/projects/character-from-images';
 import ImageUploadButton from '../components/projects/image-upload-button';
 import { STATUS_COLORS } from '../components/status-colors';
 import { Badge } from '../components/ui/badge';
@@ -81,10 +82,10 @@ export default function ProjectDetailPage({ projectId, onBack }: Props) {
     }
   }
 
-  /** Upload a picture for an entity; with `asCharacter` its Flow character is made from it once it is in Flow. */
-  async function uploadFor(entity: Entity, file: File, asCharacter: boolean) {
-    if (!(await save(() => uploadImage(projectId, file, { entity_id: entity.id, flow_character: asCharacter })))) return;
-    setNotice(t(asCharacter ? 'projectDetail.upload.queuedCharacter' : 'projectDetail.upload.queued', { name: entity.name, file: file.name }));
+  /** Upload a picture to Flow as an entity's reference image. */
+  async function uploadFor(entity: Entity, file: File) {
+    if (!(await save(() => uploadImage(projectId, file, { entity_id: entity.id })))) return;
+    setNotice(t('projectDetail.upload.queued', { name: entity.name, file: file.name }));
   }
 
   const wrongType = (file: File) => {
@@ -230,13 +231,23 @@ export default function ProjectDetailPage({ projectId, onBack }: Props) {
                         <span className="text-[10px]" style={{ color: 'var(--green)' }}>{t('projectDetail.character.flowCharacter', { name: flowCharacter.name })}</span>
                       )}
                       <div className="flex flex-col gap-1.5 pt-1">
-                        <ImageUploadButton className="w-full" onFile={(file) => uploadFor(e, file, false)} onWrongType={wrongType} title={t('projectDetail.upload.referenceHint')}>
+                        <ImageUploadButton className="w-full" onFile={(file) => uploadFor(e, file)} onWrongType={wrongType} title={t('projectDetail.upload.referenceHint')}>
                           {t('projectDetail.upload.reference')}
                         </ImageUploadButton>
                         {CHARACTER_TYPES.has(e.entity_type) && !flowCharacter && (
-                          <ImageUploadButton variant="default" className="w-full" onFile={(file) => uploadFor(e, file, true)} onWrongType={wrongType} title={t('projectDetail.upload.characterHint')}>
-                            {t('projectDetail.upload.character')}
-                          </ImageUploadButton>
+                          <CharacterFromImages
+                            projectId={project.id}
+                            entity={e}
+                            onQueued={(message) => {
+                              void reload();
+                              setSaveError(null);
+                              setNotice(message);
+                            }}
+                            onError={(message) => {
+                              setNotice(null);
+                              setSaveError(message);
+                            }}
+                          />
                         )}
                       </div>
                       <span className="text-[9px] tracking-wide" style={{ color: 'var(--muted)' }}>{t('projectDetail.character.updated', { date: new Date(e.updated_at).toLocaleString() })}</span>

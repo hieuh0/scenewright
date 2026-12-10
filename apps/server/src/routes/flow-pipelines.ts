@@ -2,11 +2,13 @@ import {
   DiscardFlowCharacterRequestSchema,
   FlowCharactersRequestSchema,
   queueDiscardFlowCharacter,
+  characterFiles,
   queueFlowCharacters,
 } from '../pipelines/character-pipeline.js';
 import { listFlowCharacters } from '../repositories/flow-character-repository.js';
 import { CreateFlowProjectRequestSchema, queueCreateFlowProject } from '../pipelines/flow-project-pipeline.js';
 import { rm } from 'node:fs/promises';
+import { basename } from 'node:path';
 import { z } from 'zod';
 import { FLOW_MEDIA_ID } from '@scenewright/shared';
 import { HttpError, notFound, parseInput } from '../http/errors.js';
@@ -17,13 +19,12 @@ import { getVideo } from '../repositories/video-repository.js';
 import {
   ReferenceImagesRequestSchema,
   SceneImagesRequestSchema,
-  UPLOAD_FILE_MAX_BYTES,
   UploadRequestSchema,
   queueReferenceImages,
   queueSceneImages,
   queueUpload,
-  storeUploadedImage,
 } from '../pipelines/image-pipeline.js';
+import { UPLOAD_FILE_MAX_BYTES, storeUploadedImage } from '../pipelines/local-image.js';
 import { SceneVideosRequestSchema, queueSceneVideos, unsupported } from '../pipelines/video-pipeline.js';
 import type { RouteModule } from './route-module.js';
 
@@ -39,10 +40,10 @@ const UploadFileQuerySchema = z.strictObject({
   scene_id: z.string().optional(),
   orientation: z.string().optional(),
   file_name: z.string().max(255).optional(),
-  flow_character: z.enum(['true', 'false', '1', '0']).optional(),
-  /** Comma separated, e.g. `portrait,body`. */
-  views: z.string().optional(),
 });
+
+/** The query of `POST /projects/:id/files`. */
+const StoredFileQuerySchema = z.strictObject({ file_name: z.string().max(255).optional() });
 
 /** Image and video generation through the Flow UI, plus the Flow asset mapping. */
 export const flowPipelineRoutes: RouteModule = (app) => {
@@ -93,9 +94,10 @@ export const flowPipelineRoutes: RouteModule = (app) => {
     return reply.code(202).send(result);
   });
 
-  app.post('/projects/:id/flow-characters', (request, reply) => {
+  app.post('/projects/:id/flow-characters', async (request, reply) => {
     const project = requireProject(request.params);
-    const result = queueFlowCharacters(app.db, project, parseInput(FlowCharactersRequestSchema, request.body ?? {}));
+    const input = parseInput(FlowCharactersRequestSchema, request.body ?? {});
+    const result = queueFlowCharacters(app.db, project, input, await characterFiles(input));
     app.queue.kick();
     return reply.code(202).send(result);
   });
@@ -123,22 +125,34 @@ export const flowPipelineRoutes: RouteModule = (app) => {
    */
   void app.register((scope, _options, registered) => {
     scope.addContentTypeParser(UPLOAD_FILE_TYPES, { parseAs: 'buffer', bodyLimit: UPLOAD_FILE_MAX_BYTES }, (_request, body, done) => done(null, body));
-    scope.post('/projects/:id/uploads/file', { bodyLimit: UPLOAD_FILE_MAX_BYTES }, async (request, reply) => {
-      const project = requireProject(request.params);
-      if (!Buffer.isBuffer(request.body) || request.body.length === 0) {
+    const imageBody = (body: unknown): Buffer => {
+      if (!Buffer.isBuffer(body) || body.length === 0) {
         throw new HttpError(415, `Send the image as the request body with Content-Type ${UPLOAD_FILE_TYPES.join(', ')}`);
       }
+      return body;
+    };
+
+    /** Keep an image for a later request (a Flow character's portrait_path / body_path); answers its path. */
+    scope.post('/projects/:id/files', { bodyLimit: UPLOAD_FILE_MAX_BYTES }, async (request, reply) => {
+      const project = requireProject(request.params);
+      const body = imageBody(request.body);
+      const { file_name } = parseInput(StoredFileQuerySchema, request.query);
+      const path = await storeUploadedImage(project, body, file_name, app.queue.outputRoot);
+      return reply.code(201).send({ path, file_name: basename(path) });
+    });
+
+    scope.post('/projects/:id/uploads/file', { bodyLimit: UPLOAD_FILE_MAX_BYTES }, async (request, reply) => {
+      const project = requireProject(request.params);
+      const body = imageBody(request.body);
       const query = parseInput(UploadFileQuerySchema, request.query);
       const fields = {
         entity_id: query.entity_id,
         scene_id: query.scene_id,
         orientation: query.orientation,
-        flow_character: query.flow_character === 'true' || query.flow_character === '1',
-        views: query.views ? query.views.split(',').map((view) => view.trim()).filter(Boolean) : [],
       };
       // Check the fields before keeping the file, so a bad request leaves nothing behind.
       parseInput(UploadRequestSchema, { path: '/pending', ...fields });
-      const path = await storeUploadedImage(project, request.body, query.file_name, app.queue.outputRoot);
+      const path = await storeUploadedImage(project, body, query.file_name, app.queue.outputRoot);
       try {
         const job = await queueUpload(app.db, project, parseInput(UploadRequestSchema, { path, ...fields }));
         app.queue.kick();

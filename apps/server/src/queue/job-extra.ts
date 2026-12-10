@@ -10,6 +10,10 @@ export const JobTargetSchema = z.discriminatedUnion('type', [
 ]);
 export type JobTarget = z.infer<typeof JobTargetSchema>;
 
+/** A local image the server serves to the extension while the job runs. */
+export const LocalFileSchema = z.object({ path: z.string().min(1), mime: z.string().min(1), file_name: z.string().min(1) });
+export type LocalFile = z.infer<typeof LocalFileSchema>;
+
 /**
  * The `extra` column of a queue job: everything the click driver needs beyond
  * the prompt, plus the target that receives the result.
@@ -20,10 +24,8 @@ export const JobExtraSchema = z.object({
   ingredients: z.array(FlowAssetRefSchema).default([]),
   source: FlowAssetRefSchema.nullable().default(null),
   video: VideoSettingsSchema.nullable().default(null),
-  upload: z.object({ path: z.string().min(1), mime: z.string().min(1), file_name: z.string().min(1) }).nullable().default(null),
-  /** An upload job for an entity: make its Flow character from the uploaded picture once the upload is in Flow. */
-  then_character: z.object({ views: z.array(CharacterViewSchema).default([]) }).nullable().default(null),
-  /** A `character` job's Flow character; its picture comes from `source`. */
+  upload: LocalFileSchema.nullable().default(null),
+  /** A `character` job's Flow character; its picture comes from `portrait_file`, `source` or `describe`. */
   character: z
     .object({
       name: z.string().min(1),
@@ -38,6 +40,10 @@ export const JobExtraSchema = z.object({
       body_prompt: z.string().nullable().default(null),
       /** Without a reference image: the look Flow draws the character from. */
       describe: z.string().nullable().default(null),
+      /** Uploaded straight into the new character's Portrait slot. */
+      portrait_file: LocalFileSchema.nullable().default(null),
+      /** Uploaded into the Body slot instead of drawing a body. */
+      body_file: LocalFileSchema.nullable().default(null),
     })
     .nullable()
     .default(null),

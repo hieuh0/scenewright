@@ -1001,6 +1001,25 @@ export class FlowPage {
     return null;
   }
 
+  /**
+   * Upload a file through a control that opens a file picker (the character
+   * page's Upload, seen 10/12): Flow adds a file input to the page and clicks
+   * it; a script press has no user gesture, so no picker opens and the file is
+   * handed to that input instead. Confirms the rights dialog if Flow asks.
+   */
+  async uploadThrough(control: HTMLElement, file: File): Promise<void> {
+    const inputs = () => [...this.doc.querySelectorAll<HTMLInputElement>('input[type="file"]')];
+    const before = new Set(inputs());
+    press(control);
+    const input = (await this.waitFor(() => inputs().find((el) => !before.has(el)), 3000)) ?? inputs().at(-1);
+    if (!input) throw new FlowUiError(`${JSON.stringify(nameOf(control))} gave no file input to hand the file to`);
+    const transfer = new DataTransfer();
+    transfer.items.add(file);
+    input.files = transfer.files;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    await this.confirmUploadRights();
+  }
+
   async uploadFile(file: File): Promise<void> {
     const findInput = () => [...this.doc.querySelectorAll<HTMLInputElement>('input[type="file"]')][0];
     const transfer = new DataTransfer();

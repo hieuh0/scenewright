@@ -99,7 +99,7 @@ flowchart TD
 | 2 | Tạo project (kèm entity), video, scene; đặt active project | `sw-create-project` | `POST /projects`, `POST /projects/:id/videos`, `POST /videos/:id/scenes`, `PUT /active-project` |
 | 3 | Liên kết project Flow (tạo tay rồi `PUT`, hoặc để extension tạo bằng `POST`) | `sw-create-project` | `PUT` / `POST /projects/:id/flow-project` |
 | 4 | Sinh ảnh tham chiếu cho nhân vật/bối cảnh/đạo cụ | `sw-gen-refs` | `POST /projects/:id/reference-images` |
-| 5 | Tạo Flow character (ngoại hình + giọng) từ ảnh tham chiếu | — | `POST /projects/:id/flow-characters` |
+| 5 | Tạo Flow character (ngoại hình + giọng) từ ảnh chân dung và ảnh body của bạn, ảnh tham chiếu hoặc prompt | — | `POST /projects/:id/flow-characters` |
 | 6 | Sinh ảnh cảnh theo từng "đợt" (cảnh cha trước, `CONTINUATION` sau) | `sw-gen-images` | `POST /videos/:id/scene-images` |
 | 7 | Sinh video cho từng cảnh (hoặc nối chuỗi) | `sw-gen-videos`, `sw-gen-chain-videos` | `POST /videos/:id/scene-videos` |
 | 8 | Chấm điểm clip, sửa prompt, xếp lại cảnh yếu | `sw-review-video`, `sw-review-board` | `POST /videos/:id/review`, `PATCH /scenes/:id`, `POST .../scene-videos` với `force` |
@@ -111,10 +111,12 @@ flowchart TD
 
 **Dùng ảnh của bạn thay cho prompt.** Bước 4, 5 và 6 có thể bắt đầu từ ảnh bạn có sẵn. Trên
 dashboard, mỗi thẻ entity (project → *Thực thể*) có nút **Tải ảnh lên** (ảnh thành ảnh tham chiếu)
-và, với `character`/`creature` chưa có Flow character, nút **Tạo nhân vật từ ảnh** (ảnh được upload
-lên Flow, sau đó Flow character được tạo từ ảnh đó, không cần prompt). Bảng chi tiết cảnh
-(project → *Pipeline* → chọn một cảnh) có nút **Tải ảnh cảnh lên**: ảnh thành ảnh của cảnh, nên
-video `first_frame` của cảnh bắt đầu từ ảnh này. Mọi nút đều upload lên Flow qua extension
+và, với `character`/`creature` chưa có Flow character, nút **Tạo nhân vật từ ảnh**: chọn ảnh chân
+dung (bắt buộc) và ảnh body (không bắt buộc); extension upload ảnh chân dung bằng nút **Upload** trên
+trang New character của Flow và ảnh body vào ô **Body**, rồi đặt tên và gán giọng, không cần prompt
+(`POST /projects/:id/files`, sau đó `POST /projects/:id/flow-characters` với `portrait_path` /
+`body_path`). Bảng chi tiết cảnh (project → *Pipeline* → chọn một cảnh) có nút **Tải ảnh cảnh lên**:
+ảnh thành ảnh của cảnh, nên video `first_frame` của cảnh bắt đầu từ ảnh này
 (`POST /projects/:id/uploads/file`).
 
 ### 3.1 Quy tắc phụ thuộc giữa các bước

@@ -121,6 +121,11 @@ export interface FlowLabels {
     /** Picture slots under the character's picture (seen 04/12): Portrait is filled when Flow draws it, "Create body" draws a body view. */
     portrait: RegExp;
     createBody: RegExp;
+    /**
+     * Upload on the new-character page (fills Portrait) and in an empty Body
+     * slot after "Create body" (seen 10/12): it opens a file input Flow adds to the page.
+     */
+    upload: RegExp;
     /** The prompt box "Create body" opens. */
     bodyPrompt: RegExp;
   };
@@ -216,6 +221,7 @@ const EN: FlowLabels = {
     confirmTrash: /^(delete )?(Move to trash|Delete|Confirm|OK|Yes)$/i,
     portrait: /(^|\s)Portrait$/,
     createBody: /^(accessibility_new ?)?Create body$/,
+    upload: /^(upload )?Upload$/,
     bodyPrompt: /^Describe body and outfit/,
   },
   flowProject: {

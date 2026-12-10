@@ -188,6 +188,10 @@ export type VideoSettings = z.infer<typeof VideoSettingsSchema>;
 export const CharacterViewSchema = z.enum(['portrait', 'body']);
 export type CharacterView = z.infer<typeof CharacterViewSchema>;
 
+/** A local file the server serves to the extension while its job runs. */
+export const ServedFileSchema = z.object({ file_url: z.string().url(), file_name: z.string().min(1), mime: z.string().min(1) });
+export type ServedFile = z.infer<typeof ServedFileSchema>;
+
 export const ClickJobSpecSchema = z.object({
   job_id: IdSchema,
   kind: ProviderJobKindSchema,
@@ -203,7 +207,7 @@ export const ClickJobSpecSchema = z.object({
   source: FlowAssetRefSchema.nullable(),
   video: VideoSettingsSchema.nullable(),
   /** Local file for an upload job, served by the server to the extension. */
-  upload: z.object({ file_url: z.string().url(), file_name: z.string().min(1), mime: z.string().min(1) }).nullable(),
+  upload: ServedFileSchema.nullable(),
   /** A `character` job: the Flow character to make from `source` (the entity's reference image). */
   character: z
     .object({
@@ -219,6 +223,10 @@ export const ClickJobSpecSchema = z.object({
       body_prompt: z.string().max(4000).nullable().optional(),
       /** Without `source`: the look Flow draws the character from ("Describe your character…"). */
       describe: z.string().max(8000).nullable().optional(),
+      /** A picture uploaded straight into the new character's Portrait slot (the character page's Upload). */
+      portrait_file: ServedFileSchema.nullable().optional(),
+      /** A picture uploaded into the Body slot ("Create body", then Upload) instead of drawing one. */
+      body_file: ServedFileSchema.nullable().optional(),
     })
     .nullable()
     .optional(),
