@@ -128,6 +128,13 @@ language) and **Hear … say this line** has Flow speak it in that voice through
 `voice_style` (`GET /flow-voices`, `POST /projects/:id/flow-voices/preview`, `PATCH /entities/:id`).
 A character that already has a Flow character keeps its old voice until it is made again.
 
+**Dialogue vs narration.** Only Flow lip-syncs: a character seen speaking on screen gets its line
+from the video model, so write it as `@Name says: ...` and generate with `Omni 1.2 Flash`, which
+speaks in the character's `flow_voice` (Veo 3.1 - Lite does not keep the voice). Narration made with
+OmniVoice or another TTS is mixed in after the video and cannot match a moving mouth: use it on
+B-roll, action and closed-mouth shots. Give dialogue scenes no `narrator_text`, so the film keeps
+their full length and their own sound (details in `skills/sw-gen-videos.md`).
+
 ### 3.1 Dependency rules between steps
 
 - **Scene images** for `ROOT`/`INSERT` need reference images (or a Flow character)

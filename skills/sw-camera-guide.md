@@ -142,6 +142,7 @@ Character says: "We need to leave now." (no subtitles)
 - Too long → character speaks unnaturally fast
 - Describe voice quality: `in a deep, gravelly voice`, `whispering`, `shouting`
 - Delivery verbs: `says`, `whispers`, `shouts`, `asks`, `replies`, `murmurs`, `exclaims`, `gasps`
+- In Scenewright, write on-screen dialogue as `@Name says: ...` and generate with `Omni 1.2 Flash`, so the line is lip-synced in the character's Flow voice. Narration made outside Flow (OmniVoice, other TTS) cannot lip-sync: put it on shots where no one is seen speaking (`closed mouth, no one speaking`). See "Dialogue vs narration" in `/sw-gen-videos`.
 
 ### Layer 2: Sound Effects (SFX)
 
