@@ -83,19 +83,26 @@ export class SelfCheckStore {
     return record ? { ...record } : null;
   }
 
-  /** The pending request, waiting up to `waitMs` for one to appear. */
-  next(waitMs: number): Promise<SelfCheckRecord | null> {
+  /**
+   * The pending request, waiting up to `waitMs` for one to appear. `signal`
+   * ends the wait early (the caller went away), so a closed connection does
+   * not hold one of the `maxWaiters` places until its timer runs out.
+   */
+  next(waitMs: number, signal?: AbortSignal): Promise<SelfCheckRecord | null> {
     const record = this.refresh();
     if (record?.status === 'pending') return Promise.resolve({ ...record });
-    if (this.closed || waitMs <= 0 || this.waiters.size >= this.maxWaiters) return Promise.resolve(null);
+    if (this.closed || waitMs <= 0 || signal?.aborted || this.waiters.size >= this.maxWaiters) return Promise.resolve(null);
     return new Promise((resolve) => {
       const done = (value: SelfCheckRecord | null) => {
         clearTimeout(timer);
+        signal?.removeEventListener('abort', onAbort);
         this.waiters.delete(done);
         resolve(value ? { ...value } : null);
       };
+      const onAbort = () => done(null);
       const timer = setTimeout(() => done(null), waitMs);
       timer.unref();
+      signal?.addEventListener('abort', onAbort, { once: true });
       this.waiters.add(done);
     });
   }

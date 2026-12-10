@@ -77,6 +77,44 @@ describe('self-check poller', () => {
     await vi.waitFor(() => expect(poller?.active).toBe(false));
     expect(sleeps).toEqual([5000, 5000]);
   });
+
+  it('pauses after an idle answer that came back at once instead of asking again in a tight loop', async () => {
+    // The server answers 204 at once while all its waiting places are taken (e.g. by polls of a reloaded worker).
+    const instant = Array.from({ length: 3 }, () => new Response(null, { status: 204 }));
+    const { calls, fetch } = fakeFetch(instant);
+    let clock = 0;
+    const sleeps: number[] = [];
+    let poller: SelfCheckPoller | null = null;
+    const sleep = (ms: number) => {
+      sleeps.push(ms);
+      if (sleeps.length === 3) poller?.stop();
+      return Promise.resolve();
+    };
+    poller = new SelfCheckPoller({ baseUrl: BASE, fetch, run: () => Promise.resolve({ report: null, error: null }), sleep, now: () => (clock += 5) });
+    poller.start();
+    await vi.waitFor(() => expect(poller?.active).toBe(false));
+    expect(calls).toHaveLength(3);
+    expect(sleeps).toEqual([5000, 5000, 5000]);
+  });
+
+  it('asks again at once after a long poll the server held until it timed out', async () => {
+    const held = Array.from({ length: 2 }, () => new Response(null, { status: 204 }));
+    const { calls, fetch } = fakeFetch(held);
+    let clock = 0;
+    const sleeps: number[] = [];
+    let poller: SelfCheckPoller | null = null;
+    const sleep = (ms: number) => {
+      sleeps.push(ms);
+      poller?.stop();
+      return Promise.resolve();
+    };
+    poller = new SelfCheckPoller({ baseUrl: BASE, fetch, run: () => Promise.resolve({ report: null, error: null }), sleep, now: () => (clock += 12_500) });
+    poller.start();
+    await vi.waitFor(() => expect(poller?.active).toBe(false));
+    // Two held polls in a row without a pause; the third call fails (no answer left) and only then pauses.
+    expect(calls).toHaveLength(3);
+    expect(sleeps).toEqual([5000]);
+  });
 });
 
 function fakeTabs(tabs: { id: number; url: string; status: string; active?: boolean }[], answer: unknown = { ok: true, report: REPORT }) {
