@@ -120,6 +120,13 @@ trang New character của Flow và ảnh body vào ô **Body**, rồi đặt tê
 ảnh thành ảnh của cảnh, nên video `first_frame` của cảnh bắt đầu từ ảnh này
 (`POST /projects/:id/uploads/file`).
 
+**Chọn giọng.** Thẻ `character`/`creature` còn có nút **Chọn giọng**: danh sách giọng của Flow, lọc
+theo giới tính, mỗi giọng có file mẫu của Flow để nghe; gõ một câu nhân vật nói (ngôn ngữ nào cũng
+được) rồi bấm **Nghe … đọc câu này** để Flow đọc bằng giọng đó qua extension (job `voice`, không lưu
+gì vào Flow); **Dùng giọng …** lưu thành `flow_voice` và `voice_style` của entity (`GET /flow-voices`,
+`POST /projects/:id/flow-voices/preview`, `PATCH /entities/:id`). Nhân vật đã có Flow character vẫn giữ
+giọng cũ cho đến khi được tạo lại.
+
 ### 3.1 Quy tắc phụ thuộc giữa các bước
 
 - **Ảnh cảnh** `ROOT`/`INSERT` cần ảnh tham chiếu (hoặc Flow character) của các

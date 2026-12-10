@@ -120,6 +120,13 @@ then names the character and gives it its voice, no prompt needed (`POST /projec
 *Pipeline* → a scene) has **Upload scene image**: the picture becomes the scene image, so its
 `first_frame` video starts from it (`POST /projects/:id/uploads/file`).
 
+**Choosing a voice.** Character and creature cards also have **Choose voice**: Flow's voices,
+filtered by gender, each with Flow's own sample to play; type a line the character says (any
+language) and **Hear … say this line** has Flow speak it in that voice through the extension
+(a `voice` job, nothing saved in Flow); **Use …** saves it as the entity's `flow_voice` and
+`voice_style` (`GET /flow-voices`, `POST /projects/:id/flow-voices/preview`, `PATCH /entities/:id`).
+A character that already has a Flow character keeps its old voice until it is made again.
+
 ### 3.1 Dependency rules between steps
 
 - **Scene images** for `ROOT`/`INSERT` need reference images (or a Flow character)
