@@ -38,6 +38,7 @@ describe('constraint scanner', () => {
 
   it('passes on a clean fixture', () => {
     expect(scanExtension(fixture({ 'src/content/a.ts': "document.querySelector('[aria-label=\"Start generation\"]');" }))).toEqual([]);
+    expect(scanExtension(fixture({ 'src/content/blob-reader.ts': 'export const read = (url: string) => fetch(url);' }))).toEqual([]);
   });
 
   const cases: [string, Record<string, string>, Record<string, unknown> | undefined, string][] = [
@@ -69,6 +70,10 @@ describe('constraint scanner', () => {
     ['XMLHttpRequest to Flow', { 'src/background/x.ts': "const x = new XMLHttpRequest(); x.open('POST', `https://flow.google.com/${path}`);" }, undefined, RULES.flowRpc],
     ['concatenated batchexecute', { 'src/background/x.ts': "const rpc = '/_/x/data/batch' + 'execute';" }, undefined, RULES.flowRpc],
     ['network request from the Flow page', { 'src/content/x.ts': "void fetch('/api/projects');" }, undefined, RULES.flowRpc],
+    ['blob reading outside the blob reader', { 'src/content/x.ts': 'void fetch(url);' }, undefined, RULES.flowRpc],
+    ['XMLHttpRequest in the blob reader', { 'src/content/blob-reader.ts': 'new XMLHttpRequest();' }, undefined, RULES.flowRpc],
+    ['fetch aliased in the blob reader', { 'src/content/blob-reader.ts': 'const f = fetch; void f(url);' }, undefined, RULES.flowRpc],
+    ['blob reader fetching a Google host', { 'src/content/blob-reader.ts': "void fetch('https://flow.google.com/_/x');" }, undefined, RULES.flowRpc],
     ['Headers.set Origin', { 'src/background/x.ts': "new Headers().set('Origin', origin);" }, undefined, RULES.requestTampering],
     ['Headers.append Cookie', { 'src/background/x.ts': "headers.append('Cookie', cookie);" }, undefined, RULES.requestTampering],
     ['header object with a variable Referer', { 'src/background/x.ts': 'fetch(u, { headers: { Referer: ref } });' }, undefined, RULES.requestTampering],

@@ -1,4 +1,4 @@
-import { normalizePrompt, type CharacterView, type ClickJobSpec, type JobErrorCode } from '@scenewright/shared';
+import { normalizePrompt, type CharacterView, type ClickJobSpec, type JobErrorCode, type ServedFile } from '@scenewright/shared';
 import { CONTROL_SELECTOR, TEXTBOX_SELECTOR, boxText, findAll, isVisible, nameOf, press, textOf, typeInto } from '../flow/dom.js';
 import { FlowUiError, type FlowPage } from '../flow/flow-page.js';
 import { ensureProjectGrid, failureFor, guard, type DriverHost } from './driver-host.js';
@@ -129,6 +129,39 @@ function filledSlots(run: CharacterRun): HTMLElement[] {
   );
 }
 
+/** Filled picture slots other than Portrait (the body views); the Portrait one may still be filling in. */
+function bodyCount(run: CharacterRun): number {
+  return filledSlots(run).filter((slot) => !run.page.labels.character.portrait.test(textOf(slot).trim())).length;
+}
+
+/** Wait for one more body view than `before`, then let it settle. */
+async function awaitBody(run: CharacterRun, before: number, how: string): Promise<void> {
+  const drawn = await run.page.waitFor(
+    () => {
+      run.guard();
+      return bodyCount(run) > before;
+    },
+    PICTURE_MS,
+    1000,
+  );
+  if (!drawn) throw new FlowUiError(`Flow did not ${how} the body picture within ${PICTURE_MS / 1000}s; visible: ${run.visible()}`);
+  await run.sleep(3000);
+  run.host.send({ type: 'job.status', job_id: run.spec.job_id, percent: null });
+}
+
+/** "Create body", then Upload in the empty Body slot (seen 10/12): the uploaded picture becomes the body view. */
+async function uploadBody(run: CharacterRun, file: File): Promise<void> {
+  const { page } = run;
+  const l = page.labels.character;
+  run.guard();
+  const before = bodyCount(run);
+  press(page.one(CONTROL_SELECTOR, l.createBody, 'Create body button'));
+  const upload = await page.waitFor(() => findAll(page.doc, CONTROL_SELECTOR, l.upload)[0] ?? null, PAGE_MS, 500);
+  if (!upload) throw new FlowUiError(`"Create body" showed no Upload button; visible: ${run.visible()}`);
+  await page.uploadThrough(upload, file);
+  await awaitBody(run, before, 'take');
+}
+
 /**
  * Make sure the character has the asked view. The portrait is the picture Flow
  * draws for every character: it is only checked, never pressed. "Create body"
@@ -146,9 +179,7 @@ async function makeView(run: CharacterRun, view: CharacterView): Promise<void> {
   }
   const prompt = run.spec.character?.body_prompt;
   if (!prompt) throw new FlowUiError('A body view needs a body_prompt');
-  // Only non-Portrait slots count: the Portrait one may still be filling in.
-  const bodies = () => filledSlots(run).filter((slot) => !l.portrait.test(textOf(slot).trim())).length;
-  const before = bodies();
+  const before = bodyCount(run);
   // "Create body" opens a prompt box for the body and outfit, with the portrait attached (seen 04/12).
   press(page.one(CONTROL_SELECTOR, l.createBody, 'Create body button'));
   const box = await page.waitFor(() => findAll(page.doc, TEXTBOX_SELECTOR, l.bodyPrompt)[0] ?? null, PAGE_MS, 500);
@@ -159,18 +190,7 @@ async function makeView(run: CharacterRun, view: CharacterView): Promise<void> {
   run.guard();
   const click = await run.host.realClick('submit');
   if (!click.ok) throw new FlowUiError(`Start generation for the body failed: ${click.message}`);
-  const drawn = await page.waitFor(
-    () => {
-      run.guard();
-      return bodies() > before;
-    },
-    PICTURE_MS,
-    1000,
-  );
-  if (!drawn) throw new FlowUiError(`Flow did not draw the body picture within ${PICTURE_MS / 1000}s; visible: ${run.visible()}`);
-  // Let the new picture settle before the next step.
-  await run.sleep(3000);
-  run.host.send({ type: 'job.status', job_id: run.spec.job_id, percent: null });
+  await awaitBody(run, before, 'draw');
 }
 
 /**
@@ -226,11 +246,12 @@ async function discardCharacter(run: CharacterRun, id: string, name: string): Pr
 }
 
 /**
- * The `character` job: make a Flow character from the entity's reference
- * image (Add from project), or from its look typed into "Describe your
- * character…" when there is none, draw any extra views it asks for (Portrait,
- * Create body), give it its name, personality and voice, and save
- * it with Done. Picking the image creates the character in Flow at once, so
+ * The `character` job: make a Flow character from an uploaded portrait (the
+ * new-character page's Upload), else the entity's reference image (Add from
+ * project), else its look typed into "Describe your character…"; upload a
+ * body picture into the Body slot or draw any extra views it asks for
+ * (Portrait, Create body); give it its name, personality and voice, and save
+ * it with Done. Handing Flow the picture creates the character at once, so
  * the server records the intent first and nothing here is ever retried.
  */
 export async function runCharacterJob(page: FlowPage, host: DriverHost, spec: ClickJobSpec): Promise<void> {
@@ -243,14 +264,21 @@ export async function runCharacterJob(page: FlowPage, host: DriverHost, spec: Cl
       await discardCharacter(run, character.discard_id, character.name);
       return;
     }
-    if (!character || (!spec.source && !character.describe)) throw new FlowUiError('Character job without a character, a reference image or a look to draw');
+    if (!character || (!character.portrait_file && !spec.source && !character.describe)) {
+      throw new FlowUiError('Character job without a character, a portrait to upload, a reference image or a look to draw');
+    }
+    // Fetch the pictures to upload before anything starts in Flow.
+    const fetched = async (file: ServedFile | null | undefined) =>
+      file ? new File([await host.fetchUpload(file.file_url)], file.file_name, { type: file.mime }) : null;
+    const portrait = await fetched(character.portrait_file);
+    const body = await fetched(character.body_file);
     await ensureProjectGrid(page, spec.flow_project_url);
     run.guard();
     await openNewCharacter(run);
     run.guard();
 
-    if (!spec.source) {
-      // No reference image: Flow draws the character from its look (seen 04/12: "Describe your character…").
+    if (!portrait && !spec.source) {
+      // No picture: Flow draws the character from its look (seen 04/12: "Describe your character…").
       const box = run.textbox(page.labels.character.describe, 'Describe your character box');
       typeInto(box, character.describe!);
       await run.sleep(500);
@@ -260,7 +288,9 @@ export async function runCharacterJob(page: FlowPage, host: DriverHost, spec: Cl
     if (!decision.allowed) return;
     run.phase = 'after_submit';
     run.guard();
-    if (spec.source) {
+    if (portrait) {
+      await page.uploadThrough(page.one(CONTROL_SELECTOR, page.labels.character.upload, 'Upload button'), portrait);
+    } else if (spec.source) {
       await page.attachAsset(page.one(CONTROL_SELECTOR, page.labels.character.addFromProject, 'Add from project button'), spec.source.title);
     } else {
       const click = await host.realClick('submit');
@@ -271,17 +301,24 @@ export async function runCharacterJob(page: FlowPage, host: DriverHost, spec: Cl
     }
     host.send({ type: 'job.submitted', job_id: spec.job_id, accepted: true });
 
-    // Drawing from a description may take as long as the picture itself before the page opens.
-    const id = await page.waitFor(() => page.onCharacterPage() || null, spec.source ? PAGE_MS : PICTURE_MS, 1000);
-    if (!id) throw new FlowUiError(`Flow did not open a character page for the ${spec.source ? 'picked image' : 'description'}; visible: ${run.visible()}`);
+    // Drawing from a description, or taking an upload, may take as long as the picture itself before the page opens.
+    const from = portrait ? 'uploaded portrait' : spec.source ? 'picked image' : 'description';
+    const id = await page.waitFor(() => page.onCharacterPage() || null, spec.source && !portrait ? PAGE_MS : PICTURE_MS, 1000);
+    if (!id) throw new FlowUiError(`Flow did not open a character page for the ${from}; visible: ${run.visible()}`);
     const l = page.labels.character;
+    // The picture shows as the big image and in the Portrait slot (an upload's image alt is not Flow's own).
     const pictured = await page.waitFor(() => {
       run.guard();
-      return [...page.doc.querySelectorAll('img')].some((img) => isVisible(img) && l.generatedImageAlt.test(img.alt));
+      return (
+        [...page.doc.querySelectorAll('img')].some((img) => isVisible(img) && l.generatedImageAlt.test(img.alt)) ||
+        filledSlots(run).some((slot) => l.portrait.test(textOf(slot).trim()))
+      );
     }, PICTURE_MS, 1000);
-    if (!pictured) throw new FlowUiError(`Flow did not draw the character's picture within ${PICTURE_MS / 1000}s`);
-    const views = character.views ?? [];
-    for (const view of views) await makeView(run, view);
+    if (!pictured) throw new FlowUiError(`Flow did not show the character's picture from the ${from} within ${PICTURE_MS / 1000}s`);
+    const asked = character.views ?? [];
+    for (const view of asked) await makeView(run, view);
+    if (body) await uploadBody(run, body);
+    const views = body && !asked.includes('body') ? [...asked, 'body' as const] : asked;
 
     await fill(run, l.name, 'Character name box', character.name);
     if (character.personality) await fill(run, l.personality, 'Character personality box', character.personality);

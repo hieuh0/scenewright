@@ -37,6 +37,11 @@ export function projectOutputDir(project: Pick<Project, 'id' | 'name'>, root: st
   return join(root, `${slug}_${id8}`);
 }
 
+/** Flow voice previews, cached by voice, line and style: not tied to a project. */
+export function voicePreviewsDir(): string {
+  return join(scenewrightHome(), 'voice-previews');
+}
+
 export function voiceTemplatesDir(): string {
   return join(scenewrightHome(), 'tts-templates');
 }

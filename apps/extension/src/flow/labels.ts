@@ -59,6 +59,11 @@ export interface FlowLabels {
   /** Upload: "Add media menu" seen 03/12; the upload item is unverified. */
   addMedia: RegExp;
   uploadItem: RegExp;
+  /**
+   * The "Rights to use this image" dialog Flow shows for an uploaded file before
+   * it takes it (seen 10/12). Its confirm button's wording is unverified.
+   */
+  uploadRights: { heading: RegExp; confirm: RegExp; dismiss: RegExp };
   /** alt text of reference thumbnails on a result's detail page. Seen 03/12. */
   ingredientImageAlt: string;
   /** Result links: /project/<project>/edit/<media uuid>. Seen 03/12. */
@@ -83,6 +88,12 @@ export interface FlowLabels {
    * mention it reopened on Characters), so images are looked for under All.
    */
   pickerAllTab: RegExp;
+  /**
+   * The picker's Voices tab (seen 10/12): options read "voice_selection <Name> <Gender, trait, pitch>",
+   * and the pane beside them has a "Sample dialogue" box, a "Customize performance" box and this button.
+   */
+  pickerVoicesTab: RegExp;
+  voicePreviewPlay: RegExp;
   /** Confirms the picked media in the "Select media" dialog (seen 04/12 on the character page). */
   addMediaConfirm: RegExp;
   /** The character page, /project/<id>/character[/<character uuid>] (seen 04/12). */
@@ -116,6 +127,11 @@ export interface FlowLabels {
     /** Picture slots under the character's picture (seen 04/12): Portrait is filled when Flow draws it, "Create body" draws a body view. */
     portrait: RegExp;
     createBody: RegExp;
+    /**
+     * Upload on the new-character page (fills Portrait) and in an empty Body
+     * slot after "Create body" (seen 10/12): it opens a file input Flow adds to the page.
+     */
+    upload: RegExp;
     /** The prompt box "Create body" opens. */
     bodyPrompt: RegExp;
   };
@@ -164,6 +180,11 @@ const EN: FlowLabels = {
   downloadVideo: /Original size/i,
   addMedia: /^Add media menu$/,
   uploadItem: /^(file_upload |upload )?Upload/i,
+  uploadRights: {
+    heading: /^Rights to use this (image|file|media|content)/i,
+    confirm: /^(\S+ )?(I agree|Agree|I accept|Accept|Agree and (continue|upload)|Continue|Upload|Confirm|OK|Okay|Got it|I understand)$/i,
+    dismiss: /^(\S+ )?(Cancel|Close|Back|No|Decline|Don['’]t agree)$/i,
+  },
   ingredientImageAlt: 'Ingredient image',
   editLink: /\/edit\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/,
   detailTitleSelector: 'h1, h2, [role="heading"]',
@@ -182,6 +203,8 @@ const EN: FlowLabels = {
   percent: /\b(\d{1,3})\s?%/,
   pickerCharactersTab: /^(accessibility_new )?Characters$/,
   pickerAllTab: /^(dashboard )?All$/,
+  pickerVoicesTab: /^(\S+ )?Voices$/,
+  voicePreviewPlay: /^(play_arrow )?Play preview$/,
   addMediaConfirm: /^Add media$/,
   character: {
     page: /\/project\/[0-9a-f-]{36}\/character(?:\/([^/?#]+))?\/?$/,
@@ -206,6 +229,7 @@ const EN: FlowLabels = {
     confirmTrash: /^(delete )?(Move to trash|Delete|Confirm|OK|Yes)$/i,
     portrait: /(^|\s)Portrait$/,
     createBody: /^(accessibility_new ?)?Create body$/,
+    upload: /^(upload )?Upload$/,
     bodyPrompt: /^Describe body and outfit/,
   },
   flowProject: {

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Entity, FlowCharacter, Project, QueueJob, Scene } from '@scenewright/shared';
@@ -199,5 +200,67 @@ describe('Flow characters', () => {
     expect(edits.queued[0]).toMatchObject({ kind: 'edit_image' });
     expect((edits.queued[0]!.extra as { ingredients?: unknown[] }).ingredients ?? []).toEqual([]);
   });
-});
 
+  it('makes a Flow character from an uploaded portrait and body, with no prompt or reference image', async () => {
+    const pip = entities[0]!;
+    const store = async (name: string, width: number, height: number) => {
+      const bytes = readFileSync(writePng(join(env.root, name), width, height));
+      const url = `/projects/${project.id}/files?file_name=${name}`;
+      return json<{ path: string; file_name: string }>(await env.app.inject({ method: 'POST', url, headers: { 'content-type': 'image/png' }, payload: bytes }), 201);
+    };
+    const portrait = await store('face.png', 600, 900);
+    const body = await store('body.png', 600, 1200);
+    expect(portrait.path.startsWith(join(env.output, ''))).toBe(true);
+
+    // One entity only, and a body is uploaded or drawn, not both.
+    expect((await post(`/projects/${project.id}/flow-characters`, { portrait_path: portrait.path })).statusCode).toBe(400);
+    expect((await post(`/projects/${project.id}/flow-characters`, { entity_ids: [pip.id], body_path: body.path, views: ['body'] })).statusCode).toBe(400);
+    expect((await post(`/projects/${project.id}/flow-characters`, { entity_ids: [pip.id], portrait_path: join(env.root, 'missing.png') })).statusCode).toBe(400);
+
+    const result = json<Queued>(await post(`/projects/${project.id}/flow-characters`, { entity_ids: [pip.id], portrait_path: portrait.path, body_path: body.path }), 202);
+    expect(result.skipped).toEqual([]);
+    const ext = await connect();
+    await vi.waitFor(() => expect(ext.of('job.assign')).toHaveLength(1));
+    const spec = ext.of('job.assign')[0]!.job;
+    const served = (slot: string) => ({ file_url: `http://127.0.0.1:8787/jobs/${spec.job_id}/upload-file?slot=${slot}`, mime: 'image/png' });
+    expect(spec).toMatchObject({ kind: 'character', source: null, character: { name: 'Pip', describe: null, portrait_file: served('portrait'), body_file: served('body') } });
+
+    for (const [slot, file] of [['portrait', portrait], ['body', body]] as const) {
+      const response = await env.app.inject({ method: 'GET', url: `/jobs/${spec.job_id}/upload-file?slot=${slot}` });
+      expect(response.statusCode).toBe(200);
+      expect(response.rawPayload.equals(readFileSync(file.path))).toBe(true);
+    }
+    expect((await env.app.inject({ method: 'GET', url: `/jobs/${spec.job_id}/upload-file` })).statusCode).toBe(404);
+
+    await env.app.queue.receive(ext, { type: 'job.submit_intent', job_id: spec.job_id, visible_cost: 0, model_label: null, known_media_ids: [] });
+    await env.app.queue.receive(ext, { type: 'job.character_saved', job_id: spec.job_id, flow_character_id: uuid(910), name: 'Pip', voice: null, views: ['portrait', 'body'] });
+    expect(await getJob(env.app, spec.job_id)).toMatchObject({ status: 'SUCCEEDED', media_id: uuid(910) });
+    // The dashboard shows the uploaded portrait as the entity's picture.
+    const entity = json<Entity[]>(await env.app.inject({ method: 'GET', url: `/projects/${project.id}/entities` }), 200).find((e) => e.id === pip.id)!;
+    expect(entity.reference_image_url).toBe(portrait.path);
+  });
+
+  it('draws the body from the prompt the caller gives, after an uploaded portrait', async () => {
+    const pip = entities[0]!;
+    const bytes = readFileSync(writePng(join(env.root, 'face.png'), 600, 900));
+    const portrait = json<{ path: string }>(
+      await env.app.inject({ method: 'POST', url: `/projects/${project.id}/files?file_name=face.png`, headers: { 'content-type': 'image/png' }, payload: bytes }),
+      201,
+    );
+    const prompt = 'Full body of Pip in a yellow raincoat and red boots, standing on a plain grey background';
+
+    // body_prompt only with the body view, for one entity.
+    expect((await post(`/projects/${project.id}/flow-characters`, { entity_ids: [pip.id], body_prompt: prompt })).statusCode).toBe(400);
+    expect((await post(`/projects/${project.id}/flow-characters`, { views: ['body'], body_prompt: prompt })).statusCode).toBe(400);
+    expect((await post(`/projects/${project.id}/flow-characters`, { entity_ids: [pip.id], views: ['body'], body_prompt: '  ' })).statusCode).toBe(400);
+
+    const result = json<Queued>(
+      await post(`/projects/${project.id}/flow-characters`, { entity_ids: [pip.id], portrait_path: portrait.path, views: ['body'], body_prompt: `  ${prompt} ` }),
+      202,
+    );
+    expect(result.skipped).toEqual([]);
+    const ext = await connect();
+    await vi.waitFor(() => expect(ext.of('job.assign')).toHaveLength(1));
+    expect(ext.of('job.assign')[0]!.job.character).toMatchObject({ views: ['body'], body_prompt: prompt, body_file: null });
+  });
+});

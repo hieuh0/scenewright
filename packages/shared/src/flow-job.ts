@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { IdSchema } from './common.js';
 import { ProviderJobKindSchema, type Orientation } from './enums.js';
 import { ProviderJobSchema } from './provider-job.js';
+import { FlowVoiceInfoSchema, VOICE_PREVIEW_BASE64_MAX, VOICE_PREVIEW_TEXT_MAX } from './flow-voice.js';
 
 /**
  * Job protocol between the Scenewright server and the browser extension.
@@ -188,6 +189,10 @@ export type VideoSettings = z.infer<typeof VideoSettingsSchema>;
 export const CharacterViewSchema = z.enum(['portrait', 'body']);
 export type CharacterView = z.infer<typeof CharacterViewSchema>;
 
+/** A local file the server serves to the extension while its job runs. */
+export const ServedFileSchema = z.object({ file_url: z.string().url(), file_name: z.string().min(1), mime: z.string().min(1) });
+export type ServedFile = z.infer<typeof ServedFileSchema>;
+
 export const ClickJobSpecSchema = z.object({
   job_id: IdSchema,
   kind: ProviderJobKindSchema,
@@ -203,7 +208,7 @@ export const ClickJobSpecSchema = z.object({
   source: FlowAssetRefSchema.nullable(),
   video: VideoSettingsSchema.nullable(),
   /** Local file for an upload job, served by the server to the extension. */
-  upload: z.object({ file_url: z.string().url(), file_name: z.string().min(1), mime: z.string().min(1) }).nullable(),
+  upload: ServedFileSchema.nullable(),
   /** A `character` job: the Flow character to make from `source` (the entity's reference image). */
   character: z
     .object({
@@ -219,11 +224,31 @@ export const ClickJobSpecSchema = z.object({
       body_prompt: z.string().max(4000).nullable().optional(),
       /** Without `source`: the look Flow draws the character from ("Describe your character…"). */
       describe: z.string().max(8000).nullable().optional(),
+      /** A picture uploaded straight into the new character's Portrait slot (the character page's Upload). */
+      portrait_file: ServedFileSchema.nullable().optional(),
+      /** A picture uploaded into the Body slot ("Create body", then Upload) instead of drawing one. */
+      body_file: ServedFileSchema.nullable().optional(),
     })
     .nullable()
     .optional(),
   /** A `flow_project` job: make a new Flow project and give it this title. */
   flow_project: z.object({ title: z.string().min(1).max(200) }).nullable().optional(),
+  /**
+   * A `voice` job: read the Voices tab of the composer's picker and, with
+   * `preview`, have Flow speak `text` in that voice and send the audio back.
+   */
+  voice: z
+    .object({
+      preview: z
+        .object({
+          name: z.string().min(1).max(60),
+          text: z.string().min(1).max(VOICE_PREVIEW_TEXT_MAX),
+          style: z.string().max(500).nullable(),
+        })
+        .nullable(),
+    })
+    .nullable()
+    .optional(),
   /**
    * Stop right after Flow accepted the submit (`job.submitted`); a later
    * collect pass finds and downloads the result. Absent means false.
@@ -393,6 +418,16 @@ export const ExtensionMessageSchema = z.discriminatedUnion('type', [
   }),
   /** A flow_project job made a Flow project (`flow_project_id` from its URL) and titled it. */
   z.object({ type: z.literal('job.flow_project_created'), ...JobRef, flow_project_id: FlowMediaIdSchema, title: z.string().min(1).max(200) }),
+  /**
+   * A voice job read Flow's voices; with a preview, `audio_base64` is the WAV
+   * Flow played for the job's line.
+   */
+  z.object({
+    type: z.literal('job.voice_result'),
+    ...JobRef,
+    voices: z.array(FlowVoiceInfoSchema).min(1).max(200),
+    preview: z.object({ mime: z.string().min(1).max(60), audio_base64: z.string().min(1).max(VOICE_PREVIEW_BASE64_MAX) }).nullable(),
+  }),
   /** A character job moved the named Flow character to Flow's trash. */
   z.object({ type: z.literal('job.character_discarded'), ...JobRef, flow_character_id: FlowMediaIdSchema }),
   /** An upload finished; the new asset is in the Flow project. */

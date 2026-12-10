@@ -396,3 +396,56 @@ describe('FlowPage', () => {
     expect(page.restriction()?.kind).toBe('extension_warning');
   });
 });
+
+describe('upload rights dialog', () => {
+  function showRightsDialog(buttons: string[], marked = true): HTMLElement {
+    const box = document.createElement('div');
+    if (marked) box.setAttribute('role', 'dialog');
+    box.innerHTML = '<h2>Rights to use this image</h2><p>Make sure you have the necessary rights to any content or files that you upload.</p>';
+    for (const label of buttons) {
+      const button = document.createElement('button');
+      button.textContent = label;
+      button.addEventListener('click', () => box.remove());
+      box.append(button);
+    }
+    document.body.append(box);
+    return box;
+  }
+
+  it('presses the confirm button and waits for the dialog to close', async () => {
+    const box = showRightsDialog(['Cancel', 'I agree']);
+    expect(await page.confirmUploadRights(1000)).toBe(true);
+    expect(box.isConnected).toBe(false);
+  });
+
+  it('takes the only button besides Cancel when its wording is new, even outside a dialog role', async () => {
+    const box = showRightsDialog(['Cancel', 'Sounds good'], false);
+    expect(await page.confirmUploadRights(1000)).toBe(true);
+    expect(box.isConnected).toBe(false);
+  });
+
+  it('carries on when no dialog shows, and names the buttons when none confirms', async () => {
+    expect(await page.confirmUploadRights(300)).toBe(false);
+    showRightsDialog(['Cancel', 'Learn more', 'Read policy']);
+    await expect(page.confirmUploadRights(1000)).rejects.toThrow(/no confirm button \(buttons: "Cancel", "Learn more", "Read policy"\)/);
+  });
+});
+
+describe('uploads', () => {
+  const upload = { file_url: 'http://127.0.0.1:8787/jobs/job-1/upload-file', file_name: 'lan.png', mime: 'image/png' };
+
+  it('confirms the rights dialog, skips the tile still uploading and reports the finished file', async () => {
+    flow.behaviour.tileLayout = true;
+    flow.behaviour.rightsDialog = true;
+    flow.behaviour.delayMs = 20_000;
+    flow.acceptUploads();
+    await runClickJob(page, host, spec({ kind: 'upload', prompt: '', model_label: null, ingredients: [], upload }));
+
+    expect(document.querySelector('#rights')).toBeNull();
+    expect(host.of('job.failed')).toEqual([]);
+    const uploaded = host.of('job.uploaded');
+    expect(uploaded).toHaveLength(1);
+    expect(uploaded[0]?.media.media_id).toBe(flow.media[0]?.id); // the finished tile, not the temporary one
+    expect(flow.opened).toEqual([flow.media[0]?.id]);
+  });
+});

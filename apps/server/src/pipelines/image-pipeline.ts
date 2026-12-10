@@ -1,4 +1,4 @@
-import { isAbsolute, basename } from 'node:path';
+import { isAbsolute } from 'node:path';
 import type { Database } from 'better-sqlite3';
 import { z } from 'zod';
 import {
@@ -12,6 +12,7 @@ import {
 } from '@scenewright/shared';
 import { HttpError, notFound } from '../http/errors.js';
 import { readImageInfo } from '../media/image-size.js';
+import { localImageFile } from './local-image.js';
 import { getEntity, listProjectEntities } from '../repositories/entity-repository.js';
 import { sceneAssetFor } from '../repositories/flow-asset-repository.js';
 import { getFlowCharacter } from '../repositories/flow-character-repository.js';
@@ -235,12 +236,8 @@ export async function queueUpload(
   project: Project,
   input: z.output<typeof UploadRequestSchema>,
 ): Promise<QueueJob> {
-  let info;
-  try {
-    info = await readImageInfo(input.path);
-  } catch (error) {
-    throw new HttpError(400, `Cannot upload ${input.path}: ${(error as Error).message}`);
-  }
+  const upload = await localImageFile(input.path);
+  const info = await readImageInfo(input.path);
   const orientation: Orientation = input.orientation ?? (info.height > info.width ? 'VERTICAL' : 'HORIZONTAL');
   let target: { type: 'entity'; entity_id: string } | { type: 'scene'; scene_id: string; slot: 'image' } | null = null;
   if (input.entity_id) {
@@ -256,7 +253,6 @@ export async function queueUpload(
     target = { type: 'scene', scene_id: scene.id, slot: 'image' };
     markSceneSlotProcessing(db, scene, orientation, 'image');
   }
-  const mime = { png: 'image/png', jpeg: 'image/jpeg', webp: 'image/webp' }[info.format];
   return createRequestAndJob(db, {
     request: null,
     kind: 'upload',
@@ -264,6 +260,6 @@ export async function queueUpload(
     prompt: '',
     orientation,
     project_id: project.id,
-    extra: { target, upload: { path: input.path, mime, file_name: basename(input.path) } },
+    extra: { target, upload },
   });
 }

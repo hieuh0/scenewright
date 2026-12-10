@@ -30,6 +30,8 @@ declare module 'fastify' {
 const MAX_MESSAGE_BYTES = 1024 * 1024;
 
 const RetryBodySchema = z.strictObject({ driver: DriverSchema.default('click') });
+/** `GET /jobs/:id/upload-file`: no slot for an upload job, the picture's slot for a character job. */
+const UploadFileSlotSchema = z.strictObject({ slot: z.enum(['portrait', 'body']).optional() });
 const PairingQuerySchema = z.strictObject({ id: z.string().refine(isExtensionId, 'Not a Chrome extension id (32 letters a-p)') });
 
 export const queueRoutes: RouteModule = (app) => {
@@ -136,13 +138,23 @@ export const queueRoutes: RouteModule = (app) => {
     return reply.code(202).send(getQueueJob(app.db, job.id));
   });
 
-  /** The local file of an upload job, fetched by the extension while the job runs. */
+  /**
+   * The local file of a running upload job, or with `?slot=portrait|body` a
+   * character job's picture, fetched by the extension while the job runs.
+   */
   app.get('/jobs/:id/upload-file', (request, reply) => {
     const job = getQueueJob(app.db, idParam(request.params));
-    const upload = job ? parseJobExtra(job.extra)?.upload : null;
-    if (!job || job.kind !== 'upload' || !upload) throw notFound('Upload job');
-    if (job.status !== 'CLAIMED' && job.status !== 'RUNNING') throw new HttpError(409, 'Upload job is not running');
-    return reply.type(upload.mime).send(createReadStream(upload.path));
+    const { slot } = parseInput(UploadFileSlotSchema, request.query);
+    const extra = job ? parseJobExtra(job.extra) : null;
+    const file =
+      job?.kind === 'upload' && !slot
+        ? extra?.upload
+        : job?.kind === 'character' && slot
+          ? extra?.character?.[slot === 'portrait' ? 'portrait_file' : 'body_file']
+          : null;
+    if (!job || !file) throw notFound('Upload file');
+    if (job.status !== 'CLAIMED' && job.status !== 'RUNNING') throw new HttpError(409, 'The job is not running');
+    return reply.type(file.mime).send(createReadStream(file.path));
   });
 
   app.get('/batches', () => listAgentBatches(app.db));

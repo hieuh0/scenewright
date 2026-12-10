@@ -1,11 +1,14 @@
 import { useCallback, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import type { ProjectUpdate } from '@scenewright/shared';
+import type { Entity, ProjectUpdate } from '@scenewright/shared';
 import { errorMessage } from '../api/client';
-import { getActiveProject, getProject, listEntities, listScenes, listVideos, patchEntity, patchProject, setActiveProject } from '../api/resources';
+import { getActiveProject, getProject, listEntities, listFlowCharacters, listScenes, listVideos, patchEntity, patchProject, setActiveProject, uploadImage } from '../api/resources';
 import { useResource } from '../api/use-resource';
 import PipelineView from '../components/pipeline/pipeline-view';
 import EditableText from '../components/projects/editable-text';
+import CharacterFromImages from '../components/projects/character-from-images';
+import VoicePicker from '../components/projects/voice-picker';
+import ImageUploadButton from '../components/projects/image-upload-button';
 import { STATUS_COLORS } from '../components/status-colors';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
@@ -21,6 +24,8 @@ import { SCENE_STAGES, count, entityStatus, percent, videoOrientation, videoStag
 type Tab = 'overview' | 'entities' | 'videos' | 'pipeline';
 const TABS: readonly Tab[] = ['overview', 'entities', 'videos', 'pipeline'];
 const STAGE_KEYS: readonly StageKey[] = ['refs', 'image', 'video', 'upscale'];
+/** Entity types that get a Flow character (the server's rule); places and props keep a reference image only. */
+const CHARACTER_TYPES = new Set(['character', 'creature']);
 
 interface Props {
   projectId: string;
@@ -34,11 +39,25 @@ export default function ProjectDetailPage({ projectId, onBack }: Props) {
   const tab: Tab = TABS.find((x) => x === rawTab) ?? 'overview';
   const [pipelineVideoId, setPipelineVideoId] = useState('');
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const loader = useCallback(async () => {
-    const [project, entities, videos, active] = await Promise.all([getProject(projectId), listEntities(projectId), listVideos(projectId), getActiveProject()]);
+    const [project, entities, videos, active, flowCharacters] = await Promise.all([
+      getProject(projectId),
+      listEntities(projectId),
+      listVideos(projectId),
+      getActiveProject(),
+      listFlowCharacters(projectId),
+    ]);
     const scenes = await Promise.all(videos.map((v) => listScenes(v.id)));
-    return { project, entities, videos, scenesByVideo: Object.fromEntries(videos.map((v, i) => [v.id, scenes[i] ?? []])), activeId: active.project_id };
+    return {
+      project,
+      entities,
+      videos,
+      scenesByVideo: Object.fromEntries(videos.map((v, i) => [v.id, scenes[i] ?? []])),
+      activeId: active.project_id,
+      flowCharacterByEntity: new Map(flowCharacters.map((fc) => [fc.character_id, fc])),
+    };
   }, [projectId]);
   const { data, error, reload } = useResource(loader);
 
@@ -50,20 +69,41 @@ export default function ProjectDetailPage({ projectId, onBack }: Props) {
     });
   }
 
-  async function save(action: () => Promise<unknown>) {
+  /** Run a change, then reload; returns false (and shows the error) when it failed. */
+  async function save(action: () => Promise<unknown>): Promise<boolean> {
     setSaveError(null);
+    setNotice(null);
     try {
       await action();
       await reload();
+      return true;
     } catch (err) {
       setSaveError(errorMessage(err));
+      return false;
     }
   }
+
+  /** Upload a picture to Flow as an entity's reference image. */
+  async function uploadFor(entity: Entity, file: File) {
+    if (!(await save(() => uploadImage(projectId, file, { entity_id: entity.id })))) return;
+    setNotice(t('projectDetail.upload.queued', { name: entity.name, file: file.name }));
+  }
+
+  // Stable, so the voice picker loads its list once per opening.
+  const showError = useCallback((message: string) => {
+    setNotice(null);
+    setSaveError(message);
+  }, []);
+
+  const wrongType = (file: File) => {
+    setNotice(null);
+    setSaveError(t('upload.wrongType', { file: file.name }));
+  };
 
   if (error && !data) return <div className="text-xs" style={{ color: 'var(--red)' }}>{t('common.loadFailed', { error })}</div>;
   if (!data) return <div className="text-xs" style={{ color: 'var(--muted)' }}>{t('projectDetail.loading')}</div>;
 
-  const { project, entities, videos, scenesByVideo, activeId } = data;
+  const { project, entities, videos, scenesByVideo, activeId, flowCharacterByEntity } = data;
   const allScenes = videos.flatMap((v) => scenesByVideo[v.id] ?? []);
   const rollup: Record<StageKey, StageCount> = { refs: count(entities.map(entityStatus)), image: count([]), video: count([]), upscale: count([]) };
   for (const v of videos) {
@@ -94,6 +134,7 @@ export default function ProjectDetailPage({ projectId, onBack }: Props) {
             {t('projectDetail.header', { id: project.id, date: new Date(project.created_at).toLocaleString(), videos: videos.length, scenes: allScenes.length })}
           </span>
           {saveError && <span className="text-[11px]" style={{ color: 'var(--red)' }}>{t('projectDetail.saveFailed', { error: saveError })}</span>}
+          {notice && <span className="text-[11px]" style={{ color: 'var(--green)' }}>{notice}</span>}
         </div>
         <div className="flex items-center gap-2">
           {activeId === project.id ? (
@@ -175,6 +216,7 @@ export default function ProjectDetailPage({ projectId, onBack }: Props) {
               {entities.map((e) => {
                 const st = entityStatus(e);
                 const img = entityImageUrl(e);
+                const flowCharacter = flowCharacterByEntity.get(e.id);
                 return (
                   <Card key={e.id} className="py-0 gap-0 overflow-hidden h-full">
                     <div className="relative flex items-center justify-center" style={{ aspectRatio: '1/1', background: 'var(--surface)', borderBottom: '1px solid var(--border)' }}>
@@ -191,6 +233,42 @@ export default function ProjectDetailPage({ projectId, onBack }: Props) {
                       </div>
                       <div className="text-[11px]" style={{ color: 'var(--muted)' }}>
                         <EditableText value={e.description ?? ''} multiline className="text-[11px]" onSave={(v) => void save(() => patchEntity(e.id, { description: v === '' ? null : v }))} />
+                      </div>
+                      {flowCharacter && (
+                        <span className="text-[10px]" style={{ color: 'var(--green)' }}>{t('projectDetail.character.flowCharacter', { name: flowCharacter.name })}</span>
+                      )}
+                      <div className="flex flex-col gap-1.5 pt-1">
+                        <ImageUploadButton className="w-full" onFile={(file) => uploadFor(e, file)} onWrongType={wrongType} title={t('projectDetail.upload.referenceHint')}>
+                          {t('projectDetail.upload.reference')}
+                        </ImageUploadButton>
+                        {CHARACTER_TYPES.has(e.entity_type) && (
+                          <VoicePicker
+                            projectId={project.id}
+                            entity={e}
+                            hasFlowCharacter={flowCharacter !== undefined}
+                            onSaved={(message) => {
+                              void reload();
+                              setSaveError(null);
+                              setNotice(message);
+                            }}
+                            onError={showError}
+                          />
+                        )}
+                        {CHARACTER_TYPES.has(e.entity_type) && !flowCharacter && (
+                          <CharacterFromImages
+                            projectId={project.id}
+                            entity={e}
+                            onQueued={(message) => {
+                              void reload();
+                              setSaveError(null);
+                              setNotice(message);
+                            }}
+                            onError={(message) => {
+                              setNotice(null);
+                              setSaveError(message);
+                            }}
+                          />
+                        )}
                       </div>
                       <span className="text-[9px] tracking-wide" style={{ color: 'var(--muted)' }}>{t('projectDetail.character.updated', { date: new Date(e.updated_at).toLocaleString() })}</span>
                     </div>

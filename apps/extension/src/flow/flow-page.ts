@@ -71,6 +71,9 @@ const MENU_ITEM_SELECTOR = '[role="menuitem"], [role="menuitemradio"], [role="op
 /** A listed result is no longer on the page (the grid shows only part of the project at a time). */
 export class ResultGoneError extends FlowUiError {}
 
+/** Pressing a result did not open its detail page (an upload's tile while the file is still going up, seen 10/12). */
+export class DetailNotOpenedError extends FlowUiError {}
+
 export class FlowPage {
   /** The detail page this page opened, and the grid media id it was opened for. */
   private opened: { url: string; mediaId: string } | null = null;
@@ -488,7 +491,8 @@ export class FlowPage {
    * (ingredients or a frame slot), as Flow Kit's browser.js did: pick the
    * option, confirm with "Add to prompt" if Flow asks, wait for the picker to close.
    */
-  async attachAsset(opener: HTMLElement | (() => void), title: string, options: { character?: boolean } = {}): Promise<void> {
+  /** Press what opens an asset picker and return the open picker (null when its box cannot be told apart). */
+  async openPicker(opener: HTMLElement | (() => void)): Promise<Element | null> {
     const before = new Set(this.visibleNames());
     if (typeof opener === 'function') opener();
     else press(opener);
@@ -498,8 +502,27 @@ export class FlowPage {
       const shown = appeared.length ? appeared.slice(0, 15).map((n) => JSON.stringify(n.slice(0, 60))).join(', ') : 'nothing new';
       throw new FlowUiError(`Asset picker did not open; the press showed: ${shown}`);
     }
+    return this.pickerRoot();
+  }
+
+  /** The composer's ingredient picker, opened. */
+  async openComposerPicker(): Promise<Element | null> {
+    return this.openPicker(this.one(CONTROL_SELECTOR, this.labels.addIngredients, 'Add ingredients button'));
+  }
+
+  /** Close an open picker with Escape, then with its opener if Escape left it open. Returns whether it closed. */
+  async closePicker(): Promise<boolean> {
+    if (!this.pickerOpen()) return true;
+    this.doc.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
+    if (await this.waitFor(() => !this.pickerOpen(), 2000)) return true;
+    const opener = findAll(this.doc, CONTROL_SELECTOR, this.labels.addIngredients)[0];
+    if (opener) press(opener);
+    return (await this.waitFor(() => !this.pickerOpen(), 3000)) === true;
+  }
+
+  async attachAsset(opener: HTMLElement | (() => void), title: string, options: { character?: boolean } = {}): Promise<void> {
     // Look inside the picker only: the sidebar's Characters entry has the same name and would leave the page.
-    const picker = this.pickerRoot();
+    const picker = await this.openPicker(opener);
     const tabOf = (pattern: RegExp) =>
       picker ? (findAll(picker, '[role="tab"]', pattern)[0] ?? findAll(picker, CONTROL_SELECTOR, pattern)[0]) : undefined;
     const isSelected = (tab: HTMLElement) => !tab.hasAttribute('aria-selected') || tab.getAttribute('aria-selected') === 'true';
@@ -792,7 +815,7 @@ export class FlowPage {
       const url = this.onDetailPage();
       return url !== null && url !== before ? url : null;
     }, 8000);
-    if (!opened) throw new FlowUiError(`Detail page of ${mediaId} did not open`);
+    if (!opened) throw new DetailNotOpenedError(`Detail page of ${mediaId} did not open`);
     await this.sleep(800);
     // Only a grid tile without a data-media-id (a video) lacks an id of its own; a link names its result.
     const tileHasId = element.hasAttribute('data-media-id') || !element.closest(TILE_SELECTOR);
@@ -958,6 +981,65 @@ export class FlowPage {
   }
 
   /** Put a file into Flow's upload input (opened from the "Add media" menu). */
+  /**
+   * Flow asks the user to confirm the rights to an uploaded file ("Rights to use
+   * this image", seen 10/12) and holds the file until they do. The person who
+   * queued the upload chose the file, so confirm it for them. Without the
+   * dialog within a few seconds, carry on: the file was taken as is.
+   */
+  async confirmUploadRights(timeoutMs = 6000): Promise<boolean> {
+    const box = await this.waitFor(() => this.uploadRightsBox(), timeoutMs);
+    if (!box) return false;
+    const buttons = [...box.querySelectorAll<HTMLElement>(CONTROL_SELECTOR)].filter(isVisible);
+    const { confirm, dismiss } = this.labels.uploadRights;
+    const others = buttons.filter((b) => !dismiss.test(nameOf(b)));
+    // A dialog with one button besides Cancel/Close: that one is the confirmation, whatever its wording.
+    const button = buttons.find((b) => confirm.test(nameOf(b))) ?? (others.length === 1 ? others[0] : undefined);
+    if (!button) {
+      const names = buttons.map((b) => JSON.stringify(nameOf(b).slice(0, 40))).join(', ') || 'none';
+      throw new FlowUiError(`The "Rights to use this image" dialog showed no confirm button (buttons: ${names})`);
+    }
+    press(button);
+    const closed = await this.waitFor(() => !this.uploadRightsBox(), 5000);
+    if (!closed) throw new FlowUiError(`The "Rights to use this image" dialog stayed open after pressing ${JSON.stringify(nameOf(button))}`);
+    return true;
+  }
+
+  /** The open "Rights to use this image" dialog: the box around its heading that holds its buttons. */
+  private uploadRightsBox(): Element | null {
+    const walker = this.doc.createTreeWalker(this.doc.body, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const holder = node.parentElement;
+      if (!holder || !this.labels.uploadRights.heading.test((node.textContent ?? '').trim()) || !isVisible(holder)) continue;
+      const dialog = holder.closest('[role="dialog"], [role="alertdialog"], dialog, [aria-modal="true"]');
+      if (dialog) return dialog;
+      // Not marked as a dialog: the nearest box around the heading that holds a button.
+      for (let box: Element | null = holder.parentElement; box && box !== this.doc.body; box = box.parentElement) {
+        if ([...box.querySelectorAll(CONTROL_SELECTOR)].some(isVisible)) return box;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Upload a file through a control that opens a file picker (the character
+   * page's Upload, seen 10/12): Flow adds a file input to the page and clicks
+   * it; a script press has no user gesture, so no picker opens and the file is
+   * handed to that input instead. Confirms the rights dialog if Flow asks.
+   */
+  async uploadThrough(control: HTMLElement, file: File): Promise<void> {
+    const inputs = () => [...this.doc.querySelectorAll<HTMLInputElement>('input[type="file"]')];
+    const before = new Set(inputs());
+    press(control);
+    const input = (await this.waitFor(() => inputs().find((el) => !before.has(el)), 3000)) ?? inputs().at(-1);
+    if (!input) throw new FlowUiError(`${JSON.stringify(nameOf(control))} gave no file input to hand the file to`);
+    const transfer = new DataTransfer();
+    transfer.items.add(file);
+    input.files = transfer.files;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    await this.confirmUploadRights();
+  }
+
   async uploadFile(file: File): Promise<void> {
     const findInput = () => [...this.doc.querySelectorAll<HTMLInputElement>('input[type="file"]')][0];
     const transfer = new DataTransfer();
@@ -978,6 +1060,7 @@ export class FlowPage {
     if (input) {
       input.files = transfer.files;
       input.dispatchEvent(new Event('change', { bubbles: true }));
+      await this.confirmUploadRights();
       return;
     }
     // No file input to fill (seen 04/12): drop the file on the page, as dragging it in would.
@@ -988,6 +1071,7 @@ export class FlowPage {
       target.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: transfer }));
       await this.sleep(150);
     }
+    await this.confirmUploadRights();
     if (!shown.length) return;
     // Name what the menu showed in case the drop is not taken either (the watcher then times out).
     this.lastUploadMenu = shown.slice(0, 15).map((n) => JSON.stringify(n.slice(0, 60))).join(', ');

@@ -58,6 +58,13 @@ export async function request<T>(method: Method, path: string, body?: unknown, s
   return (await res.json()) as T;
 }
 
+/** POST a file as the raw request body (image uploads) and parse the JSON answer. Throws `ApiError` on a non-2xx status. */
+export async function sendFile<T>(path: string, file: Blob): Promise<T> {
+  const res = await fetch(apiUrl(path), { method: 'POST', headers: { 'Content-Type': file.type }, body: file });
+  if (!res.ok) throw await readError(res);
+  return (await res.json()) as T;
+}
+
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }

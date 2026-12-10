@@ -31,6 +31,9 @@ class FakeCharacters {
   voice: string | null = null;
   /** Body views drawn with "Create body", by the prompt they were asked with. */
   readonly views: string[] = [];
+  /** Files handed to Upload: "portrait:<name>" on the new-character page, "body:<name>" in the Body slot. */
+  readonly uploads: string[] = [];
+  private fromUpload = false;
   private listing = false;
 
   constructor(readonly cards: { id: string; name: string }[] = []) {
@@ -47,6 +50,19 @@ class FakeCharacters {
     page.hidden = true;
     document.body.append(page);
     window.addEventListener('popstate', () => this.render());
+  }
+
+  /** What Flow's Upload does: add a file input to the page and click it (no picker opens for a script). */
+  private pickFile(take: (name: string) => void): void {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.hidden = true;
+    input.addEventListener('change', () => {
+      const file = input.files?.[0];
+      if (file) take(file.name);
+    });
+    document.body.append(input);
+    input.click();
   }
 
   private go(path: string): void {
@@ -92,12 +108,13 @@ class FakeCharacters {
          <div id="edit" role="textbox" contenteditable="true" aria-label="What do you want to change?"></div><button id="go">Start generation</button><div id="pic"></div>
          <flow-slot-chip-button id="portrait"><button type="button"><div></div><span>Portrait</span></button></flow-slot-chip-button>
          <flow-slot-chip-button id="body"><button type="button"><div><i aria-hidden="true">accessibility_new</i></div><span>Create body</span></button></flow-slot-chip-button>
+         <button id="body-upload" hidden>upload Upload</button>
          <div id="voices" role="dialog" hidden><h2>Select a voice</h2><input aria-label="Search voices" placeholder="Search">
            <button>voice_selection Achernar Female, soft, high pitch</button><button>voice_selection Fenrir Male, excitable, younger pitch</button>
            <textarea placeholder="Describe the voice performance style..."></textarea><button id="add-voice">Add to character</button>
            <input id="vname" aria-label="Enter voice name" hidden><button id="save-voice" hidden>save Save new voice</button></div>`
       : `<button aria-label="Go back"></button><div id="describe" role="textbox" contenteditable="true" aria-label="Describe your character…"></div>
-         <button id="draw">Start generation</button><button id="from">add Add from project</button>
+         <button id="draw">Start generation</button><button id="upload">upload Upload</button><button id="from">add Add from project</button>
          <div id="media" role="dialog" hidden><h2>Select media</h2><input aria-label="Search assets">
            <button id="opt">${MAI.title}</button><button id="add-media">Add media</button></div>`;
     if (draft) {
@@ -136,12 +153,29 @@ class FakeCharacters {
       flow.pending.push({
         at: flow.now + 6000,
         make: () => {
-          root.querySelector('#pic')!.innerHTML = '<img alt="Generated character image" src="pic-0">';
+          // An uploaded portrait shows under its own alt, not Flow's "Generated character image".
+          root.querySelector('#pic')!.innerHTML = this.fromUpload ? '<img alt="portrait.png" src="pic-0">' : '<img alt="Generated character image" src="pic-0">';
           root.querySelector('#portrait div')!.innerHTML = '<img alt="" src="pic-0">';
         },
       });
       // "Create body" turns the prompt box into the body prompt; Start generation draws it into the slot.
-      root.querySelector('#body button')!.addEventListener('click', () => root.querySelector('#edit')!.setAttribute('aria-label', 'Describe body and outfit…'));
+      root.querySelector('#body button')!.addEventListener('click', () => {
+        root.querySelector('#edit')!.setAttribute('aria-label', 'Describe body and outfit…');
+        root.querySelector<HTMLElement>('#body-upload')!.hidden = false;
+      });
+      // Upload in the empty Body slot (seen 10/12): the picture fills the slot a while later.
+      root.querySelector('#body-upload')!.addEventListener('click', () =>
+        this.pickFile((name) => {
+          this.uploads.push(`body:${name}`);
+          flow.pending.push({
+            at: flow.now + 5000,
+            make: () => {
+              root.querySelector('#body div')!.innerHTML = '<img alt="" src="body-up">';
+              root.querySelector('#body span')!.textContent = 'Body';
+            },
+          });
+        }),
+      );
       root.querySelector('#go')!.addEventListener('click', () => {
         const box = root.querySelector('#edit')!;
         if (box.getAttribute('aria-label') !== 'Describe body and outfit…') return;
@@ -163,6 +197,14 @@ class FakeCharacters {
       this.described = root.querySelector('#describe')!.textContent;
       if (this.described) flow.pending.push({ at: flow.now + 10_000, make: () => this.go(`/character/${CHARACTER_ID}`) });
     });
+    // Upload: Flow adds a file input and clicks it; a picked picture opens the draft (seen 10/12).
+    root.querySelector('#upload')!.addEventListener('click', () =>
+      this.pickFile((name) => {
+        this.uploads.push(`portrait:${name}`);
+        this.fromUpload = true;
+        flow.pending.push({ at: flow.now + 8000, make: () => this.go(`/character/${CHARACTER_ID}`) });
+      }),
+    );
     root.querySelector('#from')!.addEventListener('click', () => (root.querySelector<HTMLElement>('#media')!.hidden = false));
     root.querySelector('#opt')!.addEventListener('click', () => (this.picked = MAI.title));
     root.querySelector('#add-media')!.addEventListener('click', () => {
@@ -256,6 +298,39 @@ describe('character driver', () => {
     expect(characters.described).toBe('A girl in a yellow raincoat, 3D animated');
     expect(host.events).toEqual(['submit_intent', 'real-click', 'job.submitted', 'job.character_saved']);
     expect(host.of('job.character_saved')[0]).toMatchObject({ flow_character_id: CHARACTER_ID, name: 'Mai' });
+  });
+
+  it('uploads the portrait on the new-character page and the body into the Body slot, with no prompt', async () => {
+    const characters = new FakeCharacters();
+    const served = (slot: string, file_name: string) => ({ file_url: `http://127.0.0.1:8787/jobs/char-1/upload-file?slot=${slot}`, file_name, mime: 'image/png' });
+    await runClickJob(
+      page,
+      host,
+      spec({
+        source: null,
+        character: { name: 'Mai', personality: null, voice: null, voice_style: null, portrait_file: served('portrait', 'mai-face.png'), body_file: served('body', 'mai-body.png') },
+      }),
+    );
+    expect(host.of('job.failed')).toEqual([]);
+    expect(characters.uploads).toEqual(['portrait:mai-face.png', 'body:mai-body.png']);
+    // Nothing was described, picked or drawn: no real click at all.
+    expect(characters.described).toBeNull();
+    expect(characters.picked).toBeNull();
+    expect(characters.views).toEqual([]);
+    expect(host.events).toEqual(['submit_intent', 'job.submitted', 'job.status', 'job.character_saved']);
+    expect(characters.saved).toHaveLength(1);
+    expect(host.of('job.character_saved')[0]).toMatchObject({ flow_character_id: CHARACTER_ID, name: 'Mai', views: ['body'] });
+  });
+
+  it('uploads a portrait alone and still draws an asked body view', async () => {
+    const characters = new FakeCharacters();
+    bodyClicks();
+    const portrait_file = { file_url: 'http://127.0.0.1:8787/jobs/char-1/upload-file?slot=portrait', file_name: 'mai-face.png', mime: 'image/png' };
+    await runClickJob(page, host, spec({ source: null, character: { name: 'Mai', personality: null, voice: null, voice_style: null, portrait_file, views: ['body'], body_prompt: 'Full body' } }));
+    expect(host.of('job.failed')).toEqual([]);
+    expect(characters.uploads).toEqual(['portrait:mai-face.png']);
+    expect(characters.views).toEqual(['Full body']);
+    expect(host.of('job.character_saved')[0]).toMatchObject({ views: ['body'] });
   });
 
   it('draws no extra view unless asked', async () => {

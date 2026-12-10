@@ -3,18 +3,22 @@ import type {
   CliProvider,
   CliRole,
   Entity,
+  FlowCharacter,
+  FlowVoiceListing,
   Orientation,
   Project,
   ProjectStatus,
   ProjectUpdate,
+  QueueJob,
   ReviewFeedback,
   ReviewMode,
   RoleEntry,
   Scene,
   SceneReview,
   Video,
+  VoicePreviewOutcome,
 } from '@scenewright/shared';
-import { request } from './client';
+import { request, sendFile } from './client';
 
 // Every Scenewright resource the dashboard reads or edits. Queue and job calls
 // live in ./queue.ts because they come from a separate server module.
@@ -41,7 +45,7 @@ export const patchProject = (id: string, patch: ProjectUpdate) =>
 export const listEntities = (projectId: string) =>
   request<Entity[]>('GET', `/projects/${encodeURIComponent(projectId)}/entities`);
 
-export const patchEntity = (id: string, patch: Partial<Pick<Entity, 'description' | 'name'>>) =>
+export const patchEntity = (id: string, patch: Partial<Pick<Entity, 'description' | 'name' | 'flow_voice' | 'voice_style'>>) =>
   request<Entity>('PATCH', `/entities/${encodeURIComponent(id)}`, patch);
 
 export const listVideos = (projectId: string) =>
@@ -51,6 +55,69 @@ export const getVideo = (id: string) => request<Video>('GET', `/videos/${encodeU
 
 export const listScenes = (videoId: string) =>
   request<Scene[]>('GET', `/videos/${encodeURIComponent(videoId)}/scenes`);
+
+// ─── Image uploads and Flow characters ──────────────────────────
+
+/** Image types the server takes as an upload. */
+export const UPLOAD_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'] as const;
+
+export interface UploadImageTarget {
+  /** The picture becomes this entity's reference image. */
+  entity_id?: string;
+  /** The picture becomes this scene's image (the first frame of its video). */
+  scene_id?: string;
+  orientation?: Orientation;
+}
+
+/** Send a local image to the server, which queues uploading it to Flow. */
+export function uploadImage(projectId: string, file: File, target: UploadImageTarget): Promise<QueueJob> {
+  const query = new URLSearchParams({ file_name: file.name });
+  if (target.entity_id) query.set('entity_id', target.entity_id);
+  if (target.scene_id) query.set('scene_id', target.scene_id);
+  if (target.orientation) query.set('orientation', target.orientation);
+  return sendFile<QueueJob>(`/projects/${encodeURIComponent(projectId)}/uploads/file?${query.toString()}`, file);
+}
+
+/** Keep a local image on the server for a later request; answers its server-side path. */
+export function storeImage(projectId: string, file: File): Promise<{ path: string; file_name: string }> {
+  const query = new URLSearchParams({ file_name: file.name });
+  return sendFile(`/projects/${encodeURIComponent(projectId)}/files?${query.toString()}`, file);
+}
+
+export interface QueuedResult {
+  queued: QueueJob[];
+  skipped: { id: string; reason: string }[];
+}
+
+/**
+ * Queue an entity's Flow character from an uploaded portrait, with a body picture uploaded
+ * into its Body slot, or a body Flow draws from `bodyPrompt`, or neither.
+ */
+export function createFlowCharacterFromImages(
+  projectId: string,
+  entityId: string,
+  portraitPath: string,
+  body: { path?: string; prompt?: string } = {},
+): Promise<QueuedResult> {
+  return request<QueuedResult>('POST', `/projects/${encodeURIComponent(projectId)}/flow-characters`, {
+    entity_ids: [entityId],
+    portrait_path: portraitPath,
+    ...(body.path ? { body_path: body.path } : {}),
+    ...(!body.path && body.prompt ? { views: ['body'], body_prompt: body.prompt } : {}),
+  });
+}
+
+export const listFlowCharacters = (projectId: string) =>
+  request<FlowCharacter[]>('GET', `/projects/${encodeURIComponent(projectId)}/flow-characters`);
+
+// ─── Flow voices ────────────────────────────────────────────────
+
+/** The voices a Flow character can speak with, each with Flow's stock sample. */
+export const listFlowVoices = (signal?: AbortSignal) => request<FlowVoiceListing>('GET', '/flow-voices', undefined, signal);
+
+/** Have Flow speak `text` in `voice`: the cached preview, or the job that makes it. */
+export const previewFlowVoice = (projectId: string, input: { voice: string; text: string; style?: string }) =>
+  request<VoicePreviewOutcome>('POST', `/projects/${encodeURIComponent(projectId)}/flow-voices/preview`, input);
 
 // ─── Active project ─────────────────────────────────────────────
 
