@@ -5,7 +5,7 @@ import { errorMessage } from '../api/client';
 import { getCliRoles, listProviderModels, patchCliRole, type CliRolesResponse, type ProviderModel } from '../api/resources';
 import { Button } from '../components/ui/button';
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card';
-import { LANGS, LANG_LABELS, type Lang } from '../i18n/translations';
+import LanguageSwitch from '../components/language-switch';
 import { useTranslation } from '../i18n/use-translation';
 
 const DEFAULT_OPTION = '__default__';
@@ -18,7 +18,7 @@ function same(a: RoleEntry, b: RoleEntry | undefined): boolean {
 }
 
 export default function SettingsPage() {
-  const { lang, setLang, t } = useTranslation();
+  const { t } = useTranslation();
   const [data, setData] = useState<CliRolesResponse | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Partial<Record<CliRole, RoleEntry>>>({});
@@ -97,18 +97,14 @@ export default function SettingsPage() {
   const languageCard = (
     <Card className="py-4">
       <CardHeader>
-        <CardTitle className="text-xs tracking-widest uppercase flex items-center gap-1.5">
+        <CardTitle className="text-sm font-semibold flex items-center gap-1.5">
           <Globe size={13} style={{ color: 'var(--accent)' }} />
           {t('settings.language.title')}
         </CardTitle>
-        <CardDescription className="text-[11px]">{t('settings.language.desc')}</CardDescription>
+        <CardDescription className="text-[13px]">{t('settings.language.desc')}</CardDescription>
       </CardHeader>
       <CardContent>
-        <div className="max-w-xs">
-          <select value={lang} onChange={(e) => setLang(e.target.value as Lang)} className={CONTROL_CLASS} style={CONTROL_STYLE} aria-label={t('app.language')}>
-            {LANGS.map((l) => <option key={l} value={l}>{LANG_LABELS[l]}</option>)}
-          </select>
-        </div>
+        <LanguageSwitch full />
       </CardContent>
     </Card>
   );
@@ -135,16 +131,16 @@ export default function SettingsPage() {
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-1.5">
         <h1 className="m-0 text-lg font-semibold">{t('settings.title')}</h1>
-        <span className="text-[11px]" style={{ color: 'var(--muted)' }}>{t('settings.desc')}</span>
+        <span className="text-[13px]" style={{ color: 'var(--muted)' }}>{t('settings.desc')}</span>
       </div>
       {languageCard}
 
       <Card className="py-4">
-        <CardHeader><CardTitle className="text-xs tracking-widest uppercase">{t('settings.providers.title')}</CardTitle></CardHeader>
+        <CardHeader><CardTitle className="text-sm font-semibold">{t('settings.providers.title')}</CardTitle></CardHeader>
         <CardContent>
           <div className="flex flex-col gap-1.5">
             {data.providers.map((p) => (
-              <div key={p.provider} className="flex items-center gap-3 text-[11px]">
+              <div key={p.provider} className="flex items-center gap-3 text-[13px]">
                 <span className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ background: p.installed ? 'var(--green)' : 'var(--red)' }} />
                 <span style={{ width: 90 }}>{p.binary ?? p.provider}</span>
                 <span style={{ color: 'var(--muted)' }}>
@@ -173,16 +169,16 @@ export default function SettingsPage() {
         return (
           <Card key={role} className="py-4">
             <CardHeader>
-              <CardTitle className="text-xs tracking-widest uppercase">{meta.label}</CardTitle>
-              <CardDescription className="text-[11px]">{meta.description}</CardDescription>
+              <CardTitle className="text-sm font-semibold">{meta.label}</CardTitle>
+              <CardDescription className="text-[13px]">{meta.description}</CardDescription>
               <CardAction>
-                <span className="text-[9px] tracking-widest" style={{ color: dirty ? 'var(--yellow)' : 'var(--muted)' }}>{dirty ? t('settings.unsaved') : t('settings.inSync')}</span>
+                <span className="text-[11px] tracking-wide" style={{ color: dirty ? 'var(--yellow)' : 'var(--muted)' }}>{dirty ? t('settings.unsaved') : t('settings.inSync')}</span>
               </CardAction>
             </CardHeader>
             <CardContent>
               <div className="grid gap-3.5 items-start" style={{ gridTemplateColumns: '1fr 1.6fr 1fr' }}>
                 <div className="flex flex-col gap-1">
-                  <span className="text-[9px] tracking-widest" style={{ color: 'var(--muted)' }}>{t('settings.field.agent')}</span>
+                  <span className="text-[11px] tracking-wide" style={{ color: 'var(--muted)' }}>{t('settings.field.agent')}</span>
                   <select value={draft.provider} onChange={(e) => changeProvider(role, e.target.value as CliProvider)} className={CONTROL_CLASS} style={CONTROL_STYLE} aria-label={`${meta.label} ${t('settings.field.agent')}`}>
                     {data.providers.map((p) => (
                       <option key={p.provider} value={p.provider} disabled={!p.installed}>
@@ -190,12 +186,12 @@ export default function SettingsPage() {
                       </option>
                     ))}
                   </select>
-                  {info && !info.installed && info.binary && <span className="text-[10px]" style={{ color: 'var(--red)' }}>{t('settings.installHint', { binary: info.binary })}</span>}
-                  {manual && <span className="text-[10px]" style={{ color: 'var(--muted)' }}>{t('settings.manualHint')}</span>}
+                  {info && !info.installed && info.binary && <span className="text-xs" style={{ color: 'var(--red)' }}>{t('settings.installHint', { binary: info.binary })}</span>}
+                  {manual && <span className="text-xs" style={{ color: 'var(--muted)' }}>{t('settings.manualHint')}</span>}
                 </div>
 
                 <div className="flex flex-col gap-1">
-                  <span className="text-[9px] tracking-widest" style={{ color: 'var(--muted)' }}>{t('settings.field.model')}</span>
+                  <span className="text-[11px] tracking-wide" style={{ color: 'var(--muted)' }}>{t('settings.field.model')}</span>
                   <div className="flex items-center gap-1.5">
                     {isCustom ? (
                       <input value={draft.model ?? ''} onChange={(e) => updateDraft(role, { model: e.target.value === '' ? null : e.target.value })} placeholder={t('settings.modelCustomPlaceholder')} className={CONTROL_CLASS} style={CONTROL_STYLE} />
@@ -223,17 +219,17 @@ export default function SettingsPage() {
                     </Button>
                   </div>
                   {!manual && (
-                    <span className="text-[10px]" style={{ color: 'var(--muted)' }}>{busyModels ? t('settings.modelsLoading') : list.length === 0 ? t('settings.modelsEmpty') : ''}</span>
+                    <span className="text-xs" style={{ color: 'var(--muted)' }}>{busyModels ? t('settings.modelsLoading') : list.length === 0 ? t('settings.modelsEmpty') : ''}</span>
                   )}
                   {isCustom && (
-                    <button type="button" className="text-[10px] text-left bg-transparent border-0 p-0" style={{ color: 'var(--accent)' }} onClick={() => { setCustom((prev) => ({ ...prev, [role]: false })); updateDraft(role, { model: null }); }}>
+                    <button type="button" className="text-xs text-left bg-transparent border-0 p-0" style={{ color: 'var(--accent)' }} onClick={() => { setCustom((prev) => ({ ...prev, [role]: false })); updateDraft(role, { model: null }); }}>
                       {t('settings.modelBackToList')}
                     </button>
                   )}
                 </div>
 
                 <div className="flex flex-col gap-1">
-                  <span className="text-[9px] tracking-widest" style={{ color: 'var(--muted)' }}>{t('settings.field.effort')}</span>
+                  <span className="text-[11px] tracking-wide" style={{ color: 'var(--muted)' }}>{t('settings.field.effort')}</span>
                   <select value={draft.effort ?? DEFAULT_OPTION} disabled={manual} onChange={(e) => updateDraft(role, { effort: e.target.value === DEFAULT_OPTION ? null : e.target.value })} className={CONTROL_CLASS} style={CONTROL_STYLE}>
                     <option value={DEFAULT_OPTION}>{t('settings.optionDefault')}</option>
                     {(info?.efforts ?? []).map((x) => <option key={x} value={x}>{x}</option>)}
@@ -242,7 +238,7 @@ export default function SettingsPage() {
               </div>
               <div className="flex items-center gap-3 pt-3.5">
                 <Button size="sm" disabled={!dirty || (saving[role] ?? false)} onClick={() => void save(role)}>{saving[role] ? t('settings.saving') : t('settings.save')}</Button>
-                {state && <span className="text-[10px]" style={{ color: state.ok ? 'var(--green)' : 'var(--red)' }}>{state.text}</span>}
+                {state && <span className="text-xs" style={{ color: state.ok ? 'var(--green)' : 'var(--red)' }}>{state.text}</span>}
               </div>
             </CardContent>
           </Card>

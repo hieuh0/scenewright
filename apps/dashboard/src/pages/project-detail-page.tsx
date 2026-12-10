@@ -130,11 +130,11 @@ export default function ProjectDetailPage({ projectId, onBack }: Props) {
             <Badge variant="outline">{project.material}</Badge>
             <Badge variant="outline">{projectStatusLabel(t, project.status)}</Badge>
           </div>
-          <span className="text-[11px]" style={{ color: 'var(--muted)' }}>
+          <span className="text-[13px]" style={{ color: 'var(--muted)' }}>
             {t('projectDetail.header', { id: project.id, date: new Date(project.created_at).toLocaleString(), videos: videos.length, scenes: allScenes.length })}
           </span>
-          {saveError && <span className="text-[11px]" style={{ color: 'var(--red)' }}>{t('projectDetail.saveFailed', { error: saveError })}</span>}
-          {notice && <span className="text-[11px]" style={{ color: 'var(--green)' }}>{notice}</span>}
+          {saveError && <span className="text-[13px]" style={{ color: 'var(--red)' }}>{t('projectDetail.saveFailed', { error: saveError })}</span>}
+          {notice && <span className="text-[13px]" style={{ color: 'var(--green)' }}>{notice}</span>}
         </div>
         <div className="flex items-center gap-2">
           {activeId === project.id ? (
@@ -157,12 +157,12 @@ export default function ProjectDetailPage({ projectId, onBack }: Props) {
         <TabsContent value="overview" className="pt-4">
           <div className="grid gap-4" style={{ gridTemplateColumns: '1.4fr 1fr' }}>
             <Card className="py-4">
-              <CardHeader><CardTitle className="text-xs tracking-widest uppercase">{t('projectDetail.card.projectFields')}</CardTitle></CardHeader>
+              <CardHeader><CardTitle className="text-sm font-semibold">{t('projectDetail.card.projectFields')}</CardTitle></CardHeader>
               <CardContent>
                 <div className="flex flex-col gap-3.5">
                   {fields.map((f) => (
                     <div key={f.field} className="flex flex-col gap-1">
-                      <span className="text-[9px] tracking-widest" style={{ color: 'var(--muted)' }}>{f.label}</span>
+                      <span className="text-[11px] tracking-wide" style={{ color: 'var(--muted)' }}>{f.label}</span>
                       <div className="rounded-md px-2.5 py-2 text-xs" style={{ background: 'var(--surface)', border: '1px solid var(--border)' }}>
                         <EditableText
                           value={f.value}
@@ -178,9 +178,9 @@ export default function ProjectDetailPage({ projectId, onBack }: Props) {
             </Card>
             <div className="flex flex-col gap-4">
               <Card className="py-4">
-                <CardHeader><CardTitle className="text-xs tracking-widest uppercase">{t('projectDetail.card.narrator')}</CardTitle></CardHeader>
+                <CardHeader><CardTitle className="text-sm font-semibold">{t('projectDetail.card.narrator')}</CardTitle></CardHeader>
                 <CardContent>
-                  <div className="flex flex-col gap-1.5 text-[11px]">
+                  <div className="flex flex-col gap-1.5 text-[13px]">
                     <div className="flex justify-between"><span style={{ color: 'var(--muted)' }}>{t('projectDetail.narrator.enabled')}</span><span>{project.narrator_voice ? t('projectDetail.true') : t('projectDetail.false')}</span></div>
                     <div className="flex justify-between"><span style={{ color: 'var(--muted)' }}>{t('projectDetail.narrator.voice')}</span><span>{project.narrator_voice ?? t('projectDetail.noNarration')}</span></div>
                     <div className="flex justify-between"><span style={{ color: 'var(--muted)' }}>{t('projectDetail.narrator.refAudio')}</span><span>{project.narrator_ref_audio ?? t('common.dash')}</span></div>
@@ -188,16 +188,16 @@ export default function ProjectDetailPage({ projectId, onBack }: Props) {
                 </CardContent>
               </Card>
               <Card className="py-4">
-                <CardHeader><CardTitle className="text-xs tracking-widest uppercase">{t('projectDetail.card.stageRollup')}</CardTitle></CardHeader>
+                <CardHeader><CardTitle className="text-sm font-semibold">{t('projectDetail.card.stageRollup')}</CardTitle></CardHeader>
                 <CardContent>
                   <div className="flex flex-col gap-2.5">
                     {STAGE_KEYS.map((key) => {
                       const c = rollup[key];
                       return (
                         <div key={key} className="grid items-center gap-2.5" style={{ gridTemplateColumns: '60px 1fr 50px' }}>
-                          <span className="text-[10px] tracking-wide uppercase">{stageLowerLabel(t, key)}</span>
+                          <span className="text-xs tracking-wide uppercase">{stageLowerLabel(t, key)}</span>
                           <Progress value={percent(c.done, c.total)} className="h-1" />
-                          <span className="text-[10px] text-right" style={{ color: 'var(--muted)' }}>{c.done}/{c.total}</span>
+                          <span className="text-xs text-right" style={{ color: 'var(--muted)' }}>{c.done}/{c.total}</span>
                         </div>
                       );
                     })}
@@ -220,8 +220,8 @@ export default function ProjectDetailPage({ projectId, onBack }: Props) {
                 return (
                   <Card key={e.id} className="py-0 gap-0 overflow-hidden h-full">
                     <div className="relative flex items-center justify-center" style={{ aspectRatio: '1/1', background: 'var(--surface)', borderBottom: '1px solid var(--border)' }}>
-                      {img ? <img src={img} alt={e.name} className="w-full h-full object-cover" /> : <span className="text-[10px] tracking-wide" style={{ color: 'var(--muted)' }}>{t('projectDetail.character.noReference')}</span>}
-                      <span className="absolute top-2 left-2 flex items-center gap-1.5 px-1.5 py-0.5 rounded text-[9px] tracking-wide" style={{ background: 'rgba(10,10,20,0.8)', color: STATUS_COLORS[st] }}>
+                      {img ? <img src={img} alt={e.name} className="w-full h-full object-cover" /> : <span className="text-xs tracking-wide" style={{ color: 'var(--muted)' }}>{t('projectDetail.character.noReference')}</span>}
+                      <span className="absolute top-2 left-2 flex items-center gap-1.5 px-1.5 py-0.5 rounded text-[11px] tracking-wide" style={{ background: 'rgba(10,10,20,0.8)', color: STATUS_COLORS[st] }}>
                         <span className="w-1.5 h-1.5 rounded-full" style={{ background: STATUS_COLORS[st] }} />
                         {statusLabel(t, st)}
                       </span>
@@ -231,11 +231,11 @@ export default function ProjectDetailPage({ projectId, onBack }: Props) {
                         <span className="text-xs font-semibold">{e.name}</span>
                         <Badge variant="outline">{e.entity_type}</Badge>
                       </div>
-                      <div className="text-[11px]" style={{ color: 'var(--muted)' }}>
-                        <EditableText value={e.description ?? ''} multiline className="text-[11px]" onSave={(v) => void save(() => patchEntity(e.id, { description: v === '' ? null : v }))} />
+                      <div className="text-[13px]" style={{ color: 'var(--muted)' }}>
+                        <EditableText value={e.description ?? ''} multiline className="text-[13px]" onSave={(v) => void save(() => patchEntity(e.id, { description: v === '' ? null : v }))} />
                       </div>
                       {flowCharacter && (
-                        <span className="text-[10px]" style={{ color: 'var(--green)' }}>{t('projectDetail.character.flowCharacter', { name: flowCharacter.name })}</span>
+                        <span className="text-xs" style={{ color: 'var(--green)' }}>{t('projectDetail.character.flowCharacter', { name: flowCharacter.name })}</span>
                       )}
                       <div className="flex flex-col gap-1.5 pt-1">
                         <ImageUploadButton className="w-full" onFile={(file) => uploadFor(e, file)} onWrongType={wrongType} title={t('projectDetail.upload.referenceHint')}>
@@ -270,7 +270,7 @@ export default function ProjectDetailPage({ projectId, onBack }: Props) {
                           />
                         )}
                       </div>
-                      <span className="text-[9px] tracking-wide" style={{ color: 'var(--muted)' }}>{t('projectDetail.character.updated', { date: new Date(e.updated_at).toLocaleString() })}</span>
+                      <span className="text-[11px] tracking-wide" style={{ color: 'var(--muted)' }}>{t('projectDetail.character.updated', { date: new Date(e.updated_at).toLocaleString() })}</span>
                     </div>
                   </Card>
                 );
@@ -307,18 +307,18 @@ export default function ProjectDetailPage({ projectId, onBack }: Props) {
                         <TableRow key={v.id}>
                           <TableCell>
                             <div className="text-xs">{v.title}</div>
-                            <div className="text-[9px]" style={{ color: 'var(--muted)' }}>{v.id.slice(0, 8)}</div>
+                            <div className="text-[11px]" style={{ color: 'var(--muted)' }}>{v.id.slice(0, 8)}</div>
                           </TableCell>
                           <TableCell className="text-xs" style={{ color: 'var(--muted)' }}>{scenes.length}</TableCell>
                           <TableCell>
                             <div className="flex flex-col gap-1" style={{ width: 120 }}>
-                              <span className="text-[10px]" style={{ color: 'var(--muted)' }}>{pct}%</span>
+                              <span className="text-xs" style={{ color: 'var(--muted)' }}>{pct}%</span>
                               <Progress value={pct} className="h-1" />
                             </div>
                           </TableCell>
                           <TableCell><Badge variant={state === 'COMPLETED' ? 'secondary' : state === 'RUNNING' ? 'default' : 'outline'}>{stateLabel(t, state)}</Badge></TableCell>
                           <TableCell>
-                            <span className="flex gap-3 text-[10px]">
+                            <span className="flex gap-3 text-xs">
                               <span className="cursor-pointer" style={{ color: 'var(--accent)' }} onClick={() => { setPipelineVideoId(v.id); setTab('pipeline'); }}>{t('projectDetail.pipelineLink')}</span>
                               <Link to={`/review?project=${encodeURIComponent(project.id)}&video=${encodeURIComponent(v.id)}`} style={{ color: 'var(--accent)' }}>{t('projectDetail.reviewLink')}</Link>
                             </span>
@@ -339,7 +339,7 @@ export default function ProjectDetailPage({ projectId, onBack }: Props) {
           ) : (
             <div className="flex flex-col gap-4">
               <div className="flex items-center gap-2">
-                <span className="text-[9px] tracking-widest" style={{ color: 'var(--muted)' }}>{t('projectDetail.pipeline.videoLabel')}</span>
+                <span className="text-[11px] tracking-wide" style={{ color: 'var(--muted)' }}>{t('projectDetail.pipeline.videoLabel')}</span>
                 {videos.map((v) => (
                   <Button key={v.id} variant={v.id === selectedVideoId ? 'default' : 'outline'} size="sm" onClick={() => setPipelineVideoId(v.id)}>{v.title}</Button>
                 ))}

@@ -39,7 +39,7 @@ export default function VideoGallery({ scenes }: { scenes: GalleryScene[] }) {
                     <Badge variant={upscaled ? 'default' : 'secondary'}>{upscaled ? t('gallery.badgeUpscaled') : t('gallery.badgeVideo')}</Badge>
                   </div>
                   <div className="flex flex-col gap-0.5">
-                    <span className="text-[10px] truncate" style={{ color: 'var(--muted)' }}>{g.videoTitle}</span>
+                    <span className="text-xs truncate" style={{ color: 'var(--muted)' }}>{g.videoTitle}</span>
                     <div className="text-xs truncate" style={{ color: 'var(--text)' }}>{g.scene.prompt?.slice(0, 60) ?? ''}</div>
                   </div>
                 </div>

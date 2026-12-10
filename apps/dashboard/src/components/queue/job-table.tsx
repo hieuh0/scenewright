@@ -96,10 +96,10 @@ export default function JobTable() {
           {frozen ? t('logs.resume') : t('logs.pause')}
         </Button>
       </div>
-      {actionError && <div className="text-[11px]" style={{ color: 'var(--red)' }}>{actionError}</div>}
+      {actionError && <div className="text-[13px]" style={{ color: 'var(--red)' }}>{actionError}</div>}
 
       <Card className="py-0 overflow-hidden">
-        <div className="grid gap-3.5 px-4 py-2.5 text-[9px] tracking-widest" style={{ gridTemplateColumns: COLUMNS, borderBottom: '1px solid var(--border)', color: 'var(--muted)' }}>
+        <div className="grid gap-3.5 px-4 py-2.5 text-[11px] tracking-wide" style={{ gridTemplateColumns: COLUMNS, borderBottom: '1px solid var(--border)', color: 'var(--muted)' }}>
           <span>{t('logs.table.time')}</span>
           <span>{t('logs.table.type')}</span>
           <span>{t('logs.table.status')}</span>
@@ -115,7 +115,7 @@ export default function JobTable() {
               const group = jobGroup(job.status);
               const text = detail(t, job);
               return (
-                <div key={job.id} data-testid="job-row" className="grid gap-3.5 py-2 text-[11px] items-center" style={{ gridTemplateColumns: COLUMNS, borderBottom: '1px solid var(--border)' }}>
+                <div key={job.id} data-testid="job-row" className="grid gap-3.5 py-2 text-[13px] items-center" style={{ gridTemplateColumns: COLUMNS, borderBottom: '1px solid var(--border)' }}>
                   <span style={{ color: 'var(--muted)' }}>{new Date(job.updated_at).toLocaleString()}</span>
                   <span style={{ color: 'var(--accent)' }}>{job.kind} · {job.driver}</span>
                   <span style={{ color: GROUP_COLOR[group] }}>{job.status}</span>
@@ -136,7 +136,7 @@ export default function JobTable() {
         </CardContent>
       </Card>
 
-      <div className="flex items-center gap-3.5 text-[10px]" style={{ color: 'var(--muted)' }}>
+      <div className="flex items-center gap-3.5 text-xs" style={{ color: 'var(--muted)' }}>
         <span>{t('jobs.footerCount', { n: rows.length, m: all.length })}</span>
         <span>· {frozen ? t('logs.tailPaused') : t('logs.live')}</span>
       </div>

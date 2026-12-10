@@ -27,7 +27,7 @@ export default function StageNode({ idx, name, subtitle, done, processing, faile
         <div style={{ height: 2, margin: '-16px 0 0', background: accent }} />
         <CardHeader>
           <CardTitle>
-            <span className="text-[10px] tracking-widest" style={{ color: 'var(--muted)' }}>{idx}</span>
+            <span className="text-xs tracking-wide" style={{ color: 'var(--muted)' }}>{idx}</span>
             <span className="ml-2 text-sm tracking-wide uppercase">{name}</span>
           </CardTitle>
           <CardDescription>
@@ -40,7 +40,7 @@ export default function StageNode({ idx, name, subtitle, done, processing, faile
         </CardHeader>
         <CardContent>
           <Progress value={percent(done, total)} />
-          <div className="flex flex-wrap gap-x-3 gap-y-1.5 mt-3 text-[10px] tracking-wide" style={{ color: 'var(--muted)' }}>
+          <div className="flex flex-wrap gap-x-3 gap-y-1.5 mt-3 text-xs tracking-wide" style={{ color: 'var(--muted)' }}>
             {legend.map(([color, n, label]) => (
               <span key={label} className="flex items-center gap-1.5">
                 <span className="w-1.5 h-1.5" style={{ background: color }} />
