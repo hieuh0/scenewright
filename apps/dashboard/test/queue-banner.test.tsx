@@ -27,7 +27,7 @@ describe('paused queue banner', () => {
     renderApp(<><QueueBanner /><QueueSummary /></>);
 
     const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toContain('QUEUE PAUSED');
+    expect(alert.textContent).toContain('Queue paused');
     expect(screen.getByTestId('queue-pause-reason').textContent).toBe('Flow reported unusual activity · We noticed unusual activity');
     expect(alert.textContent).toContain('job abcdef12');
     expect(calls.some((c) => c.path === '/queue/resume')).toBe(false);
@@ -35,7 +35,7 @@ describe('paused queue banner', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Resume queue' }));
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
     expect(calls.filter((c) => c.method === 'POST').map((c) => c.path)).toEqual(['/queue/resume']);
-    expect(await screen.findByText('queue running')).toBeTruthy();
+    expect(await screen.findByText('Queue running')).toBeTruthy();
   });
 
   it('keeps the banner and shows the error when resume fails', async () => {
@@ -53,7 +53,7 @@ describe('paused queue banner', () => {
   it('renders nothing while the queue runs', async () => {
     mockApi({ 'GET /queue': () => queueStatus({ counts: { RUNNING: 1 } }), 'GET /jobs': () => [] });
     renderApp(<><QueueBanner /><QueueSummary /></>);
-    expect(await screen.findByText('queue running')).toBeTruthy();
+    expect(await screen.findByText('Queue running')).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.queryByText(/rendering in Flow/)).toBeNull();
   });

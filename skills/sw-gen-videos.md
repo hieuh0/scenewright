@@ -25,14 +25,26 @@ Videos always use the `click` driver: the extension fills the composer and makes
 `mode`:
 - `first_frame` (default) — image-to-video from the scene's image.
 - `reference` — Omni 1.2 Flash or Veo 3.1 - Lite: the scene's `character_names` (their Flow characters, else their reference images) plus the scene image if it exists, at most 7. Characters not mentioned in the prompt are attached as ingredients.
-
-**Mentions work in every mode.** Write `@Mai`, `@Bim` in `video_prompt` (or `transition_prompt` for `first_last`) where a character acts or speaks: the driver types each as a Flow mention, which ties that part of the prompt to the character's look and voice. This is the only way to bring a character into `first_frame`, `first_last` and `text` videos (Frames mode has no ingredient button). An `@name` without a Flow character stays plain text.
-
-**Character voices: use `Omni 1.2 Flash` for dialogue.** Omni speaks each mentioned character in its Flow voice (seen 04/12 and 09/12: a deep custom voice came out deep, about 120-155 Hz). `Veo 3.1 - Lite` says the lines but not in the characters' voices, and may drift from their look (same prompt, 09/12: the grandfather lost his glasses and outfit and spoke about 200-235 Hz).
 - `text` — prompt only, no image.
 - `first_last` — start + end frame; use `/sw-gen-chain-videos` for that.
 
+**Mentions work in every mode.** Write `@Mai`, `@Bim` in `video_prompt` (or `transition_prompt` for `first_last`) where a character acts or speaks: the driver types each as a Flow mention, which ties that part of the prompt to the character's look and voice. This is the only way to bring a character into `first_frame`, `first_last` and `text` videos (Frames mode has no ingredient button). An `@name` without a Flow character stays plain text.
+
 `resolution`: `720p` (default) or `360p`.
+
+## Dialogue vs narration: who speaks
+
+Lip-sync comes only from Flow: the mouth moves with the words when the video model speaks them itself. A voice made outside Flow (an OmniVoice template from `/sw-gen-narrator`, or a WAV from another TTS such as VieNeu) is mixed in after the video exists, so it cannot match a moving mouth, and Scenewright has no lip-sync step. Decide per scene, before writing its prompt:
+
+| Scene | Model | Prompt | Audio in the film |
+|---|---|---|---|
+| **On-screen dialogue**: a character's mouth is seen speaking | `Omni 1.2 Flash` | `@Name says: <line>` with each speaker mentioned; line fits the clip (`duration_s` up to 15) | The clip's own sound; give the scene **no** `narrator_text` |
+| **Narration / voice-over**: B-roll, action, back to camera, closed mouths | `Veo 3.1 - Lite` or `Omni 1.2 Flash` | No spoken lines; write `closed mouth, no one speaking` for any visible face | OmniVoice or another TTS through `/sw-gen-narrator`, mixed over the clip |
+
+- **Use `Omni 1.2 Flash` for dialogue.** Omni speaks each mentioned character in its Flow voice (seen 04/12 and 09/12: a deep custom voice came out deep, about 120-155 Hz). `Veo 3.1 - Lite` says the lines but not in the characters' voices, and may drift from their look (same prompt, 09/12: the grandfather lost his glasses and outfit and spoke about 200-235 Hz).
+- **On-screen voices are Flow voices only.** Pick and save them on the entity (`flow_voice`, `voice_style`) and hear the real line before spending video credits: `POST /projects/<PID>/flow-voices/preview` (up to 120 characters; check Vietnamese pronunciation here). A cloned or external voice cannot be given to an on-screen speaker. A wrong word means regenerating the clip.
+- **Do not narrate dialogue scenes.** `/sw-concat-fit-narrator` trims a narrated scene to its narration and ducks the clip's sound to `sfx_volume` (0.3), which would bury the dialogue. A scene with no narration keeps its full length and its own sound.
+- **Keep the two voices apart in the script**: dialogue lines in `video_prompt`, narration in `narrator_text`, never both in one scene.
 
 ## Step 0: Detect orientation
 

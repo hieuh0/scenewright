@@ -48,7 +48,10 @@ Scenes come back sorted by `display_order`.
 **ABORT** if any scene has no completed video (`<ori>_video_status` not `COMPLETED`). Tell the user
 to run `/sw-gen-videos` first. The film endpoint also refuses with 409 and `missing_display_orders`.
 
-If a scene has no narration WAV, it keeps its full length (minus the head skip).
+If a scene has no narration WAV, it keeps its full length (minus the head skip) and its own sound at
+full volume. That is how on-screen dialogue scenes (Omni 1.2 Flash speaking in the characters' Flow
+voices) stay audible: leave them without narration. A narrated scene's own sound is ducked to
+`sfx_volume`.
 
 ## Step 3: Preview the cut for each scene
 

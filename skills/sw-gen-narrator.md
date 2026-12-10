@@ -34,6 +34,11 @@ or if `character_names` includes "Documentary Interview Studio" or a similar int
 - **Cinematic scenes** → generate narrator audio (voiceover describing action/context)
 - **Interview scenes** → **SKIP narrator entirely**: these scenes keep their original video audio
   (the character "speaks" naturally). No narrator_text, no narration file.
+- **Dialogue scenes** → **SKIP narrator** too: the `video_prompt` (or `transition_prompt`) has a
+  character speaking on screen, e.g. `@Mai says: ...`. Their lip-synced speech comes from the Flow
+  clip (Omni 1.2 Flash, the character's Flow voice); narration would duck it to `sfx_volume` and
+  trim the scene. OmniVoice narration cannot lip-sync, so it belongs on scenes where no mouth is
+  seen speaking. See "Dialogue vs narration" in `/sw-gen-videos`.
 
 Print classification:
 ```

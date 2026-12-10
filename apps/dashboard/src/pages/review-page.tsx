@@ -78,7 +78,7 @@ export default function ReviewPage() {
             {(videos.data ?? []).map((v) => <option key={v.id} value={v.id}>{v.title}</option>)}
           </select>
         </label>
-        {board.data && <span className="text-[11px] ml-auto" style={{ color: 'var(--muted)' }}>{board.data.video.title}</span>}
+        {board.data && <span className="text-[13px] ml-auto" style={{ color: 'var(--muted)' }}>{board.data.video.title}</span>}
       </div>
 
       {!videoParam ? (

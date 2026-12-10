@@ -12,8 +12,8 @@ export default function QueuePage() {
       <QueueBanner />
       <Card className="py-4">
         <CardHeader>
-          <CardTitle className="text-xs tracking-widest uppercase">{t('queue.title')}</CardTitle>
-          <CardDescription className="text-[11px]">{t('queue.desc')}</CardDescription>
+          <CardTitle className="text-sm font-semibold">{t('queue.title')}</CardTitle>
+          <CardDescription className="text-[13px]">{t('queue.desc')}</CardDescription>
           <CardAction><QueueControls /></CardAction>
         </CardHeader>
         <CardContent><QueueSummary /></CardContent>

@@ -71,25 +71,25 @@ export default function CharacterFromImages({ projectId, entity, onQueued, onErr
   const picked = (file: File | null) => (file ? file.name : t('character.fromImages.none'));
   return (
     <div className="flex flex-col gap-1.5 rounded-md p-2" style={{ border: '1px solid var(--border)', background: 'var(--surface)' }}>
-      <span className="text-[10px]" style={{ color: 'var(--muted)' }}>{t('character.fromImages.portrait', { file: picked(portrait) })}</span>
+      <span className="text-xs" style={{ color: 'var(--muted)' }}>{t('character.fromImages.portrait', { file: picked(portrait) })}</span>
       <ImageUploadButton className="w-full" onFile={(file) => Promise.resolve(setPortrait(file))} onWrongType={wrongType}>
         {t(portrait ? 'character.fromImages.change' : 'character.fromImages.choosePortrait')}
       </ImageUploadButton>
-      <span className="text-[10px]" style={{ color: 'var(--muted)' }}>{t('character.fromImages.body', { file: picked(body) })}</span>
+      <span className="text-xs" style={{ color: 'var(--muted)' }}>{t('character.fromImages.body', { file: picked(body) })}</span>
       <ImageUploadButton className="w-full" onFile={(file) => Promise.resolve(setBody(file))} onWrongType={wrongType}>
         {t(body ? 'character.fromImages.change' : 'character.fromImages.chooseBody')}
       </ImageUploadButton>
       {!body && (
-        <label className="flex items-center gap-1.5 text-[10px]" style={{ color: 'var(--muted)' }}>
+        <label className="flex items-center gap-1.5 text-xs" style={{ color: 'var(--muted)' }}>
           <input type="checkbox" checked={drawBody} onChange={(event) => setDrawBody(event.target.checked)} />
           {t('character.fromImages.drawBody')}
         </label>
       )}
       {!body && drawBody && (
-        <label className="flex flex-col gap-0.5 text-[10px]" style={{ color: 'var(--muted)' }}>
+        <label className="flex flex-col gap-0.5 text-xs" style={{ color: 'var(--muted)' }}>
           {t('character.fromImages.bodyPrompt')}
           <textarea
-            className="rounded px-1.5 py-1 text-[11px]"
+            className="rounded px-1.5 py-1 text-[13px]"
             style={{ background: 'var(--bg)', border: '1px solid var(--border)', color: 'var(--text)' }}
             rows={4}
             maxLength={4000}

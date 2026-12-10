@@ -128,6 +128,12 @@ gì vào Flow); **Dùng giọng …** lưu thành `flow_voice` và `voice_style`
 `POST /projects/:id/flow-voices/preview`, `PATCH /entities/:id`). Nhân vật đã có Flow character vẫn giữ
 giọng cũ cho đến khi được tạo lại.
 
+**Thoại và lời dẫn.** Chỉ Flow khớp môi được: nhân vật nói trên hình thì lời thoại phải do model video
+tạo, nên viết `@Tên says: ...` và dùng `Omni 1.2 Flash` để nhân vật nói bằng `flow_voice` của mình
+(Veo 3.1 - Lite không giữ giọng). Lời dẫn từ OmniVoice hay TTS khác được trộn vào sau khi có video nên
+không khớp được miệng: dùng cho cảnh B-roll, hành động, cảnh ngậm miệng. Cảnh thoại không đặt
+`narrator_text`, để phim giữ nguyên độ dài và tiếng gốc của cảnh (chi tiết ở `skills/sw-gen-videos.md`).
+
 ### 3.1 Quy tắc phụ thuộc giữa các bước
 
 - **Ảnh cảnh** `ROOT`/`INSERT` cần ảnh tham chiếu (hoặc Flow character) của các

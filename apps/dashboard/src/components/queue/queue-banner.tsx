@@ -36,25 +36,25 @@ export default function QueueBanner() {
   }
 
   return (
-    <div role="alert" className="rounded-md p-4 flex items-start gap-4" style={{ border: '1px solid var(--red)', borderLeftWidth: 4, background: 'rgba(239,68,68,.10)' }}>
+    <div role="alert" className="rounded-md p-4 flex items-start gap-4" style={{ border: '1px solid var(--red)', borderLeftWidth: 4, background: 'var(--red-soft)' }}>
       <AlertTriangle size={20} style={{ color: 'var(--red)', flexShrink: 0, marginTop: 2 }} />
       <div className="flex flex-col gap-1.5 flex-1 min-w-0">
         <div className="flex items-baseline gap-3">
-          <span className="text-sm font-bold tracking-widest" style={{ color: 'var(--red)' }}>{t('queue.paused.title')}</span>
-          {at && <span className="text-[10px]" style={{ color: 'var(--muted)' }}>{t('queue.paused.since', { time: new Date(at).toLocaleString() })}</span>}
+          <span className="text-sm font-bold tracking-wide" style={{ color: 'var(--red)' }}>{t('queue.paused.title')}</span>
+          {at && <span className="text-xs" style={{ color: 'var(--muted)' }}>{t('queue.paused.since', { time: new Date(at).toLocaleString() })}</span>}
         </div>
-        <span className="text-[11px]" style={{ color: 'var(--text)' }}>
+        <span className="text-[13px]" style={{ color: 'var(--text)' }}>
           {reason === 'user' ? t('queue.paused.byUser') : t('queue.paused.body')}
         </span>
-        <div className="flex gap-2 text-[11px] flex-wrap">
-          <span className="tracking-widest" style={{ color: 'var(--muted)' }}>{t('queue.paused.reason')}</span>
-          <span data-testid="queue-pause-reason" style={{ color: '#fca5a5' }}>
+        <div className="flex gap-2 text-[13px] flex-wrap">
+          <span className="tracking-wide" style={{ color: 'var(--muted)' }}>{t('queue.paused.reason')}</span>
+          <span data-testid="queue-pause-reason" style={{ color: 'var(--red-text)' }}>
             {reason ? pauseReasonLabel(t, reason) : t('queue.paused.noReason')}
             {detail ? ` · ${detail}` : ''}
           </span>
           {(jobId ?? batchId) && <span style={{ color: 'var(--muted)' }}>· {jobId ? `job ${jobId.slice(0, 8)}` : `batch ${batchId?.slice(0, 8) ?? ''}`}</span>}
         </div>
-        {resumeError && <span className="text-[11px]" style={{ color: 'var(--red)' }}>{t('queue.resumeFailed', { error: resumeError })}</span>}
+        {resumeError && <span className="text-[13px]" style={{ color: 'var(--red)' }}>{t('queue.resumeFailed', { error: resumeError })}</span>}
       </div>
       <Button size="sm" disabled={resuming} onClick={() => void onResume()}>
         {resuming ? t('queue.resuming') : t('queue.resume')}
