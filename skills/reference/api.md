@@ -77,7 +77,8 @@ CLI equivalents (run in `apps/server`, or anywhere `scenewright` is linked):
 | Method and path | Purpose |
 |---|---|
 | `GET /projects/:id/flow-project` | The linked Flow project (`flow_project_id`, `url`) |
-| `PUT /projects/:id/flow-project` | `{"flow_project_id": "<uuid from flow.google.com/project/<uuid>>"}`. Create the project in the Flow UI yourself, then link it |
+| `PUT /projects/:id/flow-project` | `{"flow_project_id": "<uuid from flow.google.com/project/<uuid>>"}`. Link a project you made in the Flow UI (or let the extension make one with `POST`) |
+| `POST /projects/:id/flow-project` | `{"title": "..."}` (optional, defaults to the project name). Queues a `flow_project` job: the extension makes a new Flow project, titles it and links it (202). 409 when the project is already linked or such a job is open |
 | `GET /projects/:id/flow-assets` | Every Flow asset the project knows: entity or scene, `title` (Flow's title), `media_id`, flags such as `duplicate_title` or `extra` |
 | `PATCH /flow-assets/:id` | `{"title": "..."}` after renaming the asset in Flow (reference titles must be unique) |
 
@@ -96,7 +97,7 @@ and makes one real click on Generate per job). Answers are
 | `GET /projects/:id/flow-characters` | The project's Flow characters. Once an entity has one, `click` scene images and all scene videos attach the character (look and voice) from the picker's Characters tab instead of the reference image; Flow Agent batches keep the reference image |
 | `POST /projects/:id/flow-characters/discard` | `flow_character_id` (the uuid in the character page URL), `name` (its card's name in Flow's Characters list). Moves that character to Flow's trash (restorable there) and forgets it. A character job that fails after picking its image trashes its own draft |
 | `POST /projects/:id/uploads` | `path` (absolute local image), `entity_id` or `scene_id`, `orientation`. Always `click` (Flow's upload control) |
-| `POST /videos/:id/scene-videos` | `orientation` (required), `duration_s` (required; Veo 4/6/8, Omni 1.2 3-15), `mode` (`first_frame` default, `first_last`, `reference`, `text`), `resolution` (`720p` default or `360p`), `model_label`, `scene_ids[]`, `force`, `chain` (each scene runs into the next scene's image with `transition_prompt`). Always `click` |
+| `POST /videos/:id/scene-videos` | `orientation` (required), `duration_s` (required; Veo 3.1 - Lite only 8, Omni 1.2 Flash 3-15), `mode` (`first_frame` default, `first_last`, `reference`, `text`), `resolution` (`720p` default or `360p`), `model_label`, `scene_ids[]`, `force`, `chain` (each scene runs into the next scene's image with `transition_prompt`). Always `click` |
 | `POST /videos/:id/upscale` | Always 422 `UNSUPPORTED`: Flow's UI has no video upscale |
 | `POST /projects/:id/thumbnail-jobs` | `prompt`, `character_names[]`, `orientation` (default `HORIZONTAL`), `driver`, `variant`. Answers 201 with the single queued job (listed by `GET /jobs?project_id=`); 409 when a named character has no usable Flow reference |
 
@@ -136,7 +137,6 @@ and makes one real click on Generate per job). Answers are
 
 ## Not in the API on purpose
 
-- Creating a Flow project: do it in the Flow UI, then `PUT /projects/:id/flow-project`.
 - Refreshing media URLs: files are stored locally and never expire.
 - Music generation and YouTube upload: the film takes an existing music file, and the user uploads the film, SEO text and thumbnail in YouTube Studio.
 - Video upscale and Veo reference-to-video: the Flow UI has neither (422).
