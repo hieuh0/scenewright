@@ -28,7 +28,7 @@ Unlike traditional 3D CGI or live-action stunt work, generative AI video possess
 
 ## 2. The 3-Phase Motion Invariant
 
-Every 8-second Veo 3 video clip (yielding 7.0 seconds of pristine footage after the 1.0s head trim that `POST /videos/<VID>/film` applies by default with `skip_head_s: 1`) must be structured into three distinct temporal phases. For other durations (Veo 4/6 s, Omni 1.2 3-15 s) keep the three phases and scale their boundaries proportionally:
+Every 8-second video clip (Veo 3.1 - Lite always makes 8 s) (yielding 7.0 seconds of pristine footage after the 1.0s head trim that `POST /videos/<VID>/film` applies by default with `skip_head_s: 1`) must be structured into three distinct temporal phases. For other durations (Omni 1.2 Flash, 3-15 s) keep the three phases and scale their boundaries proportionally:
 
 ```
 [0–3s: PREPARATION & KINETIC TENSION] ──► [3–6s: KINETIC STRIKE & TRAJECTORY] ──► [6–8s: RECOIL & ANCHOR POSE]

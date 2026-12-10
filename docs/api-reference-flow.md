@@ -141,7 +141,7 @@ has no image yet). When an entity already has a Flow character, the `click` driv
 | `duration_s` | — | required. **Veo 3.1 - Lite: 8 only**; **Omni 1.2 Flash: 3–15**. Invalid → `400` |
 | `mode` | `first_frame` | `first_frame` (scene image as first frame, `i2v` job), `first_last` (first frame + next scene's image as last frame), `reference` (Omni, up to 7 reference images, `r2v` job), `text` (prompt only, `t2v` job) |
 | `resolution` | `720p` | or `360p` |
-| `chain` | `false` | each scene runs from its own image to the next scene's image using `transition_prompt` |
+| `chain` | `false` | each scene runs from its own image to the next scene's image using `transition_prompt` (falls back to `video_prompt`); the last scene runs as `first_frame` |
 
 The prompt is taken in the order `video_prompt` → `prompt` (`first_last` prefers
 `transition_prompt`). Characters mentioned in the prompt as `@<name>` are typed

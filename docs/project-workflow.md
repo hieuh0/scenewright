@@ -317,7 +317,8 @@ shared contract changes.
 ## 8. Deliberately out of scope
 
 - Calling Flow directly, or "refreshing" media URLs.
-- Video upscaling and Veo reference-to-video (not available in the Flow UI → `422`).
+- Video upscaling (not available in the Flow UI → `422`).
+- Veo reference-to-video: Flow has no such mode. The server queues the job anyway and it fails in Flow, so use Omni 1.2 Flash for `mode: "reference"`.
 - Music generation and YouTube upload: the film takes an existing music file; the
   user uploads the film, SEO, and thumbnail in YouTube Studio themselves.
 - Automatic retries or automatic resume after a warning.

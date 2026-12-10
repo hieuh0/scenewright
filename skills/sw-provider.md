@@ -90,6 +90,8 @@ curl -s http://127.0.0.1:8787/queue/config
 | `verification` | `text` | How a Flow Agent batch is checked: `text` (prompts and titles), `text+vision` (also looks at the images), `off` |
 | `min_delay_s` / `max_delay_s` | 20 / 45 | Random pause between two units of work |
 | `max_credits_per_job` | 50 | Credit ceiling, checked before every submit (`CREDIT_CEILING` above it) |
+| `max_credits_per_batch` | 500 | Credit ceiling for one Flow Agent batch |
+| `max_in_flight` | 4 | Image and video click jobs of one project that may render in Flow at once |
 | `credit_cost_estimates` | `{}` | Cost per generation by Flow model label, used when Flow shows no cost next to the composer |
 | `agent_timeout_s` | 600 | Longest wait for one Flow Agent batch |
 | `job_timeout_s` | 600 | Longest wait for one click job's result |

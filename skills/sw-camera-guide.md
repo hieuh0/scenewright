@@ -7,7 +7,7 @@ description: Reference for writing cinematic video prompts (shots, camera moves,
 
 Reference for writing video prompts optimized for Google Veo 3 (Flow's "Veo 3.1" models; the same rules work for "Omni 1.2 Flash"). Veo 3 generates native audio (dialogue, SFX, ambient) from text — no audio upload needed.
 
-Scenewright types these prompts into the visible Flow composer exactly as written (the `video_prompt` of a scene, or its `transition_prompt` when chaining). Clip length is chosen per run with `duration_s`: Veo offers 4, 6 or 8 s, Omni 1.2 offers 3-15 s. The examples below assume the usual 8 s clip; scale dialogue and beat timings to the duration you pick.
+Scenewright types these prompts into the visible Flow composer exactly as written (the `video_prompt` of a scene, or its `transition_prompt` when chaining). Clip length is chosen per run with `duration_s`: Veo 3.1 - Lite is fixed at 8 s, Omni 1.2 Flash offers 3-15 s. The examples below assume the usual 8 s clip; scale dialogue and beat timings to the duration you pick.
 
 ## Prompt Fundamentals
 
@@ -250,12 +250,12 @@ Negative: subtitles, watermark, text overlay.
 
 ## Character Consistency
 
-Since scene images are generated with the entities' reference images attached (Scenewright attaches the Flow assets named in `character_names`, matched by their Flow title), **don't describe character appearance** in prompts — write ACTION only. The reference image handles visual consistency.
+Since scene images are generated with the entities' reference images attached (Scenewright attaches the entities named in `character_names`: Flow characters as `@<name>` mentions, other entities by their Flow asset title), **don't describe character appearance** in prompts — write ACTION only. The reference image handles visual consistency.
 
 However, for Veo 3 specifics:
 - Save establishing shot as a reference (an entity with its own reference image) for subsequent shots
 - First-and-last-frame: define start + end frame → model generates motion between them (`mode: "first_last"` or `chain: true` on `POST /videos/<VID>/scene-videos`)
-- `voice_description` on characters (max ~30 words) is stored on the entity; Scenewright does not append it to prompts, so copy the voice wording into the dialogue direction yourself
+- `voice_description` on characters (up to 500 characters, about 30 words) is stored on the entity; Scenewright does not append it to prompts, so copy the voice wording into the dialogue direction yourself
 
 ---
 

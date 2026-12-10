@@ -60,7 +60,7 @@ For each scene with `narrator_text`, extract data points that fit these overlay 
 1. **NOT every scene needs overlays.** Only add overlays when there's a clear, impactful data point.
 2. **Target ~40-50% of scenes** having overlays (e.g., 25-30 out of 60 scenes).
 3. **Max 2 text items per scene** — one primary, one secondary.
-4. **Keep text SHORT** — max 40 characters per line. Abbreviate if needed.
+4. **Keep text SHORT** — max 40 characters per overlay item (one line). Abbreviate if needed.
 5. **Prioritize hard data** — numbers, dates, names, costs over descriptive text.
 6. **Avoid repeating** the same information across adjacent scenes.
 
@@ -112,7 +112,7 @@ Before saving, validate:
 4. Every key is the `display_order` of a scene of this video
 5. All styles are one of: `date`, `name`, `stat`, `cost`
 
-The server enforces 2-5 too and answers 400 (with `unknown_display_orders` for bad keys).
+The server enforces 1-2 items per scene and at most 40 characters per item, and answers 400 (with `unknown_display_orders` for bad keys).
 
 Print a validation table:
 

@@ -16,7 +16,7 @@ Everything is generated in the visible Flow tab by the Scenewright extension, on
 ### T1: Scene Chaining (i2v_fl)
 Smooth transitions between scenes using start+end frames.
 - **When:** Sequential scenes that should flow into each other
-- **How:** Write a `transition_prompt` on each scene that should run into the next one, then queue its video with `POST /videos/<VID>/scene-videos` and `"chain": true` (every scene runs into the next scene's image) or `"mode": "first_last"` with `scene_ids` (only the scenes you pick). The end frame is always the **next scene in display order**, and its image must already be in Flow.
+- **How:** Write a `transition_prompt` on each scene that should run into the next one, then queue its video with `POST /videos/<VID>/scene-videos` and `"chain": true` (every scene runs into the next scene's image; the last one runs as `first_frame`) or `"mode": "first_last"` with `scene_ids` (only the scenes you pick). The end frame is always the **next scene in display order**, and its image must already be in Flow.
 
 ### T2: Multi-angle Breakdown (the killer technique)
 Explode ONE moment into multiple camera angles — like a real film director cutting between shots. Edit the parent scene's image to create new perspectives while keeping character/environment consistency.
@@ -80,7 +80,7 @@ Pattern B is preferred for dramatic close-ups — you get the cinematic zoom AND
 Generate video from character reference images — no start frame.
 - **When:** Opening/intro shots, character reveal, abstract/dream sequences
 - **How:** `POST /videos/<VID>/scene-videos` with `"mode": "reference"`, an Omni model (`"model_label": "Omni 1.2 Flash"`) and the scene in `scene_ids`. The references are the scene's `character_names` entities (plus the scene's own image if it has one), up to 7.
-- Veo has no reference mode in the Flow UI: with a Veo model this returns 422 `UNSUPPORTED`.
+- Veo has no reference mode in the Flow UI. The server does not reject it: with a Veo model the job is queued and then fails in Flow, so always use Omni 1.2 Flash here.
 - The AI composes a video from the reference images directly
 
 ### T4: Parallel Orientation

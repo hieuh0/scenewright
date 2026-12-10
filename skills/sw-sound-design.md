@@ -33,17 +33,17 @@ LAYER 4: SCORE & SUB-BASS DRONE ─► Orchestral themes (your music track), War
 | Audio Stratum | Generation Source | Role in Scene | Standard Level (Gain Factor) |
 |:---|:---|:---|:---|
 | **Layer 1: Voice (Dialogue & Narration)** | Scenewright TTS (`/sw-gen-narrator`, voice templates from `/sw-gen-tts-template` or `/sw-import-voice`) | Story progression, emotional anchoring | `1.30 – 1.50` (+2.5dB to +3.5dB) |
-| **Layer 2: Foley & SFX (Physical Action)** | Veo 3 Native Audio / SFX Library | Physical weight, combat impact | `0.60 – 0.80` (When dialogue absent) |
-| **Layer 3: Ambience (World Acoustic)** | Veo 3 Background Audio / Field Recordings | Environmental scale & space | `0.20 – 0.30` (Auto-ducked during dialogue) |
+| **Layer 2: Foley & SFX (Physical Action)** | Veo 3 Native Audio / SFX Library | Physical weight, combat impact | `0.60 – 0.80` (shares `sfx_volume` with ambience in the film endpoint) |
+| **Layer 3: Ambience (World Acoustic)** | Veo 3 Background Audio / Field Recordings | Environmental scale & space | `0.20 – 0.30` (not ducked: same `sfx_volume` as Foley in the film endpoint) |
 | **Layer 4: Score & Sub-Bass Drone** | Your music track (`music.path`) & Brown noise | Emotional pulse & visceral tension | `0.35 – 0.50` (Score), `0.60` (Bumper drone) |
 
 ---
 
-## 3. Automated Audio Ducking Invariant
+## 3. Voice-over-Background Level Balance
 
 The most common defect in amateur AI video compiles is **background audio or music drowning out spoken dialogue**.
 
-When dialogue or voice narration is active, ambient sound and background music must automatically duck by **-12dB to -15dB**.
+When dialogue or voice narration is active, ambient sound and background music should sit **-12dB to -15dB** below it. The film endpoint does not duck automatically: it applies fixed gains, so pick `sfx_volume`, `narration_volume` and `music.volume` to keep that gap for the whole film. Foley and ambience come from the same clip audio and cannot be set separately.
 
 ### In Scenewright: the film endpoint
 `POST /videos/<VID>/film` mixes the layers for you: each scene's clip audio (Veo Foley, SFX and ambience) at `sfx_volume` (default `0.3`), its narration WAV at `narration_volume` (default `1.5`), and an optional score bed under the whole film with `music: {"path", "volume", "fade_in_s", "fade_out_s"}` (defaults `0.3`, `2`, `3`). These map directly onto the balance matrix above:
@@ -53,7 +53,7 @@ curl -s -X POST http://127.0.0.1:8787/videos/<VID>/film -H 'Content-Type: applic
 ```
 Narration comes from `POST /videos/<VID>/narrate`; music is a file you supply, passed to the film as `music.path` (an absolute path).
 
-### FFmpeg Sidechain Ducking Formula (manual, optional):
+### Manual static mix (optional):
 For a single clip outside the film endpoint, mix by hand:
 
 ```bash

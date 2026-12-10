@@ -10,10 +10,10 @@ Usage: `/sw-review-board [<video_id>]`
 ## What it does
 
 The visual review board is part of the Scenewright dashboard app (`apps/dashboard`,
-built separately; see that folder for how to start and open it). There you:
+served by the server at `http://127.0.0.1:8787/dashboard/` after `pnpm build`). There you:
 - See all scenes grouped by chain
 - Play scene videos inline
-- Tag scenes: OK / Regen Image / Regen Video / Edit
+- Rate scenes: Good / Redo / Skip
 - Write text feedback per scene
 - Export feedback as JSON
 
@@ -125,10 +125,11 @@ Review board for <project_name>
 When the user shares feedback (tags from the dashboard board, exported JSON, or a
 list in chat), parse it and execute per scene:
 
-- `ok` → no action
-- `regen-img` → regenerate the scene image
-- `regen-vid` → regenerate the scene video
-- `edit` → ask user for the change, update the prompt, then regenerate
+- `good` → no action
+- `skip` → no action now (the user chose not to judge this scene)
+- `redo` → read the feedback text to decide what to regenerate: the image (and then its
+  video), only the video, or a prompt change first. The dashboard does not record which, so
+  ask the user when the text does not say
 
 Check first: `GET /queue` shows `extension_connected: true` and
 `pause.paused: false`, and the project's Flow tab is open.
@@ -161,7 +162,7 @@ curl -s -X POST http://127.0.0.1:8787/videos/<VID>/scene-videos \
   -d '{"orientation": "VERTICAL", "duration_s": 8, "scene_ids": ["<SID>"], "force": true}'
 ```
 
-Videos are always `click`. `duration_s` is required (Veo 4/6/8, Omni 1.2 3-15). A
+Videos are always `click`. `duration_s` is required (Veo 3.1 - Lite: 8 only; Omni 1.2 Flash: 3-15). A
 new image makes the old video stale: regenerate the video after its image.
 
 Both pipelines answer 202 `{queued, skipped}`. Watch progress every 30-60 s with

@@ -52,14 +52,14 @@ Icon not found: place <channel_name>_icon.png in ~/.scenewright/youtube/channels
 
 It reads the main video's resolution and picks by it:
 
-| Frame (short side) | Logo Size | Pad | Intro | Outro |
+| Frame | Logo Size (by short side) | Pad | Intro (by width) | Outro (by width) |
 |-----------|-----------|-----|-------|-------|
 | 2160 (4K) | 220x220 | 40 | `intro_4k_2x.mp4` → `intro_4k.mp4` → `intro_1080.mp4` | `outro_4k.mp4` → `outro_1080.mp4` |
 | 1080 (1080p) | 130x130 | 24 | `intro_1080.mp4` → `intro_4k_2x.mp4` → `intro_4k.mp4` | `outro_1080.mp4` → `outro_4k.mp4` |
 | 720 | 110x110 | 16 | as 1080p | as 1080p |
 | smaller | scaled down from 110/16 | | as 1080p | as 1080p |
 
-The short side is used so vertical (9:16) videos get the same logo size as horizontal ones.
+The logo size uses the short side, so vertical (9:16) videos get the same logo as horizontal ones. The intro, the outro and the 4K badge use the frame **width** (4K means width ≥ 3840), so a vertical 4K film (2160x3840) gets the 1080p intro and outro first.
 
 **Intro priority for 4K:** `intro_4k_2x.mp4` (speed-up variant — preferred for pacing), then
 `intro_4k.mp4`, then `intro_1080.mp4` (scaled up). For smaller videos the 1080p file comes first.
@@ -89,8 +89,8 @@ short curl timeout.
 
 ### What the server does
 
-1. **Normalise intro, main and outro** to the main video's resolution and fps: scale + pad
-   (never downscale: a 1080p intro is scaled up for a 4K film), H.264 CRF 18, yuv420p,
+1. **Normalise intro, main and outro** to the main video's resolution and fps: scale to fit + pad
+   (a 1080p intro is scaled up for a 4K film; a larger part is scaled down), H.264 CRF 18, yuv420p,
    AAC 192k **48 kHz stereo**. The main video's audio may be 24 kHz mono from narration; all parts
    must match or audio drops out at the joins. Parts without audio get silence.
 2. **Concat** intro + main + outro.

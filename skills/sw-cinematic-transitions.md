@@ -66,7 +66,7 @@ ffmpeg -y -loop 1 -i bumper_canvas.png \
 
 Rather than forcing transitions in the edit, instruct the generative model to execute transitions directly inside the lens. Write the outgoing half at the end of Scene N's `video_prompt` and the incoming half at the start of Scene N+1's `video_prompt`.
 
-For a true frame-to-frame bridge, chain the scenes: `POST /videos/<VID>/scene-videos` with `"chain": true` (or `"mode": "first_last"` with `scene_ids`) makes each clip run from its scene's image into the next scene's image, prompted with that scene's `transition_prompt`. Video jobs always run with the `click` driver.
+For a true frame-to-frame bridge, chain the scenes: `POST /videos/<VID>/scene-videos` with `"chain": true` (or `"mode": "first_last"` with `scene_ids`) makes each clip run from its scene's image into the next scene's image, prompted with that scene's `transition_prompt` (or its `video_prompt` when that is empty); the last scene of a chain runs as `first_frame`. Video jobs always run with the `click` driver.
 
 ### A. Whip Pan / Swish Pan
 * **Purpose:** Dynamic leap across time or vast geographical distance during high-tension sequences.

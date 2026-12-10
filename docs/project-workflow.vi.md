@@ -313,7 +313,8 @@ hợp đồng chung.
 ## 8. Những gì cố ý không có
 
 - Gọi trực tiếp Flow, hay "refresh" URL media.
-- Upscale video và Veo reference-to-video (Flow UI không có → `422`).
+- Upscale video (Flow UI không có → `422`).
+- Veo reference-to-video: Flow không có chế độ này. Server vẫn xếp job và job sẽ lỗi trong Flow, nên dùng Omni 1.2 Flash cho `mode: "reference"`.
 - Sinh nhạc và upload YouTube: phim nhận file nhạc có sẵn; người dùng tự upload
   phim, SEO và thumbnail trong YouTube Studio.
 - Tự động retry hay tự resume sau cảnh báo.
