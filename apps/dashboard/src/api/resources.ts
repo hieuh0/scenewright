@@ -89,12 +89,21 @@ export interface QueuedResult {
   skipped: { id: string; reason: string }[];
 }
 
-/** Queue an entity's Flow character from uploaded pictures: the portrait, and a body picture if given. */
-export function createFlowCharacterFromImages(projectId: string, entityId: string, portraitPath: string, bodyPath?: string): Promise<QueuedResult> {
+/**
+ * Queue an entity's Flow character from an uploaded portrait, with a body picture uploaded
+ * into its Body slot, or a body Flow draws from `bodyPrompt`, or neither.
+ */
+export function createFlowCharacterFromImages(
+  projectId: string,
+  entityId: string,
+  portraitPath: string,
+  body: { path?: string; prompt?: string } = {},
+): Promise<QueuedResult> {
   return request<QueuedResult>('POST', `/projects/${encodeURIComponent(projectId)}/flow-characters`, {
     entity_ids: [entityId],
     portrait_path: portraitPath,
-    ...(bodyPath ? { body_path: bodyPath } : {}),
+    ...(body.path ? { body_path: body.path } : {}),
+    ...(!body.path && body.prompt ? { views: ['body'], body_prompt: body.prompt } : {}),
   });
 }
 
