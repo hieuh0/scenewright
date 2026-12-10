@@ -64,7 +64,7 @@ export default function SceneDetailSheet({ open, onOpenChange, scene, stage, sta
             <SheetDescription>{t('sceneSheet.subtitle', { stage: stageName.toLowerCase(), id: scene.id })}</SheetDescription>
           </SheetHeader>
           <div className="flex items-center gap-2.5 mt-3">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-[10px] tracking-widest border" style={{ borderColor: 'var(--border)', color: STATUS_COLORS[status] }}>
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs tracking-wide border" style={{ borderColor: 'var(--border)', color: STATUS_COLORS[status] }}>
               <span className="w-1.5 h-1.5 rounded-full" style={{ background: STATUS_COLORS[status] }} />
               {statusLabel(t, status)}
             </span>
@@ -81,7 +81,7 @@ export default function SceneDetailSheet({ open, onOpenChange, scene, stage, sta
             <TabsContent value="output">
               <div className="flex flex-col gap-5 pt-4">
                 <div>
-                  <div className="text-[10px] tracking-widest mb-2" style={{ color: 'var(--muted)' }}>{t('sceneSheet.prompt')}</div>
+                  <div className="text-xs tracking-wide mb-2" style={{ color: 'var(--muted)' }}>{t('sceneSheet.prompt')}</div>
                   {prompt ? (
                     <pre className="m-0 p-3.5 rounded-md text-xs leading-relaxed whitespace-pre-wrap" style={{ background: 'var(--surface)', border: '1px solid var(--border)', color: 'var(--text)', fontFamily: 'inherit' }}>
                       {prompt}
@@ -94,7 +94,7 @@ export default function SceneDetailSheet({ open, onOpenChange, scene, stage, sta
                 </div>
 
                 <div>
-                  <div className="text-[10px] tracking-widest mb-2" style={{ color: 'var(--muted)' }}>{t('sceneSheet.output')}</div>
+                  <div className="text-xs tracking-wide mb-2" style={{ color: 'var(--muted)' }}>{t('sceneSheet.output')}</div>
                   <div className="relative flex items-center justify-center overflow-hidden rounded-lg" style={{ aspectRatio: '16/9', background: 'var(--surface)', border: '1px solid var(--border)' }}>
                     {outputUrl ? (
                       stage === 'image' ? (
@@ -103,7 +103,7 @@ export default function SceneDetailSheet({ open, onOpenChange, scene, stage, sta
                         <video src={outputUrl} controls className="w-full h-full object-contain" />
                       )
                     ) : (
-                      <span className="text-[11px] tracking-widest" style={{ color: 'var(--muted)' }}>
+                      <span className="text-[13px] tracking-wide" style={{ color: 'var(--muted)' }}>
                         {status === 'FAILED' ? t('sceneSheet.noOutputFailed') : t('sceneSheet.notGenerated')}
                       </span>
                     )}
@@ -112,7 +112,7 @@ export default function SceneDetailSheet({ open, onOpenChange, scene, stage, sta
 
                 {refs.length > 0 && (
                   <div>
-                    <div className="text-[10px] tracking-widest mb-2" style={{ color: 'var(--muted)' }}>{t('sceneSheet.referenceMediaUsed', { n: refs.length })}</div>
+                    <div className="text-xs tracking-wide mb-2" style={{ color: 'var(--muted)' }}>{t('sceneSheet.referenceMediaUsed', { n: refs.length })}</div>
                     <div className="grid gap-2.5" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))' }}>
                       {refs.map((r) => {
                         const img = entityImageUrl(r);
@@ -122,12 +122,12 @@ export default function SceneDetailSheet({ open, onOpenChange, scene, stage, sta
                               {img ? (
                                 <img src={img} alt={r.name} className="w-full h-full object-cover" />
                               ) : (
-                                <span className="text-[9px] tracking-widest" style={{ color: 'var(--muted)' }}>{t('sceneSheet.noRef')}</span>
+                                <span className="text-[11px] tracking-wide" style={{ color: 'var(--muted)' }}>{t('sceneSheet.noRef')}</span>
                               )}
                             </div>
                             <div className="px-2.5 py-2 flex flex-col gap-0.5">
-                              <span className="text-[11px]">{r.name}</span>
-                              <span className="text-[9px] tracking-wide uppercase" style={{ color: 'var(--muted)' }}>{r.entity_type}</span>
+                              <span className="text-[13px]">{r.name}</span>
+                              <span className="text-[11px] tracking-wide uppercase" style={{ color: 'var(--muted)' }}>{r.entity_type}</span>
                             </div>
                           </div>
                         );
@@ -137,7 +137,7 @@ export default function SceneDetailSheet({ open, onOpenChange, scene, stage, sta
                 )}
 
                 <div>
-                  <div className="text-[10px] tracking-widest mb-2" style={{ color: 'var(--muted)' }}>{t('sceneSheet.generationMetadata')}</div>
+                  <div className="text-xs tracking-wide mb-2" style={{ color: 'var(--muted)' }}>{t('sceneSheet.generationMetadata')}</div>
                   <Table>
                     <TableBody>
                       {[
@@ -148,10 +148,10 @@ export default function SceneDetailSheet({ open, onOpenChange, scene, stage, sta
                       ].map(([k, v]) => (
                         <TableRow key={k}>
                           <TableCell className="w-[220px]">
-                            <span className="text-[10px] tracking-wide uppercase" style={{ color: 'var(--muted)' }}>{k}</span>
+                            <span className="text-xs tracking-wide uppercase" style={{ color: 'var(--muted)' }}>{k}</span>
                           </TableCell>
                           <TableCell>
-                            <span className="text-[11px] break-all" style={{ color: 'var(--text)' }}>{v}</span>
+                            <span className="text-[13px] break-all" style={{ color: 'var(--text)' }}>{v}</span>
                           </TableCell>
                         </TableRow>
                       ))}
@@ -171,12 +171,12 @@ export default function SceneDetailSheet({ open, onOpenChange, scene, stage, sta
                         <AccordionTrigger>
                           <div className="flex items-center gap-3 w-full">
                             <span className="w-1.5 h-1.5 rounded-full" style={{ background: STATUS_COLORS[st] }} />
-                            <span className="text-[11px] tracking-widest uppercase">{stageLowerLabel(t, sk)}</span>
-                            <span className="text-[10px] ml-auto" style={{ color: 'var(--muted)' }}>{statusLabel(t, st)}</span>
+                            <span className="text-[13px] tracking-wide uppercase">{stageLowerLabel(t, sk)}</span>
+                            <span className="text-xs ml-auto" style={{ color: 'var(--muted)' }}>{statusLabel(t, st)}</span>
                           </div>
                         </AccordionTrigger>
                         <AccordionContent>
-                          <div className="flex flex-col gap-1 pl-1 text-[10px] tracking-wide" style={{ color: 'var(--muted)' }}>
+                          <div className="flex flex-col gap-1 pl-1 text-xs tracking-wide" style={{ color: 'var(--muted)' }}>
                             <span>{t('sceneSheet.meta.mediaId')}: {mediaId(scene, orientation, sk) ?? dash}</span>
                             <span className="break-all">{t('sceneSheet.meta.file')}: {sceneSlotRef(scene, orientation, sk) ?? dash}</span>
                           </div>
@@ -192,7 +192,7 @@ export default function SceneDetailSheet({ open, onOpenChange, scene, stage, sta
 
         <SheetFooter className="flex-row items-center gap-2.5 p-3" style={{ borderTop: '1px solid var(--border)' }}>
           <Button variant="ghost" size="sm" onClick={() => onOpenChange(false)}>{t('sceneSheet.close')}</Button>
-          {upload && <span className="text-[11px]" style={{ color: upload.ok ? 'var(--green)' : 'var(--red)' }}>{upload.text}</span>}
+          {upload && <span className="text-[13px]" style={{ color: upload.ok ? 'var(--green)' : 'var(--red)' }}>{upload.text}</span>}
           <span className="ml-auto" />
           <ImageUploadButton
             onFile={uploadSceneImage}

@@ -35,7 +35,7 @@ export default function GalleryPage() {
             {(projects.data ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
         </label>
-        <span className="text-[11px] ml-auto" style={{ color: 'var(--muted)' }}>
+        <span className="text-[13px] ml-auto" style={{ color: 'var(--muted)' }}>
           {t('gallery.count', { videos: media.data?.videos ?? 0, scenes: media.data?.scenes.length ?? 0 })}
         </span>
       </div>

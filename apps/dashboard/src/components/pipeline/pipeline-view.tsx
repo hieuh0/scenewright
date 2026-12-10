@@ -53,7 +53,7 @@ export default function PipelineView({ projectId, videoId }: PipelineViewProps) 
   if (error && !data) return <div className="text-xs" style={{ color: 'var(--red)' }}>{t('common.loadFailed', { error })}</div>;
   if (!data) return <div className="text-xs" style={{ color: 'var(--muted)' }}>…</div>;
 
-  const { project, video, entities, scenes, feedback } = data;
+  const { video, entities, scenes, feedback } = data;
   const orientation = videoOrientation(video, scenes);
   const state = videoState(scenes, orientation);
   const breakdown: Record<StageKey, ReturnType<typeof count>> = {
@@ -75,24 +75,20 @@ export default function PipelineView({ projectId, videoId }: PipelineViewProps) 
     <div className="flex flex-col gap-5">
       <div className="flex items-start justify-between gap-6 pb-4" style={{ borderBottom: '1px solid var(--border)' }}>
         <div className="flex flex-col gap-1.5">
-          <div className="flex items-center gap-2.5 text-[10px] tracking-widest uppercase" style={{ color: 'var(--muted)' }}>
-            <span style={{ color: 'var(--accent)' }}>{t('app.breadcrumbRoot')}</span>
-            <span>/</span>
-            <span>{project.name}</span>
-            <span>/</span>
+          <div className="flex items-center gap-2.5 text-sm font-semibold" style={{ color: 'var(--muted)' }}>
             <span style={{ color: 'var(--text)' }}>{video.title}</span>
           </div>
           <div className="flex items-baseline gap-3.5">
-            <h1 className="m-0 text-xl font-semibold tracking-tight" style={{ color: 'var(--text)' }}>{t('pipeline.heading')}</h1>
-            <span className="text-[11px]" style={{ color: 'var(--muted)' }}>{t('pipeline.sceneCount', { n: scenes.length })}</span>
-            <span className="text-[11px]" style={{ color: 'var(--muted)' }}>· {orientationLabel(t, orientation)}</span>
+            <h2 className="m-0 text-xl font-semibold tracking-tight" style={{ color: 'var(--text)' }}>{t('pipeline.heading')}</h2>
+            <span className="text-[13px]" style={{ color: 'var(--muted)' }}>{t('pipeline.sceneCount', { n: scenes.length })}</span>
+            <span className="text-[13px]" style={{ color: 'var(--muted)' }}>· {orientationLabel(t, orientation)}</span>
           </div>
         </div>
 
         <div className="flex items-center gap-4">
           {entities.length > 0 && (
             <div className="flex flex-col gap-1.5 items-end">
-              <span className="text-[9px] tracking-widest uppercase" style={{ color: 'var(--muted)' }}>{t('pipeline.castEntities')}</span>
+              <span className="text-[11px] tracking-wide uppercase" style={{ color: 'var(--muted)' }}>{t('pipeline.castEntities')}</span>
               <AvatarGroup>
                 {entities.map((e) => {
                   const img = entityImageUrl(e);
@@ -106,8 +102,8 @@ export default function PipelineView({ projectId, videoId }: PipelineViewProps) 
                       </TooltipTrigger>
                       <TooltipContent>
                         <div className="flex flex-col gap-1 max-w-[240px]">
-                          <span className="text-[11px] tracking-wide">{e.name} · {e.entity_type}</span>
-                          {e.description && <span className="text-[11px] opacity-75 leading-snug">{e.description}</span>}
+                          <span className="text-[13px] tracking-wide">{e.name} · {e.entity_type}</span>
+                          {e.description && <span className="text-[13px] opacity-75 leading-snug">{e.description}</span>}
                         </div>
                       </TooltipContent>
                     </Tooltip>
@@ -119,7 +115,7 @@ export default function PipelineView({ projectId, videoId }: PipelineViewProps) 
           <div className="w-px h-8" style={{ background: 'var(--border)' }} />
           <div className="flex items-center gap-2">
             <span className="w-1.5 h-1.5 rounded-full" style={{ background: state === 'RUNNING' ? 'var(--yellow)' : 'var(--muted)', animation: state === 'RUNNING' ? 'pulse 1.6s ease-in-out infinite' : 'none' }} />
-            <span className="text-[11px]" style={{ color: state === 'RUNNING' ? 'var(--yellow)' : 'var(--muted)' }}>{stateLabel(t, state)}</span>
+            <span className="text-[13px]" style={{ color: state === 'RUNNING' ? 'var(--yellow)' : 'var(--muted)' }}>{stateLabel(t, state)}</span>
           </div>
         </div>
       </div>
@@ -156,11 +152,11 @@ export default function PipelineView({ projectId, videoId }: PipelineViewProps) 
       ) : (
         <>
           <div className="flex items-center justify-between gap-4">
-            <h2 className="m-0 text-xs tracking-widest uppercase" style={{ color: 'var(--text)' }}>
+            <h2 className="m-0 text-sm font-semibold" style={{ color: 'var(--text)' }}>
               {t('pipeline.stageHeading', { idx: activeMeta.idx, name: t(activeMeta.nameKey) })}
             </h2>
             <div className="flex items-center gap-2">
-              <span className="text-[10px] tracking-wide uppercase" style={{ color: 'var(--muted)' }}>{t('pipeline.sort')}</span>
+              <span className="text-xs tracking-wide uppercase" style={{ color: 'var(--muted)' }}>{t('pipeline.sort')}</span>
               <Button variant="outline" size="sm" onClick={() => setSortFailedFirst((v) => !v)}>
                 {sortFailedFirst ? t('pipeline.sortFailuresFirst') : t('pipeline.sortSceneOrder')}
               </Button>

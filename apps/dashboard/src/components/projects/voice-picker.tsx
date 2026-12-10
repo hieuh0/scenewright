@@ -122,7 +122,7 @@ export default function VoicePicker({ projectId, entity, hasFlowCharacter, onSav
   if (!open) {
     return (
       <div className="flex flex-col gap-1">
-        <span className="text-[10px]" style={{ color: 'var(--muted)' }}>{current}</span>
+        <span className="text-xs" style={{ color: 'var(--muted)' }}>{current}</span>
         <Button variant="outline" size="sm" className="w-full" onClick={() => setOpen(true)}>
           {t(entity.flow_voice ? 'voice.change' : 'voice.choose')}
         </Button>
@@ -136,8 +136,8 @@ export default function VoicePicker({ projectId, entity, hasFlowCharacter, onSav
     return (
       <li key={voice.name} className="flex items-center gap-1.5 rounded px-1.5 py-1" style={{ background: selected ? 'var(--card)' : 'transparent', border: `1px solid ${selected ? 'var(--accent)' : 'transparent'}` }}>
         <button type="button" className="flex-1 min-w-0 text-left" aria-pressed={selected} title={voice.description} onClick={() => setChosen(voice.name)}>
-          <span className="block text-[11px] font-semibold">{voice.name}</span>
-          <span className="block text-[10px] truncate" style={{ color: 'var(--muted)' }}>{voice.description}</span>
+          <span className="block text-[13px] font-semibold">{voice.name}</span>
+          <span className="block text-xs truncate" style={{ color: 'var(--muted)' }}>{voice.description}</span>
         </button>
         <Button variant="ghost" size="sm" aria-label={t('voice.playSample', { voice: voice.name })} title={t('voice.playSample', { voice: voice.name })} onClick={() => play(voice.sample_url)}>
           <Play />
@@ -161,13 +161,13 @@ export default function VoicePicker({ projectId, entity, hasFlowCharacter, onSav
           {voices.map(row)}
         </ul>
       ) : (
-        <span className="text-[10px]" style={{ color: 'var(--muted)' }}>{t('voice.loading')}</span>
+        <span className="text-xs" style={{ color: 'var(--muted)' }}>{t('voice.loading')}</span>
       )}
-      {listing?.source === 'builtin' && <span className="text-[9px]" style={{ color: 'var(--muted)' }}>{t('voice.builtin')}</span>}
-      <label className="flex flex-col gap-0.5 text-[10px]" style={{ color: 'var(--muted)' }}>
+      {listing?.source === 'builtin' && <span className="text-[11px]" style={{ color: 'var(--muted)' }}>{t('voice.builtin')}</span>}
+      <label className="flex flex-col gap-0.5 text-xs" style={{ color: 'var(--muted)' }}>
         {t('voice.line', { n: line.length, max: VOICE_PREVIEW_TEXT_MAX })}
         <textarea
-          className="rounded px-1.5 py-1 text-[11px]"
+          className="rounded px-1.5 py-1 text-[13px]"
           style={{ background: 'var(--bg)', border: '1px solid var(--border)', color: 'var(--text)' }}
           rows={2}
           maxLength={VOICE_PREVIEW_TEXT_MAX}
@@ -176,10 +176,10 @@ export default function VoicePicker({ projectId, entity, hasFlowCharacter, onSav
           onChange={(event) => setLine(event.target.value)}
         />
       </label>
-      <label className="flex flex-col gap-0.5 text-[10px]" style={{ color: 'var(--muted)' }}>
+      <label className="flex flex-col gap-0.5 text-xs" style={{ color: 'var(--muted)' }}>
         {t('voice.style')}
         <input
-          className="rounded px-1.5 py-1 text-[11px]"
+          className="rounded px-1.5 py-1 text-[13px]"
           style={{ background: 'var(--bg)', border: '1px solid var(--border)', color: 'var(--text)' }}
           maxLength={500}
           placeholder={t('voice.stylePlaceholder')}
@@ -191,7 +191,7 @@ export default function VoicePicker({ projectId, entity, hasFlowCharacter, onSav
         {t('voice.preview.run', { voice: chosen ?? '…' })}
       </Button>
       {status && (
-        <span className="text-[10px]" role="status" style={{ color: 'var(--muted)' }}>
+        <span className="text-xs" role="status" style={{ color: 'var(--muted)' }}>
           {status}
         </span>
       )}

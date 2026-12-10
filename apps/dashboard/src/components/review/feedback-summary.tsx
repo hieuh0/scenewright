@@ -46,7 +46,7 @@ export default function FeedbackSummary({ scenes, feedback, videoTitle, onClose 
     return (
       <div>
         <h3 className="text-xs mt-3 mb-1" style={{ color }}>{t(titleKey, { n: rows.length })}</h3>
-        <table className="w-full text-[11px]">
+        <table className="w-full text-[13px]">
           <thead>
             <tr style={{ color: 'var(--muted)' }}><th className="text-left w-16">{t('review.summary.scene')}</th><th className="text-left">{t('review.summary.notes')}</th></tr>
           </thead>
@@ -64,7 +64,7 @@ export default function FeedbackSummary({ scenes, feedback, videoTitle, onClose 
     <div className="fixed inset-0 z-50 flex items-center justify-center" style={{ background: 'rgba(0,0,0,0.7)' }} onClick={onClose}>
       <div role="dialog" aria-label={t('review.summary.title')} className="rounded-lg p-5 flex flex-col gap-2 overflow-y-auto" style={{ width: 'min(640px, 92vw)', maxHeight: '85vh', background: 'var(--surface)', border: '1px solid var(--border)' }} onClick={(e) => e.stopPropagation()}>
         <h2 className="m-0 text-sm font-semibold">{t('review.summary.title')}</h2>
-        <p className="text-[11px]" style={{ color: 'var(--muted)' }}>
+        <p className="text-[13px]" style={{ color: 'var(--muted)' }}>
           {t('review.summary.counts', { total: stats.total, good: stats.good, redo: stats.redo, skip: stats.skip, pending: stats.pending })}
         </p>
         {noteTable('redo', 'var(--red)', 'review.summary.redo')}
@@ -72,13 +72,13 @@ export default function FeedbackSummary({ scenes, feedback, videoTitle, onClose 
         {pending.length > 0 && (
           <div>
             <h3 className="text-xs mt-3 mb-1" style={{ color: 'var(--muted)' }}>{t('review.summary.pending', { n: pending.length })}</h3>
-            <p className="text-[11px]" style={{ color: 'var(--muted)' }}>{t('review.summary.pendingScenes', { list: pending.map((s) => s.display_order + 1).join(', ') })}</p>
+            <p className="text-[13px]" style={{ color: 'var(--muted)' }}>{t('review.summary.pendingScenes', { list: pending.map((s) => s.display_order + 1).join(', ') })}</p>
           </div>
         )}
         {resolved.length > 0 && (
           <div>
             <h3 className="text-xs mt-3 mb-1" style={{ color: 'var(--accent)' }}>{t('review.summary.resolved', { n: resolved.length })}</h3>
-            <table className="w-full text-[11px]">
+            <table className="w-full text-[13px]">
               <thead>
                 <tr style={{ color: 'var(--muted)' }}>
                   <th className="text-left w-16">{t('review.summary.scene')}</th>

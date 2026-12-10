@@ -29,7 +29,7 @@ export default function QueueControls() {
 
   return (
     <div className="flex items-center gap-2">
-      {failure && <span className="text-[10px]" style={{ color: 'var(--red)' }}>{failure}</span>}
+      {failure && <span className="text-xs" style={{ color: 'var(--red)' }}>{failure}</span>}
       <Button variant="outline" size="sm" disabled={busy} onClick={() => void onPause()}>
         {busy ? t('queue.pausing') : t('queue.pause')}
       </Button>

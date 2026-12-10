@@ -19,7 +19,7 @@ function ProjectCard({ project, isActive, onClick, t }: { project: Project; isAc
     <Card className="py-4 gap-3 h-full cursor-pointer transition-opacity hover:opacity-90" onClick={onClick} style={isActive ? { borderColor: 'var(--accent)' } : undefined}>
       <CardHeader>
         <CardTitle className="text-sm">{project.name}</CardTitle>
-        {project.description && <CardDescription className="text-[11px] leading-relaxed line-clamp-2">{project.description}</CardDescription>}
+        {project.description && <CardDescription className="text-[13px] leading-relaxed line-clamp-2">{project.description}</CardDescription>}
         <CardAction>
           <Badge variant={tierTwo ? 'default' : 'secondary'}>{tierTwo ? t('projects.tier2') : t('projects.tier1')}</Badge>
         </CardAction>
@@ -32,7 +32,7 @@ function ProjectCard({ project, isActive, onClick, t }: { project: Project; isAc
         </div>
       </CardContent>
       <CardFooter>
-        <span className="text-[10px] tracking-wide" style={{ color: 'var(--muted)' }}>
+        <span className="text-xs tracking-wide" style={{ color: 'var(--muted)' }}>
           {t('projects.footer', { date: new Date(project.created_at).toLocaleDateString(), id: project.id.slice(0, 8) })}
         </span>
       </CardFooter>
@@ -65,7 +65,7 @@ export default function ProjectsPage() {
             <TabsTrigger value="ALL">{t('projects.tab.all')}</TabsTrigger>
           </TabsList>
         </Tabs>
-        <span className="ml-auto text-[11px]" style={{ color: 'var(--muted)' }}>{t('projects.count', { n: filtered.length })}</span>
+        <span className="ml-auto text-[13px]" style={{ color: 'var(--muted)' }}>{t('projects.count', { n: filtered.length })}</span>
       </div>
       {error ? (
         <div className="text-xs" style={{ color: 'var(--red)' }}>{t('common.loadFailed', { error })}</div>

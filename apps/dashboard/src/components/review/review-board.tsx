@@ -20,7 +20,7 @@ interface ReviewBoardProps {
   initialSceneId?: string | null;
 }
 
-const RATING_COLORS: Record<ReviewRating, string> = { good: '#3ddc84', redo: '#ff6b6b', skip: '#ffd93d' };
+const RATING_COLORS: Record<ReviewRating, string> = { good: 'var(--green)', redo: 'var(--red)', skip: 'var(--yellow)' };
 const SAVE_DELAY_MS = 400;
 const MIN_ZOOM = 0.1;
 const MAX_ZOOM = 3;
@@ -215,7 +215,7 @@ export default function ReviewBoard({ videoId, videoTitle, scenes, orientation, 
 
   return (
     <div className="flex flex-col gap-3" style={{ height: 'calc(100vh - 150px)' }}>
-      <div className="flex items-center gap-3 flex-wrap text-[11px]">
+      <div className="flex items-center gap-3 flex-wrap text-[13px]">
         <div className="flex items-center gap-2" data-testid="review-stats">
           {statBadges.map(([color, label]) => (
             <span key={label} className="flex items-center gap-1.5 px-2 py-0.5 rounded" style={{ border: '1px solid var(--border)' }}>
@@ -225,7 +225,7 @@ export default function ReviewBoard({ videoId, videoTitle, scenes, orientation, 
           ))}
           <span className="px-2 py-0.5 rounded" style={{ border: '1px solid var(--border)' }}>{t('review.stats.total', { n: stats.total })}</span>
         </div>
-        <span className="text-[10px]" style={{ color: saveState.kind === 'error' ? 'var(--red)' : 'var(--muted)' }}>
+        <span className="text-xs" style={{ color: saveState.kind === 'error' ? 'var(--red)' : 'var(--muted)' }}>
           {saveState.kind === 'saving' ? t('review.saving') : saveState.kind === 'saved' ? t('review.saved') : saveState.kind === 'error' ? t('review.saveFailed', { error: saveState.message }) : ''}
         </span>
         <span className="ml-auto flex items-center gap-1">
@@ -241,7 +241,7 @@ export default function ReviewBoard({ videoId, videoTitle, scenes, orientation, 
         <div
           ref={wrapRef}
           className="relative flex-1 min-w-0 overflow-hidden rounded-md cursor-grab"
-          style={{ background: '#111113', border: '1px solid var(--border)' }}
+          style={{ background: 'var(--sunken)', border: '1px solid var(--border)' }}
           onMouseDown={onMouseDown}
           onMouseMove={onMouseMove}
           onMouseUp={() => (pan.current = null)}
@@ -285,29 +285,29 @@ export default function ReviewBoard({ videoId, videoTitle, scenes, orientation, 
                     top: pos.y,
                     width: CARD_W,
                     height: CARD_H,
-                    background: '#1a1a1f',
-                    border: `2px solid ${isSelected ? '#5b7fff' : rating ? RATING_COLORS[rating] : '#333339'}`,
+                    background: 'var(--card)',
+                    border: `2px solid ${isSelected ? 'var(--accent)' : rating ? RATING_COLORS[rating] : 'var(--border-strong)'}`,
                   }}
                   onClick={() => {
                     setSelectedId(s.id);
                     setShowHistory(false);
                   }}
                 >
-                  <div className="flex-1 min-h-0 flex items-center justify-center" style={{ background: '#222228' }}>
-                    {thumb ? <img src={thumb} alt={t('review.sceneN', { n: s.display_order + 1 })} className="w-full h-full object-cover" loading="lazy" /> : <span className="text-[10px]" style={{ color: 'var(--muted)' }}>{t('gallery.noImage')}</span>}
+                  <div className="flex-1 min-h-0 flex items-center justify-center" style={{ background: 'var(--sunken)' }}>
+                    {thumb ? <img src={thumb} alt={t('review.sceneN', { n: s.display_order + 1 })} className="w-full h-full object-cover" loading="lazy" /> : <span className="text-xs" style={{ color: 'var(--muted)' }}>{t('gallery.noImage')}</span>}
                   </div>
-                  <div className="flex items-center gap-2 px-2 py-1.5 text-[11px]">
-                    <span className="font-bold px-1.5 rounded" style={{ background: s.chain_type === 'CONTINUATION' ? '#5b7fff' : '#333339' }}>{s.display_order + 1}</span>
-                    <span className="text-[9px] font-mono" style={{ color: 'var(--muted)' }}>{s.id.slice(0, 8)}</span>
+                  <div className="flex items-center gap-2 px-2 py-1.5 text-[13px]">
+                    <span className="font-bold px-1.5 rounded" style={{ background: s.chain_type === 'CONTINUATION' ? 'var(--accent)' : 'var(--border-strong)' }}>{s.display_order + 1}</span>
+                    <span className="text-[11px] font-mono" style={{ color: 'var(--muted)' }}>{s.id.slice(0, 8)}</span>
                     <span className="truncate flex-1" style={{ color: 'var(--muted)' }} title={s.prompt ?? ''}>{(s.video_prompt ?? s.prompt ?? '').slice(0, 60)}</span>
                     {rating && <span className="w-2 h-2 rounded-full flex-shrink-0" data-testid="rating-dot" style={{ background: RATING_COLORS[rating] }} />}
-                    {fb?.ai_review && <span className="text-[9px] uppercase" style={{ color: 'var(--muted)' }}>{fb.ai_review.verdict}</span>}
+                    {fb?.ai_review && <span className="text-[11px] uppercase" style={{ color: 'var(--muted)' }}>{fb.ai_review.verdict}</span>}
                   </div>
                 </div>
               );
             })}
           </div>
-          <div className="absolute bottom-2 left-3 text-[10px]" style={{ color: 'var(--muted)' }}>{t('review.keys')}</div>
+          <div className="absolute bottom-2 left-3 text-xs" style={{ color: 'var(--muted)' }}>{t('review.keys')}</div>
         </div>
 
         <aside className="flex flex-col gap-3 overflow-y-auto p-3 rounded-md" style={{ width: 400, flexShrink: 0, background: 'var(--surface)', border: '1px solid var(--border)' }}>
@@ -317,7 +317,7 @@ export default function ReviewBoard({ videoId, videoTitle, scenes, orientation, 
             <>
               <div className="flex items-center gap-2">
                 <h3 className="m-0 text-sm font-semibold">{t('review.sceneN', { n: selected.display_order + 1 })}</h3>
-                <span className="text-[9px] tracking-widest px-1.5 py-0.5 rounded" style={{ background: selected.chain_type === 'CONTINUATION' ? '#5b7fff' : 'var(--card)' }}>{chainLabel(t, selected.chain_type)}</span>
+                <span className="text-[11px] tracking-wide px-1.5 py-0.5 rounded" style={{ background: selected.chain_type === 'CONTINUATION' ? 'var(--accent)' : 'var(--card)' }}>{chainLabel(t, selected.chain_type)}</span>
                 <span className="ml-auto flex gap-1">
                   <Button variant="ghost" size="xs" onClick={() => step(-1)} aria-label={t('videoPlayer.prev')}>←</Button>
                   <Button variant="ghost" size="xs" onClick={() => step(1)} aria-label={t('videoPlayer.next')}>→</Button>
@@ -325,7 +325,7 @@ export default function ReviewBoard({ videoId, videoTitle, scenes, orientation, 
               </div>
 
               <div className="rounded-md overflow-hidden flex items-center justify-center" style={{ background: '#000', aspectRatio: orientation === 'VERTICAL' ? '9/16' : '16/9', maxHeight: 360 }}>
-                {clip ? <video ref={videoRef} key={clip} src={clip} controls className="w-full h-full object-contain" /> : <span className="text-[11px]" style={{ color: 'var(--muted)' }}>{t('review.noClip')}</span>}
+                {clip ? <video ref={videoRef} key={clip} src={clip} controls className="w-full h-full object-contain" /> : <span className="text-[13px]" style={{ color: 'var(--muted)' }}>{t('review.noClip')}</span>}
               </div>
 
               <div className="flex gap-2">
@@ -337,7 +337,7 @@ export default function ReviewBoard({ videoId, videoTitle, scenes, orientation, 
                       type="button"
                       aria-pressed={active}
                       className="flex-1 text-xs py-1.5 rounded font-semibold"
-                      style={{ border: `1px solid ${RATING_COLORS[rating]}`, background: active ? RATING_COLORS[rating] : 'transparent', color: active ? '#111' : RATING_COLORS[rating] }}
+                      style={{ border: `1px solid ${RATING_COLORS[rating]}`, background: active ? RATING_COLORS[rating] : 'transparent', color: active ? 'var(--on-accent)' : RATING_COLORS[rating] }}
                       onClick={() => update((f) => toggleRating(f, selected.id, rating))}
                     >
                       {i + 1} · {t(`review.rating.${rating}`)}
@@ -359,7 +359,7 @@ export default function ReviewBoard({ videoId, videoTitle, scenes, orientation, 
               <div className="flex items-center gap-2">
                 {selectedFb.rating && <Button size="xs" onClick={() => update((f) => markDone(f, selected.id))}>{t('review.markDone')}</Button>}
                 {history.length > 0 && (
-                  <button type="button" className="text-[11px] ml-auto" style={{ color: 'var(--accent)' }} onClick={() => setShowHistory((v) => !v)}>
+                  <button type="button" className="text-[13px] ml-auto" style={{ color: 'var(--accent)' }} onClick={() => setShowHistory((v) => !v)}>
                     {t('review.history', { n: history.length })}
                   </button>
                 )}
@@ -367,7 +367,7 @@ export default function ReviewBoard({ videoId, videoTitle, scenes, orientation, 
               {showHistory && (
                 <div className="flex flex-col gap-1.5">
                   {[...history].reverse().map((h, i) => (
-                    <div key={h.resolved_at + String(i)} className="rounded p-2 text-[11px]" style={{ borderLeft: `3px solid ${RATING_COLORS[h.rating]}`, background: 'var(--card)' }}>
+                    <div key={h.resolved_at + String(i)} className="rounded p-2 text-[13px]" style={{ borderLeft: `3px solid ${RATING_COLORS[h.rating]}`, background: 'var(--card)' }}>
                       <div style={{ color: 'var(--muted)' }}>#{history.length - i} · {h.rating.toUpperCase()} · {new Date(h.resolved_at).toLocaleString()}</div>
                       {h.text && <div>{h.text}</div>}
                     </div>
@@ -386,8 +386,8 @@ export default function ReviewBoard({ videoId, videoTitle, scenes, orientation, 
               ).map(([key, value]) =>
                 value ? (
                   <div key={key}>
-                    <div className="text-[10px] tracking-widest mb-1" style={{ color: 'var(--muted)' }}>{t(key)}</div>
-                    <div className="text-[11px] whitespace-pre-wrap">{value}</div>
+                    <div className="text-xs tracking-wide mb-1" style={{ color: 'var(--muted)' }}>{t(key)}</div>
+                    <div className="text-[13px] whitespace-pre-wrap">{value}</div>
                   </div>
                 ) : null,
               )}
