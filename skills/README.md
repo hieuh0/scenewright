@@ -16,10 +16,9 @@ at once), and stops the whole queue on any Flow warning.
 ## Before generating anything
 
 1. Start the server and open Chrome with the Scenewright extension enabled.
-   Pair the extension once: copy its id from `chrome://extensions` (Developer
-   mode) and run `scenewright pair-extension <id>`, or start the server with
-   `SCENEWRIGHT_EXTENSION_ID=<id>`. Until then the server refuses every
-   extension, so no other extension can take over the queue.
+   The extension pairs itself when it connects. Keep one Scenewright
+   extension on: a second one is refused and `GET /queue` reports
+   `extension_conflict` until one is turned off in `chrome://extensions`.
 2. Create the project in the Flow UI yourself and link it:
    `PUT /projects/<PID>/flow-project` (see `/sw-create-project`).
 3. Keep that Flow project tab open. Check `GET /queue` shows

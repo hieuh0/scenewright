@@ -94,7 +94,7 @@ only **queues jobs** and returns immediately.
 Generates reference images for entities. `location` gets a landscape frame, everything else portrait.
 
 ```json
-{ "driver": "agent", "entity_ids": ["e_1", "e_2"], "force": false, "model_label": "Nano Banana Pro" }
+{ "driver": "agent", "entity_ids": ["e_1", "e_2"], "force": false, "model_label": "Nano Banana 3" }
 ```
 
 | Field | Default | Notes |
@@ -111,7 +111,7 @@ character; it needs no reference image`, `a reference image is already queued`,
 ### `POST /videos/:id/scene-images`
 
 ```json
-{ "orientation": "VERTICAL", "driver": "agent", "scene_ids": ["s_1"], "force": false, "model_label": "NANO_BANANA_PRO" }
+{ "orientation": "VERTICAL", "scene_ids": ["s_1"], "force": false, "model_label": "NANO_BANANA_3" }
 ```
 
 `orientation` is required. `ROOT`/`INSERT` scenes are generated with the reference images of
@@ -119,6 +119,13 @@ the entities in `character_names`; `CONTINUATION` scenes become `click` jobs tha
 the parent scene's image (skipped with reason `parent scene image is not in Flow yet` if the parent
 has no image yet). When an entity already has a Flow character, the `click` driver attaches the character
 (appearance + voice) instead of the reference image.
+
+`driver` is optional. Left out, each scene picks its own: `click` when it shows a Flow character
+(an entity with one in `character_names`, or an `@<name>` mention of one in the prompt), `agent`
+otherwise. Flow Agent attaches references by image title and cannot attach a Flow character, so
+with `"driver": "agent"` given explicitly such a scene needs the entity's reference image; without
+one it is skipped with `"<Name>" is a Flow character with no reference image; Flow Agent cannot
+attach a Flow character, use driver "click"`.
 
 ### `POST /videos/:id/scene-videos`
 
@@ -148,6 +155,12 @@ The prompt is taken in the order `video_prompt` → `prompt` (`first_last` prefe
 as Flow mentions. Skip reasons: `scene image is not in Flow yet`,
 `next scene image is not in Flow yet`, `a video is already queued`,
 `scene has no video prompt`, duplicate Flow titles...
+
+The answer also carries `warnings` (`[{ "id", "reason" }]`): scenes that were queued but will
+probably not come out as intended. Today one case: the model is `Veo 3.1 - Lite`, the prompt
+mentions a Flow character that has a voice, and it holds a spoken line (a speech verb such as
+`says` or a quoted line). Veo speaks in its own voice, so the reason suggests `Omni 1.2 Flash`.
+The job is queued anyway; cancel it with `POST /jobs/:id/cancel` to switch models.
 
 ### `POST /videos/:id/upscale`
 
@@ -374,7 +387,7 @@ a Flow warning. → `200 { "pause": QueuePause }`.
 
 ```json
 PATCH /queue/config
-{ "credit_cost_estimates": { "Nano Banana Pro": 0, "Veo 3.1 - Lite": 10 }, "max_in_flight": 2 }
+{ "credit_cost_estimates": { "Nano Banana 3": 0, "Veo 3.1 - Lite": 10 }, "max_in_flight": 2 }
 ```
 
 → `200 QueueConfig`.
@@ -470,8 +483,17 @@ The latest self-check: `status` (`pending`, `done`, `expired`) and `result`
 | Route | Description |
 |---|---|
 | `GET /selfcheck/next?wait_s=25` | Long-poll (0–30 s): the pending request, or `204` |
-| `POST /selfcheck/:id/result` | Paired extension only (`403` otherwise). Body `{ "report": {...} , "error": null }` — exactly one of the two |
-| `GET /extension/pairing?id=<32 characters a-p>` | `200 { "paired": true, "trusted": false }` — whether any extension is paired, and whether it is this id |
+| `POST /selfcheck/:id/result` | Extension only (`403` for pages, or for other extensions when an id is pinned). Body `{ "report": {...} , "error": null }` — exactly one of the two |
+| `GET /extension/pairing?id=<32 characters a-p>` | `200 { "paired": true, "trusted": true, "connected_elsewhere": false }` — `trusted` is false only when another id is pinned; `connected_elsewhere` is true while another extension holds the queue socket |
+
+Pairing is automatic: without a pinned id, the extension that connects pairs
+itself. The queue takes **one extension at a time**. A second extension
+(another Chrome profile, or a second unpacked copy) is refused with `409`,
+its badge shows `2X`, and `GET /queue` reports
+`extension_conflict: { connected_id, refused_id, at }` (the dashboard shows it
+in red) until one of them is turned off in `chrome://extensions`.
+`scenewright pair-extension <id>` or `SCENEWRIGHT_EXTENSION_ID=<id>` is
+optional: it pins the server to that id and refuses every other extension.
 
 CLI: `scenewright selfcheck [--project <id>] [--json]`,
-`scenewright pair-extension <id>`.
+`scenewright pair-extension [<id>]`.

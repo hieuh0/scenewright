@@ -5,29 +5,44 @@ import { getState, setState } from '../repositories/app-state-repository.js';
 
 /**
  * The Flow models Scenewright uses, keyed by the label the Flow model picker
- * shows. Only models Flow keeps offering are listed (checked 04/12/2026).
+ * shows. Which ones Flow offers depends on the account tier and changes with
+ * releases (10/12/2026: a Pro account lost Nano Banana Pro and gained Nano
+ * Banana 3), so none is dropped: a job asks for its model and the extension
+ * takes the first fallback Flow offers.
  */
 export const IMAGE_MODELS: readonly ModelInfo[] = [
+  { id: 'NANO_BANANA_3', kind: 'image', ui_label: 'Nano Banana 3', family: null, verified_in_ui: true },
   { id: 'NANO_BANANA_PRO', kind: 'image', ui_label: 'Nano Banana Pro', family: null, verified_in_ui: true },
   { id: 'NANO_BANANA_2_1', kind: 'image', ui_label: 'Nano Banana 2.1', family: null, verified_in_ui: true },
   { id: 'NANO_BANANA_2_LITE', kind: 'image', ui_label: 'Nano Banana 2 Lite', family: null, verified_in_ui: true },
 ];
+
+/** Models the extension picks instead, in order, when Flow does not offer the one asked for. */
+const FALLBACKS: Readonly<Record<string, readonly string[]>> = {
+  'Nano Banana 3': ['Nano Banana 2.1'],
+  'Nano Banana Pro': ['Nano Banana 3', 'Nano Banana 2.1'],
+};
+
+/** The labels to try after `label` when Flow does not offer it. */
+export function modelFallbacks(label: string): string[] {
+  return [...(FALLBACKS[label] ?? [])];
+}
 
 export const VIDEO_MODELS: readonly ModelInfo[] = [
   { id: 'VEO_3_1_LITE', kind: 'video', ui_label: 'Veo 3.1 - Lite', family: 'veo', verified_in_ui: true },
   { id: 'OMNI_1_2_FLASH', kind: 'video', ui_label: 'Omni 1.2 Flash', family: 'omni_flash', verified_in_ui: true },
 ];
 
-/** Flow Kit defaults: NANO_BANANA_PRO for images, Veo 3.1 Lite for video. */
-const DEFAULTS = { default_image_model: 'NANO_BANANA_PRO', default_video_model: 'VEO_3_1_LITE' } as const;
+/** Defaults: Nano Banana 3 for images (Nano Banana 2.1 when Flow lacks it), Veo 3.1 Lite for video. */
+const DEFAULTS = { default_image_model: 'NANO_BANANA_3', default_video_model: 'VEO_3_1_LITE' } as const;
 
 const STATE_KEYS = {
   default_image_model: 'models.default_image_model',
   default_video_model: 'models.default_video_model',
 } as const;
 
-function knownOrDefault(value: string | undefined, models: readonly ModelInfo[], fallback: string): string {
-  return value && models.some((model) => model.id === value) ? value : fallback;
+function knownOrDefault(stored: string | undefined, models: readonly ModelInfo[], fallback: string): string {
+  return stored && models.some((model) => model.id === stored) ? stored : fallback;
 }
 
 export function getModelCatalog(db: Database): ModelCatalog {

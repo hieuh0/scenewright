@@ -143,6 +143,33 @@ describe('voice driver', () => {
     expect(flow.$('#picker').hidden).toBe(true);
   });
 
+  it('switches a composer left in Video → Frames mode to Image mode, which has the ingredient picker', async () => {
+    addVoicesTab();
+    // The last session ended on Frames videos: Flow shows Start/End and no "Add ingredients" (seen 11/12).
+    flow.$('[aria-label="crop_free Frames"]').click();
+    expect(flow.$('[aria-label="Add ingredients to the prompt box"]').hidden).toBe(true);
+    await runClickJob(page, host, spec());
+    expect(host.of('job.failed')).toEqual([]);
+    expect(host.of('job.voice_result')[0]!.voices).toHaveLength(VOICES.length);
+    expect(flow.checked('mode')).toBe('image Image');
+    expect(flow.$('#settings').hidden).toBe(true);
+  });
+
+  it('opens the picker of a project with no assets, which shows no list until the Voices tab', async () => {
+    addVoicesTab();
+    // "All" in an empty project: "No assets found." and no asset list (seen 10/12).
+    const list = flow.$('#options');
+    list.hidden = true;
+    list.insertAdjacentHTML('beforebegin', '<p id="empty">No assets found.</p>');
+    flow.$('#tab-voices').addEventListener('click', () => {
+      list.hidden = false;
+      flow.$('#empty').remove();
+    });
+    await runClickJob(page, host, spec());
+    expect(host.of('job.failed')).toEqual([]);
+    expect(host.of('job.voice_result')[0]!.voices).toHaveLength(VOICES.length);
+  });
+
   it('has Flow speak the line in the voice, muted, and sends the audio it played', async () => {
     addVoicesTab();
     await runClickJob(page, host, spec({ voice: { preview: { name: 'Fenrir', text: 'Xin chào, tôi là Lan.', style: 'Nói chậm' } } }));

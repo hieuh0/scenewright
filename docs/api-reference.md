@@ -71,7 +71,8 @@ Every error returns:
 | Code | Meaning |
 |---|---|
 | 400 | Input does not match the schema (`details` lists each error), or referenced data is invalid |
-| 403 | Cross-origin write, or not the paired extension |
+| 403 | Cross-origin write, or not the pinned extension |
+| 409 | Another extension already holds the queue socket (`extension_conflict` in `GET /queue`) |
 | 404 | `"<Resource> not found"` |
 | 409 | State conflict (job cannot be cancelled, SQLite constraint violation, missing clips...) |
 | 421 | `Host` is not loopback |
@@ -387,6 +388,7 @@ The response also includes `is_builtin`.
 GET /models → 200
 {
   "image_models": [
+    { "id": "NANO_BANANA_3", "kind": "image", "ui_label": "Nano Banana 3", "family": null, "verified_in_ui": true },
     { "id": "NANO_BANANA_PRO", "kind": "image", "ui_label": "Nano Banana Pro", "family": null, "verified_in_ui": true },
     { "id": "NANO_BANANA_2_1", "kind": "image", "ui_label": "Nano Banana 2.1", "family": null, "verified_in_ui": true },
     { "id": "NANO_BANANA_2_LITE", "kind": "image", "ui_label": "Nano Banana 2 Lite", "family": null, "verified_in_ui": true }
@@ -395,7 +397,7 @@ GET /models → 200
     { "id": "VEO_3_1_LITE", "kind": "video", "ui_label": "Veo 3.1 - Lite", "family": "veo", "verified_in_ui": true },
     { "id": "OMNI_1_2_FLASH", "kind": "video", "ui_label": "Omni 1.2 Flash", "family": "omni_flash", "verified_in_ui": true }
   ],
-  "default_image_model": "NANO_BANANA_PRO",
+  "default_image_model": "NANO_BANANA_3",
   "default_video_model": "VEO_3_1_LITE"
 }
 
@@ -406,3 +408,9 @@ PATCH /models
 An id not in the catalog → `400`. The catalog lives in
 [`services/model-catalog.ts`](../apps/server/src/services/model-catalog.ts).
 On every pipeline route, `model_label` accepts **an id or a UI label**.
+
+Which image models Flow offers depends on the account tier (Ultra or Pro) and changes with releases, so
+the catalog keeps all of them and the extension falls back when Flow lacks the one asked for: **Nano Banana 3**
+falls back to **Nano Banana 2.1**, and **Nano Banana Pro** to Nano Banana 3, then 2.1. A job made with a
+fallback carries `extra.model_used` and a `progress_message` naming the model it was made with, and the credit
+check uses that model's cost. A job whose model and fallbacks Flow all lacks fails before anything is sent.

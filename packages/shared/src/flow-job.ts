@@ -136,6 +136,11 @@ export const QueueStatusSchema = z.object({
   pause: QueuePauseSchema,
   config: QueueConfigSchema,
   extension_connected: z.boolean(),
+  /**
+   * A second extension tried to connect while `connected_id` holds the queue
+   * and was refused. Non-null while it keeps retrying: turn one of them off.
+   */
+  extension_conflict: z.object({ connected_id: z.string(), refused_id: z.string(), at: z.string() }).nullable(),
   active: z.object({ kind: z.enum(['job', 'batch', 'collect']), id: z.string(), reconcile: z.boolean() }).nullable(),
   next_dispatch_at: z.string().nullable(),
   /** Submitted click jobs Flow is rendering, waiting for a collect pass; `percent` is the last one Flow showed. */
@@ -202,6 +207,8 @@ export const ClickJobSpecSchema = z.object({
   prompt: z.string(),
   aspect: FlowAspectSchema,
   model_label: z.string().nullable(),
+  /** Models to use instead, in order, when Flow does not offer `model_label`. */
+  model_fallbacks: z.array(z.string().min(1).max(200)).max(5).optional(),
   /** Reference images attached as ingredients (ROOT scenes, Omni reference mode). */
   ingredients: z.array(FlowAssetRefSchema).max(10),
   /** Image to edit (CONTINUATION scenes). */
@@ -353,6 +360,8 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('batch.download'),
     ...BatchRef,
+    /** The batch's Flow project: the background finds (and if need be reloads) its tab by it. */
+    flow_project_url: FlowProjectUrlSchema,
     items: z.array(z.object({ job_id: IdSchema, media_id: FlowMediaIdSchema, kind: ProviderJobKindSchema })),
   }),
   z.object({ type: z.literal('queue.paused'), pause: QueuePauseSchema }),
@@ -369,6 +378,11 @@ export type ServerMessage = z.infer<typeof ServerMessageSchema>;
 /** Messages from the extension to the server. */
 export const ExtensionMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('hello'), extension_version: z.string().max(40), flow_tab_url: z.string().max(2000).nullable() }),
+  /**
+   * Sent while the extension holds no work. It carries nothing: the traffic
+   * keeps Chrome from stopping the idle service worker, which would drop the link.
+   */
+  z.object({ type: z.literal('keepalive') }),
   /** Extends the lease of the work in flight. */
   z.object({ type: z.literal('heartbeat'), job_id: z.string().nullable(), batch_id: z.string().nullable(), ...CollectRef }),
   /**
@@ -376,6 +390,17 @@ export const ExtensionMessageSchema = z.discriminatedUnion('type', [
    * away, replaced by Chrome or discarded, so its run is gone. The server gives the unit back: work without a
    * recorded intent returns to the queue, work with one is only reconciled.
    */
+  /**
+   * The background holds work that no Flow tab has taken yet, and why (no tab for the project, the tab
+   * still loading, no content script, a recovery step). Diagnostics only: it changes nothing on the server.
+   */
+  z.object({
+    type: z.literal('work.waiting'),
+    job_id: z.string().nullable(),
+    batch_id: z.string().nullable(),
+    ...CollectRef,
+    reason: z.string().max(300),
+  }),
   z.object({
     type: z.literal('work.lost'),
     job_id: z.string().nullable(),

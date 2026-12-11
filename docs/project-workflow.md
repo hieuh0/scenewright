@@ -9,6 +9,9 @@ principles, and the development workflow. Per-route details live in
 [api-reference.md](api-reference.md),
 [api-reference-flow.md](api-reference-flow.md) and
 [api-reference-post-production.md](api-reference-post-production.md).
+Agents changing the project, character, scene-image or video code: read
+[generation-workflow.md](generation-workflow.md) first. AI tools and apps that call the
+API: load [ai-api-guide.md](ai-api-guide.md).
 
 ## 1. Core idea
 
@@ -94,7 +97,7 @@ flowchart TD
 
 | # | Step | Skill | Main routes |
 |---|---|---|---|
-| 0 | Start the server, open Chrome with the extension, pair once | `sw-doctor` | `scenewright pair-extension <id>`, `GET /queue`, `scenewright selfcheck` |
+| 0 | Start the server, open Chrome with the extension (it pairs itself) | `sw-doctor` | `GET /queue`, `scenewright selfcheck` |
 | 1 | Fact-check, write the script | `sw-research`, `sw-scriptwriter` | — |
 | 2 | Create the project (with entities), video, scenes; set the active project | `sw-create-project` | `POST /projects`, `POST /projects/:id/videos`, `POST /videos/:id/scenes`, `PUT /active-project` |
 | 3 | Link a Flow project (create it by hand then `PUT`, or let the extension create it via `POST`) | `sw-create-project` | `PUT` / `POST /projects/:id/flow-project` |
@@ -143,8 +146,10 @@ their full length and their own sound (details in `skills/sw-gen-videos.md`).
 - **Videos** with `first_frame` need the scene image (generated or uploaded); `first_last`/`chain` also
   need the next scene's image.
 - **The final film** needs a local clip for **every** scene in the chosen orientation.
-- Asset titles on Flow must be **unique**, because the extension attaches images by title.
-  On a collision: rename it in Flow, then `PATCH /flow-assets/:id`.
+- Flow repeats asset titles (a redone image keeps its prompt's title). The extension picks an image
+  Scenewright recorded by its picture, so that is fine. Only an image without a media id that shares
+  a title needs a rename in Flow, then `PATCH /flow-assets/:id`. A chain scene whose start and end
+  images are an image and its edit works: the driver selects each version before attaching it.
 - Pipelines do not error on unmet prerequisites: they return that scene/entity in
   `skipped[]` with a `reason`. Always read `skipped`.
 
@@ -230,6 +235,8 @@ Main steps:
 |---|---|---|
 | Flow tab closed/reloaded/navigated away | The extension sends `work.lost`. Work without a submit intent goes back to the queue; work with one can only be **reconciled** | Reopen the project tab |
 | Extension disconnects mid-job | The lease expires; submitted jobs are reassigned as `job.reconcile` | Nothing |
+| The extension holds a job but its run never reports anything (no Flow tab took it) | After the driver timeout plus 5 minutes the job is released. The extension recovers it on its own first: it reloads the Flow tab right away, again twice when no tab has taken the work 45 s later, and then opens a fresh tab for the project. An unsubmitted job that stalls on its 3rd claim fails with `TIMEOUT` | Nothing while it recovers. Only if its badge says it could not reach a Flow tab: reload the project tab (signed in), then `POST /jobs/:id/retry` |
+| Work is waiting for a Flow tab | The extension reports why (`work.waiting`): the server logs it and shows `waiting for the Flow tab: <reason>` in the job's `progress_message` (no tab for the project, tab still loading, no content script, or a watchdog step) | Read `GET /jobs/:id`; act only on `no Flow tab shows …` (open the project) or `recovery exhausted` (reload the tab). Reasons: [ai-api-guide.md](ai-api-guide.md#4-what-the-server-and-extension-do-for-you) |
 | Flow shows "unusual activity", a captcha, an extension warning, or an Agent error | Sends `warning` → **the whole queue pauses** (`pause.reason`) | Resolve it on Flow, then `POST /queue/resume {"confirm": true}` |
 | Job fails | Marked `FAILED` with an `error_code`. **No automatic retry** | `POST /jobs/:id/retry` or `/reconcile` |
 | A new extension build is on disk | When the queue is idle, the server sends `extension.reload` | — |
@@ -241,8 +248,10 @@ reading the DOM, without clicking), and the [job error code table](api-reference
 
 - The server listens only on `127.0.0.1` and rejects unknown `Host` headers (DNS rebinding protection).
 - Browser write requests must be same-origin (the dashboard) or from an explicitly enabled origin.
-- Only a **paired extension** can open the queue WebSocket and submit self-check results.
-  Pair with `scenewright pair-extension <id>` or `SCENEWRIGHT_EXTENSION_ID=<id>`.
+- Only a Chrome extension can open the queue WebSocket and submit self-check results, one
+  extension at a time. It pairs itself on connect; a second one is refused and reported as
+  `extension_conflict` in `GET /queue`. To pin one id and refuse all others, use
+  `scenewright pair-extension <id>` or `SCENEWRIGHT_EXTENSION_ID=<id>`.
 - A publishing `output_path` must be inside the output directory and must not start with `-`.
 
 ## 6. Data and directories
@@ -289,7 +298,7 @@ pnpm --filter @scenewright/dashboard dev
 ```
 
 Loading the extension: `chrome://extensions` → enable Developer mode → *Load unpacked* →
-select `apps/extension/dist` → copy the id → `scenewright pair-extension <id>`.
+select `apps/extension/dist`. The extension pairs itself when it connects.
 
 ### 7.2 Conventions
 

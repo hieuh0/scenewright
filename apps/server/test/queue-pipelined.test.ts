@@ -20,7 +20,7 @@ async function setUp(config: Record<string, unknown> = {}): Promise<void> {
     max_in_flight: 4,
     min_delay_s: DELAY_MS / 1000,
     max_delay_s: DELAY_MS / 1000,
-    credit_cost_estimates: { [VEO]: 10, 'Nano Banana Pro': 0 },
+    credit_cost_estimates: { [VEO]: 10, 'Nano Banana 3': 0 },
     ...config,
   });
   ({ project } = await seedProject(env.app));
@@ -62,7 +62,7 @@ function queueJobs(prompts: string[], options: { kind?: ProviderJobKind; project
         prompt,
         orientation: 'VERTICAL',
         project_id: options.projectId ?? project.id,
-        extra: { model_label: options.model ?? (video ? VEO : 'Nano Banana Pro'), video },
+        extra: { model_label: options.model ?? (video ? VEO : 'Nano Banana 3'), video },
       }).id,
   );
 }

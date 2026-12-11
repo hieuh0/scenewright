@@ -221,7 +221,7 @@ Only after all references exist. Run `/sw-gen-images <PID> <VID> --driver <drive
 
 ```bash
 curl -s -X POST http://127.0.0.1:8787/videos/<VID>/scene-images \
-  -H 'Content-Type: application/json' -d '{"orientation": "VERTICAL", "driver": "agent"}'
+  -H 'Content-Type: application/json' -d '{"orientation": "VERTICAL"}'
 ```
 
 Re-run the same call after each wave until no scene is skipped with "parent

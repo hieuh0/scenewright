@@ -68,6 +68,15 @@ export function viewFor(status: PopupStatus): PopupView {
         command: pair,
         dashboard: true,
       };
+    case 'duplicate':
+      return {
+        ...base,
+        tone: 'danger',
+        pill: 'Conflict',
+        headline: 'Two Scenewright extensions',
+        body: 'Another Scenewright extension is already connected to the server, so this one is refused. Turn one of them off in chrome://extensions; the other one connects by itself.',
+        dashboard: true,
+      };
     case 'connected':
       break;
   }

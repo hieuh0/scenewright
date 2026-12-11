@@ -46,6 +46,11 @@ export default function QueueSummary() {
           <span aria-hidden className="w-2 h-2 rounded-full" style={{ background: status.extension_connected ? 'var(--green)' : 'var(--red)' }} />
           {status.extension_connected ? t('app.extensionConnected') : t('app.extensionDisconnected')}
         </span>
+        {status.extension_conflict && (
+          <span role="alert" style={{ color: 'var(--red-text)' }}>
+            {t('app.extensionConflict', { connected: status.extension_conflict.connected_id, refused: status.extension_conflict.refused_id })}
+          </span>
+        )}
         {status.active && <span>{t('queue.active', { kind: status.active.kind, id: status.active.id.slice(0, 8) })}{status.active.reconcile ? ` · ${t('queue.reconciling')}` : ''}</span>}
         {status.next_dispatch_at && <span>{t('queue.nextDispatch', { time: new Date(status.next_dispatch_at).toLocaleTimeString(lang) })}</span>}
       </div>

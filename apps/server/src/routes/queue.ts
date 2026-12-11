@@ -14,7 +14,7 @@ import { HttpError, notFound, parseInput } from '../http/errors.js';
 import { idParam } from '../http/params.js';
 import { getAgentBatch, listAgentBatches, reopenSentBatch } from '../repositories/agent-batch-repository.js';
 import { getQueueJob, insertQueueJob, listQueueJobs, reopenSubmittedJob } from '../repositories/queue-job-repository.js';
-import { checkExtensionOrigin, isExtensionId, pairingStatus, recordUnpairedExtension } from '../repositories/extension-pin-repository.js';
+import { checkExtensionOrigin, conflictReason, extensionIdOf, isExtensionId, pairingStatus } from '../repositories/extension-pin-repository.js';
 import { updateQueueConfig } from '../repositories/queue-state-repository.js';
 import { QueueCoordinator, type ExtensionConnection } from '../queue/coordinator.js';
 import { extensionBuildFile, extensionBuildReader } from '../queue/extension-build.js';
@@ -176,38 +176,47 @@ export const queueRoutes: RouteModule = (app) => {
   });
 
   /**
-   * Whether the server trusts the extension with this id. A browser cannot read
+   * Whether the server accepts the extension with this id. A browser cannot read
    * why a WebSocket upgrade was refused, so the extension asks here after a
-   * failed connect, to tell "not paired" apart from "server down". The answer
-   * carries no secret and nothing is recorded: the id in the query is not proof.
+   * failed connect, to tell "not paired" and "another extension is connected"
+   * apart from "server down". The answer carries no secret and nothing is
+   * recorded: the id in the query is not proof.
    */
   app.get('/extension/pairing', (request) => {
     const { id } = parseInput(PairingQuerySchema, request.query);
-    return pairingStatus(app.db, id);
+    return pairingStatus(app.db, id, queue.connectedExtensionId());
   });
 
   void app.register(fastifyWebsocket, {
     options: {
       maxPayload: MAX_MESSAGE_BYTES,
-      // Only the paired Scenewright extension may open the queue socket. Browsers
-      // always send an Origin on WebSocket upgrades, so web pages are refused,
-      // and so is any other installed extension.
+      // Only an extension may open the queue socket: browsers always send an
+      // Origin on WebSocket upgrades, so web pages are refused. Without a pinned
+      // id any extension pairs itself, but only one at a time: a second one is
+      // refused and reported in GET /queue so the user turns one of them off.
       verifyClient: (info: { origin: string }, done: (ok: boolean, code?: number, message?: string) => void) => {
         const check = checkExtensionOrigin(app.db, info.origin);
-        if (check.ok) {
-          done(true);
+        if (!check.ok) {
+          app.log.warn({ origin: info.origin }, `refused an extension socket: ${check.reason}`);
+          done(false, 403, check.reason);
           return;
         }
-        if (check.id) recordUnpairedExtension(app.db, check.id);
-        app.log.warn({ origin: info.origin }, `refused an extension socket: ${check.reason}`);
-        done(false, 403, check.reason);
+        const connected = queue.connectedExtensionId();
+        if (connected && connected !== check.id) {
+          queue.noteConflict(check.id);
+          done(false, 409, conflictReason(connected));
+          return;
+        }
+        done(true);
       },
     },
   });
   void app.register((child, _opts, next) => {
-    child.get('/ws/extension', { websocket: true }, (socket) => {
+    child.get('/ws/extension', { websocket: true }, (socket, request) => {
+      const extensionId = extensionIdOf(request.headers.origin);
       const conn: ExtensionConnection = {
         id: `ext-${randomUUID()}`,
+        ...(extensionId ? { extension_id: extensionId } : {}),
         send: (message) => socket.send(JSON.stringify(message)),
         close: (reason) => socket.close(4000, reason.slice(0, 120)),
       };

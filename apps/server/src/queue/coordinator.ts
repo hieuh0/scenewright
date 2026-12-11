@@ -23,7 +23,9 @@ import {
   type ServerMessage,
   mentionedNames,
 } from '@scenewright/shared';
+import { conflictReason } from '../repositories/extension-pin-repository.js';
 import { deleteFlowCharacter, listFlowCharacters, upsertFlowCharacter } from '../repositories/flow-character-repository.js';
+import { modelFallbacks } from '../services/model-catalog.js';
 import { projectOutputDir } from '../config/paths.js';
 import { readImageInfo } from '../media/image-size.js';
 import { expectedVideoSize, validateVideo, type VideoExpectation, type VideoInfo } from '../media/video-check.js';
@@ -63,6 +65,7 @@ import {
   releaseForReconcile,
   requeueQueueJob,
   setJobApprovedCost,
+  setJobModelUsed,
   setJobMedia,
   setJobProgress,
   takenMediaIds,
@@ -77,6 +80,8 @@ import { storeDownloadedFile } from './output-store.js';
 /** One live link to the browser extension (a WebSocket in production). */
 export interface ExtensionConnection {
   readonly id: string;
+  /** The Chrome extension id from the socket's Origin; absent in tests that do not care. */
+  readonly extension_id?: string;
   send(message: ServerMessage): void;
   close(reason: string): void;
 }
@@ -150,6 +155,8 @@ type ActiveWork =
 const SILENT: QueueLogger = { info: () => undefined, warn: () => undefined, error: () => undefined };
 const VIDEO_KINDS = new Set(['i2v', 'r2v', 't2v']);
 const WATCHDOG_MS = 30_000;
+/** A refused extension retries at most every 30 s; a conflict older than this has ended. */
+const CONFLICT_STALE_MS = 75_000;
 /**
  * Slack on top of the driver's own timeout before a unit that only
  * heartbeats is treated as stalled. A live driver reports progress well
@@ -169,6 +176,14 @@ const COLLECT_MAX_ITEMS = 10;
  * When passes cannot look (wrong tab, errors), it fails this much later anyway.
  */
 const LATE_GRACE_MS = 10 * 60 * 1000;
+
+/**
+ * Claims a job without a submit intent may stall through before it fails.
+ * Each stall already took the full progress limit, and a job that never got
+ * going that often (no Flow tab took it, or its page never showed what the
+ * driver needs) would otherwise hold the queue again and again, unseen.
+ */
+const MAX_STALLED_CLAIMS = 3;
 
 /** How long a unit may go without a progress message: its driver timeout plus a margin. */
 const progressLimitMs = (timeoutS: number): number => timeoutS * 1000 + PROGRESS_MARGIN_MS;
@@ -198,6 +213,7 @@ class JobFailure extends Error {
  */
 export class QueueCoordinator {
   private conn: ExtensionConnection | null = null;
+  private conflict: { connected_id: string; refused_id: string; at: number } | null = null;
   private ready = false;
   /** Build id the connected extension reported in its hello. */
   private runningBuild: string | null = null;
@@ -236,13 +252,22 @@ export class QueueCoordinator {
 
   // ---------------------------------------------------------------- connection
 
-  /** A new extension link. A previous link is closed and its work released. */
+  /**
+   * A new extension link. The same extension reconnecting replaces its previous
+   * link (closed, work released). A different extension is refused while one is
+   * connected and the conflict is reported in `status()`, so the user turns one off.
+   */
   connect(conn: ExtensionConnection): void {
     void this.enqueue(() => {
       if (this.conn && this.conn !== conn) {
-        // Only the paired extension gets here (the socket route checks its id), so
-        // this is the same extension reconnecting, e.g. after a service-worker
-        // restart. Close the old link explicitly and release its work first.
+        const held = this.conn.extension_id;
+        if (held && conn.extension_id && held !== conn.extension_id) {
+          this.noteConflict(conn.extension_id);
+          conn.close(conflictReason(held));
+          return;
+        }
+        // The same extension reconnecting, e.g. after a service-worker restart.
+        // Close the old link explicitly and release its work first.
         const old = this.conn;
         this.log.warn({ old: old.id, new: conn.id }, 'extension reconnected: closing the previous connection');
         this.dropConnection();
@@ -252,6 +277,28 @@ export class QueueCoordinator {
       this.ready = false;
       this.runningBuild = null;
     });
+  }
+
+  /** The Chrome extension id holding the queue link, or null. */
+  connectedExtensionId(): string | null {
+    return this.conn?.extension_id ?? null;
+  }
+
+  /** A second extension tried to connect while another one holds the link. */
+  noteConflict(refusedId: string): void {
+    const connectedId = this.connectedExtensionId();
+    if (!connectedId || connectedId === refusedId) return;
+    if (this.conflict?.refused_id !== refusedId) {
+      this.log.warn({ connected: connectedId, refused: refusedId }, 'refused a second extension: turn one of them off');
+    }
+    this.conflict = { connected_id: connectedId, refused_id: refusedId, at: this.now() };
+  }
+
+  /** The conflict while it is current: the refused extension retries at least every 30 s. */
+  private currentConflict(): QueueStatus['extension_conflict'] {
+    const conflict = this.conflict;
+    if (!conflict || conflict.connected_id !== this.connectedExtensionId() || this.now() - conflict.at > CONFLICT_STALE_MS) return null;
+    return { connected_id: conflict.connected_id, refused_id: conflict.refused_id, at: new Date(conflict.at).toISOString() };
   }
 
   disconnect(conn: ExtensionConnection): void {
@@ -281,6 +328,7 @@ export class QueueCoordinator {
       pause: getQueuePause(this.db),
       config: getQueueConfig(this.db),
       extension_connected: this.conn !== null && this.ready,
+      extension_conflict: this.currentConflict(),
       active,
       next_dispatch_at: this.nextDispatchAt(),
       in_flight: this.inFlight.values().map((job) => ({
@@ -483,7 +531,7 @@ export class QueueCoordinator {
           ? getAgentBatch(this.db, active.id)?.lease_expires_at
           : null;
     if (lease && Date.parse(lease) < Date.now()) {
-      this.releaseActive('lease expired without a heartbeat');
+      this.releaseStalled('lease expired without a heartbeat');
       this.schedule(0);
       return;
     }
@@ -493,9 +541,27 @@ export class QueueCoordinator {
       // left of it, then give it back. A recorded intent means reconcile only.
       const why = `no progress for ${Math.round(limit / 1000)}s`;
       this.abortActive(why);
-      this.releaseActive(why);
+      this.releaseStalled(why);
       this.schedule(0);
     }
+  }
+
+  /**
+   * Give back a unit that went quiet, like `releaseActive`, except that an
+   * unsubmitted job on its last allowed claim fails with the reason instead
+   * of returning to the queue.
+   */
+  private releaseStalled(why: string): void {
+    const active = this.active;
+    const job = active?.kind === 'job' && !active.reconcile ? getQueueJob(this.db, active.id) : undefined;
+    if (!job || job.submit_intent_at || job.retry_count < MAX_STALLED_CLAIMS) return this.releaseActive(why);
+    this.active = null;
+    this.failJob(
+      job,
+      'TIMEOUT',
+      `The extension took this job ${job.retry_count} times and it never moved forward (${why}); nothing was submitted to Flow. ` +
+        'Check that a Flow tab is open and signed in (reload it after reloading the extension), then queue the job again.',
+    );
   }
 
   /** The active unit moved forward (a driver message for it arrived). */
@@ -509,6 +575,22 @@ export class QueueCoordinator {
    * of waiting for a deadline: unstarted work is queued again, work with a
    * recorded intent is reconciled on the next Flow tab and never resubmitted.
    */
+  /** The extension cannot hand the active unit to a Flow tab yet: log why, and show it on a job. */
+  private onWorkWaiting(message: Extract<ExtensionMessage, { type: 'work.waiting' }>): void {
+    const active = this.active;
+    if (!active || this.namedBy(active, message) !== active.id) return;
+    this.log.warn({ kind: active.kind, id: active.id, reason: message.reason }, 'extension is waiting for a Flow tab');
+    const jobs =
+      active.kind === 'job'
+        ? [getQueueJob(this.db, active.id)]
+        : active.kind === 'batch'
+          ? listQueueJobs(this.db, { batch_id: active.id })
+          : [...active.jobs].map((id) => getQueueJob(this.db, id));
+    for (const job of jobs) {
+      if (job) setJobProgress(this.db, job.id, job.progress, `waiting for the Flow tab: ${message.reason}`);
+    }
+  }
+
   private onWorkLost(message: Extract<ExtensionMessage, { type: 'work.lost' }>): void {
     const active = this.active;
     if (!active) return;
@@ -852,6 +934,7 @@ export class QueueCoordinator {
 
   private buildClickSpec(job: QueueJob, extra: JobExtra, flowUrl: string): ClickJobSpec {
     const config = this.config();
+    const modelLabel = extra.model_label ?? null;
     // The extension fetches a job's local files from the server while the job runs.
     const served = (file: LocalFile | null, slot?: 'portrait' | 'body') =>
       file ? { file_url: `${this.options.serverBaseUrl}/jobs/${job.id}/upload-file${slot ? `?slot=${slot}` : ''}`, file_name: file.file_name, mime: file.mime } : null;
@@ -863,7 +946,9 @@ export class QueueCoordinator {
       ui_language: config.ui_language,
       prompt: job.prompt,
       aspect: aspectForOrientation(job.orientation ?? 'VERTICAL'),
-      model_label: extra.model_label,
+      // A queued job may name a model Flow has since dropped: its successor, then fallbacks, run instead.
+      model_label: modelLabel,
+      model_fallbacks: modelLabel ? modelFallbacks(modelLabel) : [],
       ingredients: extra.ingredients,
       source: extra.source,
       video: extra.video,
@@ -1105,9 +1190,11 @@ export class QueueCoordinator {
     if (!active) return false;
     switch (message.type) {
       case 'hello':
+      case 'keepalive':
       case 'heartbeat':
       case 'warning':
       case 'work.lost':
+      case 'work.waiting':
         return false;
       case 'batch.send_intent':
       case 'batch.sent':
@@ -1134,11 +1221,16 @@ export class QueueCoordinator {
         this.log.info({ version: message.extension_version }, 'extension connected');
         this.schedule(0);
         return;
+      case 'keepalive':
+        return;
       case 'heartbeat':
         this.extendLeaseFor(message);
         return;
       case 'work.lost':
         this.onWorkLost(message);
+        return;
+      case 'work.waiting':
+        this.onWorkWaiting(message);
         return;
       case 'warning':
         this.pauseForWarning(message.kind, message.text, message.job_id, message.batch_id);
@@ -1317,6 +1409,13 @@ export class QueueCoordinator {
     }
     // Kept with the job, so after a restart the credits it renders for still count.
     if (this.active.cost !== null) setJobApprovedCost(this.db, job.id, this.active.cost);
+    // Flow did not offer the model asked for and the extension took a fallback: say so on the job.
+    const wanted = parseJobExtra(job.extra)?.model_label;
+    if (wanted && message.model_label && message.model_label !== wanted) {
+      setJobModelUsed(this.db, job.id, message.model_label);
+      setJobProgress(this.db, job.id, 5, `Flow does not offer "${wanted}"; made with "${message.model_label}" instead`);
+      this.log.warn({ job_id: job.id, wanted, used: message.model_label }, 'model fallback');
+    }
     this.send({ type: 'job.submit_decision', job_id: job.id, allowed: true, reason: null });
   }
 
@@ -1642,10 +1741,16 @@ export class QueueCoordinator {
       this.finishUnit();
       return;
     }
+    const flowUrl = this.flowProjectUrl(projectId);
+    if (!flowUrl) {
+      this.closeBatch(batch, 'FAILED', 'DOWNLOAD_FAILED', 'Flow project link missing; download the results from Flow manually');
+      return;
+    }
     setAgentBatchStatus(this.db, batch.id, 'DOWNLOADING', { verification: summary });
     this.send({
       type: 'batch.download',
       batch_id: batch.id,
+      flow_project_url: flowUrl,
       items: report.matched.map((m) => ({ job_id: m.job_id, media_id: m.media.media_id, kind: jobs.get(m.job_id)?.kind ?? 'image' })),
     });
   }

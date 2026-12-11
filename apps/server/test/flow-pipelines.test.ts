@@ -20,7 +20,7 @@ let project: Project;
 let entities: Entity[];
 
 beforeEach(async () => {
-  env = await createQueueTestEnv({ credit_cost_estimates: { 'Nano Banana Pro': 0, 'Veo 3.1 - Lite': 10, 'Omni 1.2 Flash': 20 } });
+  env = await createQueueTestEnv({ credit_cost_estimates: { 'Nano Banana 3': 0, 'Veo 3.1 - Lite': 10, 'Omni 1.2 Flash': 20 } });
   ({ project, entities } = await seedProject(env.app));
 });
 afterEach(async () => {
@@ -78,7 +78,7 @@ describe('reference images', () => {
     expect(again.skipped.map((s) => s.reason)).toEqual(Array(3).fill('a reference image is already queued'));
   });
 
-  it('flags reference titles shared by two entities and refuses to use them', async () => {
+  it('flags reference titles shared by two entities; Flow Agent cannot use them, the click driver picks by picture', async () => {
     json(await env.app.inject({ method: 'POST', url: `/projects/${project.id}/reference-images`, payload: { driver: 'click' } }), 202);
     const ext = await connect();
     await completeAll(ext, Object.fromEntries(entities.map((e) => [e.image_prompt ?? '', 'Same title'])));
@@ -88,13 +88,22 @@ describe('reference images', () => {
     );
     expect(assets.filter((a) => a.role === 'reference').every((a) => a.flag === 'duplicate_title')).toBe(true);
     const { video } = await seedVideo(env.app, project.id, [{ prompt: 'Pip waits', character_names: ['Pip'] }]);
+    // Asked for Flow Agent, which attaches by title only: refused with the way out.
+    const agent = json<Queued>(await env.app.inject({ method: 'POST', url: `/videos/${video.id}/scene-images`, payload: { orientation: 'VERTICAL', driver: 'agent' } }), 202);
+    expect(agent.skipped[0]?.reason).toMatch(/not unique/);
+    // Driver left out: the click driver takes it and picks Pip's reference by its media id.
     const result = json<Queued>(await env.app.inject({ method: 'POST', url: `/videos/${video.id}/scene-images`, payload: { orientation: 'VERTICAL' } }), 202);
-    expect(result.skipped[0]?.reason).toMatch(/not unique/);
-    // Renaming in Flow and recording the new title clears the flag.
+    expect(result.skipped).toEqual([]);
+    expect(result.queued[0]).toMatchObject({ driver: 'click' });
+    const pip = (result.queued[0]!.extra as { ingredients: { name: string; media_id: string | null }[] }).ingredients[0]!;
+    expect(pip).toMatchObject({ name: 'Pip', title: 'Same title' });
+    expect(pip.media_id).toBeTruthy();
+    // Renaming in Flow and recording the new title clears the flag, and Flow Agent can use it again.
+    json(await env.app.inject({ method: 'POST', url: `/jobs/${result.queued[0]!.id}/cancel` }), 200);
     for (const [i, asset] of assets.entries()) {
       json(await env.app.inject({ method: 'PATCH', url: `/flow-assets/${asset.id}`, payload: { title: `Unique ${i}` } }), 200);
     }
-    const retry = json<Queued>(await env.app.inject({ method: 'POST', url: `/videos/${video.id}/scene-images`, payload: { orientation: 'VERTICAL' } }), 202);
+    const retry = json<Queued>(await env.app.inject({ method: 'POST', url: `/videos/${video.id}/scene-images`, payload: { orientation: 'VERTICAL', driver: 'agent' } }), 202);
     expect(retry.queued).toHaveLength(1);
   });
 });
@@ -130,6 +139,23 @@ describe('scene images and videos', () => {
     expect((second.queued[0]!.extra as { source: { media_id: string } }).source.media_id).toBeTruthy();
   });
 
+  it('sends a scene whose reference has another shape to the click driver, which sets the aspect', async () => {
+    await prepared(); // references: characters portrait, the Harbor landscape
+    const { video } = await seedVideo(env.app, project.id, [
+      { prompt: 'The harbor at dawn', character_names: ['Harbor'] },
+      { prompt: 'Pip alone', character_names: ['Pip'] },
+      { prompt: 'Clouds over the sea', character_names: [] },
+    ]);
+    // Flow Agent drew a 9:16 scene with a 16:9 reference as 16:9 (seen twice 11/12).
+    const vertical = json<Queued>(await env.app.inject({ method: 'POST', url: `/videos/${video.id}/scene-images`, payload: { orientation: 'VERTICAL' } }), 202);
+    expect(vertical.skipped).toEqual([]);
+    expect(vertical.queued.map((j) => j.driver)).toEqual(['click', 'agent', 'agent']);
+    // A driver the caller chose is kept.
+    const other = await seedVideo(env.app, project.id, [{ prompt: 'The harbor at noon', character_names: ['Harbor'] }]);
+    const agent = json<Queued>(await env.app.inject({ method: 'POST', url: `/videos/${other.video.id}/scene-images`, payload: { orientation: 'VERTICAL', driver: 'agent' } }), 202);
+    expect(agent.queued.map((j) => j.driver)).toEqual(['agent']);
+  });
+
   it('queues chained videos with transition prompts and first+last frames', async () => {
     const { scenes, videoId, ext } = await prepared();
     json(await env.app.inject({ method: 'POST', url: `/videos/${videoId}/scene-images`, payload: { orientation: 'VERTICAL', driver: 'click' } }), 202);
@@ -152,7 +178,7 @@ describe('scene images and videos', () => {
     // The last scene of the chain has nothing to run into: first frame only.
     expect((c!.extra as V).video).toMatchObject({ mode: 'first_frame', end: null });
 
-    // An edited image keeps its source's Flow title: a frame whose title is shared is refused before anything is paid for.
+    // An edited image keeps its source's Flow title.
     const assets = json<{ id: string; media_id: string; title: string }[]>(await env.app.inject({ method: 'GET', url: `/projects/${project.id}/flow-assets` }), 200);
     const startAsset = assets.find((x) => x.media_id === (a!.extra as V).video.start.media_id)!;
     const endAsset = assets.find((x) => x.media_id === (a!.extra as V).video.end!.media_id)!;
@@ -162,8 +188,39 @@ describe('scene images and videos', () => {
       await env.app.inject({ method: 'POST', url: `/videos/${videoId}/scene-videos`, payload: { ...payload, force: true, scene_ids: [scenes[0]!.id] } }),
       202,
     );
-    expect(shared.queued).toHaveLength(0);
-    expect(shared.skipped[0]!.reason).toMatch(/is shared with another image in the project/);
+    // An image and its edit share a title (one stack in Flow): the extension selects each version before
+    // attaching it, so the scene runs into its CONTINUATION.
+    expect(shared.skipped).toEqual([]);
+    expect((shared.queued[0]!.extra as V).video).toMatchObject({
+      mode: 'first_last',
+      start: { media_id: startAsset.media_id },
+      end: { media_id: endAsset.media_id },
+    });
+    json(await env.app.inject({ method: 'POST', url: `/jobs/${shared.queued[0]!.id}/cancel` }), 200);
+
+    // A title shared with some other image no longer blocks a frame with a media id: the extension picks it by its picture.
+    json(await env.app.inject({ method: 'PATCH', url: `/flow-assets/${endAsset.id}`, payload: { title: 'Mira at the wheel' } }), 200);
+    const other = assets.find((x) => x.media_id !== startAsset.media_id && x.media_id !== endAsset.media_id)!;
+    json(await env.app.inject({ method: 'PATCH', url: `/flow-assets/${other.id}`, payload: { title: 'Mira at the wheel' } }), 200);
+    const picked = json<Queued>(
+      await env.app.inject({ method: 'POST', url: `/videos/${videoId}/scene-videos`, payload: { ...payload, force: true, scene_ids: [scenes[0]!.id] } }),
+      202,
+    );
+    expect(picked.skipped).toEqual([]);
+    expect((picked.queued[0]!.extra as V).video.end?.media_id).toBe(endAsset.media_id);
+    json(await env.app.inject({ method: 'POST', url: `/jobs/${picked.queued[0]!.id}/cancel` }), 200);
+
+    // A first-frame video selects its start image's version by media id first, so the shared title does not block it.
+    const lone = json<Queued>(
+      await env.app.inject({
+        method: 'POST',
+        url: `/videos/${videoId}/scene-videos`,
+        payload: { orientation: 'VERTICAL', duration_s: 8, model_label: 'Omni 1.2 Flash', force: true, scene_ids: [scenes[0]!.id] },
+      }),
+      202,
+    );
+    expect(lone.skipped).toEqual([]);
+    expect((lone.queued[0]!.extra as V).video).toMatchObject({ mode: 'first_frame', end: null, start: { media_id: startAsset.media_id } });
   });
 
   it('does not count a video that Flow gave an image\'s title as a shared title (seen 10/12)', async () => {

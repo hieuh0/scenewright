@@ -214,7 +214,7 @@ Chỉ file mà database trỏ tới (và có đuôi media) mới được phục
 
 ## 16. WebSocket của extension
 
-`GET /ws/extension` (upgrade WebSocket) — **chỉ** extension Scenewright đã pair
+`GET /ws/extension` (upgrade WebSocket) — **chỉ** extension Chrome, mỗi lúc một extension (tự pair; pin id thì từ chối extension khác)
 (kiểm tra header `Origin` = `chrome-extension://<id>`); mọi origin khác bị từ
 chối `403`. Tin nhắn tối đa 1 MiB, JSON.
 
@@ -224,7 +224,7 @@ trong [`flow-job.ts`](../packages/shared/src/flow-job.ts). Tóm tắt:
 | Chiều | Loại tin nhắn |
 |---|---|
 | Server → extension | `welcome`, `job.assign`, `job.reconcile`, `job.submit_decision`, `batch.assign`, `batch.reconcile`, `batch.send_decision`, `batch.download`, `jobs.collect`, `queue.paused`, `queue.resumed`, `extension.reload`, `abort` |
-| Extension → server | `hello`, `heartbeat`, `work.lost`, `job.submit_intent`, `job.submitted`, `job.status`, `job.downloaded`, `job.uploaded`, `job.character_saved`, `job.character_discarded`, `job.flow_project_created`, `job.voice_result`, `job.failed`, `batch.send_intent`, `batch.sent`, `batch.observed`, `batch.done`, `batch.failed`, `collect.done`, `warning` |
+| Extension → server | `hello`, `keepalive`, `heartbeat`, `work.waiting`, `work.lost`, `job.submit_intent`, `job.submitted`, `job.status`, `job.downloaded`, `job.uploaded`, `job.character_saved`, `job.character_discarded`, `job.flow_project_created`, `job.voice_result`, `job.failed`, `batch.send_intent`, `batch.sent`, `batch.observed`, `batch.done`, `batch.failed`, `collect.done`, `warning` |
 
 Cách các tin nhắn này phối hợp được mô tả ở
 [project-workflow.vi.md §4](project-workflow.vi.md#4-vòng-đời-một-job).

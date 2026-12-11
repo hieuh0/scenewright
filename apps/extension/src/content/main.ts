@@ -30,7 +30,6 @@ const clock: Clock = {
 /** Names this document, so the background can tell a reload of the tab running its work from the same page. */
 const DOC = crypto.randomUUID();
 const runs = new RunQueue();
-let lastProjectUrl: string | null = null;
 
 function ask<T>(request: ContentRequest): Promise<T> {
   return chrome.runtime.sendMessage<ContentRequest, T>(request);
@@ -43,34 +42,19 @@ function pageFor(language: 'en', pageClock: Clock = clock): FlowPage {
   return new FlowPage(document, labelsFor(language), pageClock);
 }
 
-function projectUrlFromLocation(): string | null {
-  return /^https:\/\/flow\.google\.com\/project\/[0-9a-f-]{36}/.exec(location.href)?.[0] ?? null;
-}
-
 async function execute(message: RunnableMessage, host: DriverHost): Promise<void> {
   switch (message.type) {
     case 'job.assign':
-      if (message.job.kind !== 'flow_project') lastProjectUrl = message.job.flow_project_url;
       return runClickJob(pageFor(message.job.ui_language, host.clock), host, message.job);
     case 'job.reconcile':
-      lastProjectUrl = message.job.flow_project_url;
       return reconcileClickJob(pageFor(message.job.ui_language, host.clock), host, message.job, message.known_media_ids);
     case 'batch.assign':
-      lastProjectUrl = message.batch.flow_project_url;
       return runAgentBatch(pageFor(message.batch.ui_language, host.clock), host, message.batch);
     case 'batch.reconcile':
-      lastProjectUrl = message.batch.flow_project_url;
       return reconcileAgentBatch(pageFor(message.batch.ui_language, host.clock), host, message.batch, message.known_media_ids);
-    case 'batch.download': {
-      const projectUrl = lastProjectUrl ?? projectUrlFromLocation();
-      if (!projectUrl) {
-        host.send({ type: 'batch.failed', batch_id: message.batch_id, code: 'WRONG_PROJECT', message: 'Flow project tab not open' });
-        return;
-      }
-      return downloadBatchItems(pageFor('en', host.clock), host, { batch_id: message.batch_id, flow_project_url: projectUrl }, message.items);
-    }
+    case 'batch.download':
+      return downloadBatchItems(pageFor('en', host.clock), host, { batch_id: message.batch_id, flow_project_url: message.flow_project_url }, message.items);
     case 'jobs.collect':
-      lastProjectUrl = message.collect.flow_project_url;
       return collectJobs(pageFor(message.collect.ui_language, host.clock), host, message.collect);
   }
 }

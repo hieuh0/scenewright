@@ -207,6 +207,13 @@ export function setJobApprovedCost(db: Database, id: string, cost: number): void
   ).run({ id, cost, now: nowIso() });
 }
 
+/** Remember the model a job was made with when Flow lacked the one it asked for (in `extra.model_used`). */
+export function setJobModelUsed(db: Database, id: string, label: string): void {
+  db.prepare(
+    `UPDATE provider_job SET extra = json_set(COALESCE(extra, '{}'), '$.model_used', @label), updated_at = @now WHERE id = @id`,
+  ).run({ id, label, now: nowIso() });
+}
+
 export function setJobProgress(db: Database, id: string, progress: number, message: string | null): void {
   db.prepare(
     `UPDATE provider_job SET progress = @progress, progress_message = @message, updated_at = @now

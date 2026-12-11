@@ -26,8 +26,9 @@ Last scene of video:  start frame = lastScene.image, NO end frame
 
 **Key invariant**: at the cut between two consecutive chained scenes, `sceneN.video.last_frame == sceneN+1.image == sceneN+1.video.first_frame` → **concat is seamless**.
 
-**The end frame is always the next scene in `display_order`** (the scene right after it in the whole video, even if you pass `scene_ids`), not the child found through `parent_scene_id`. Both frames are found by their Flow asset title (the newest image of each scene in this orientation); nothing needs to be PATCHed beforehand. Consequences:
-- Chain heads (ROOT with a child right after them) and chain middles get an end frame — include them.
+**The end frame is always the next scene in `display_order`** (the scene right after it in the whole video, even if you pass `scene_ids`), not the child found through `parent_scene_id`. Both frames are found in Flow's picker by their title and, when titles repeat, by their picture (the newest image of each scene in this orientation); nothing needs to be PATCHed beforehand. Consequences:
+- **A scene can be chained into its CONTINUATION.** The continuation's image is an edit of its parent's, which Flow keeps in one stack that its picker lists once; the driver attaches the start frame, then selects the end image's version and attaches it (verified live 11/12 on Veo 3.1 - Lite).
+- Chain heads (a scene with its child right after it) and chain middles get an end frame — include them.
 - Chain tails and standalone ROOT scenes in the middle of the video must **not** be chained, or they would run into an unrelated next scene. Give `/sw-gen-chain-videos` only the `scene_ids` that should chain, and make the others with `/sw-gen-videos` (plain `first_frame`).
 - Interleaved parallel chains (9, 10, 11, 12...) cannot be chained seamlessly, because the next scene by order belongs to the other chain. Use `/sw-gen-videos` for them.
 

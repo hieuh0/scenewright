@@ -93,15 +93,15 @@ curl http://127.0.0.1:8787/health
 # {"status":"ok","service":"scenewright-server"}
 ```
 
-### 3. Load and pair the extension
+### 3. Load the extension
 
 1. Open `chrome://extensions` and turn on **Developer mode**.
 2. **Load unpacked** → select `apps/extension/dist`.
-3. Copy the extension id, then pair it (only once):
 
-```bash
-node apps/server/dist/cli.js pair-extension <extension-id>
-```
+The extension pairs itself when it connects. Keep only one Scenewright extension
+on: a second one is refused, its badge shows `2X`, and the dashboard asks you to
+turn one off. To pin one id and refuse every other extension, run
+`node apps/server/dist/cli.js pair-extension <extension-id>`.
 
 ### 4. Create your first film
 
@@ -153,7 +153,7 @@ Each step only produces results once the previous step has finished — check th
 | `scenewright queue status` | Queue status |
 | `scenewright queue pause [reason]` · `scenewright queue resume` | Pause / resume (user only) |
 | `scenewright selfcheck [--project <id>] [--json]` | Check that the extension finds every Flow control (no clicks) |
-| `scenewright pair-extension [<id>]` | Pair an extension or show the paired one |
+| `scenewright pair-extension [<id>]` | Pin the server to one extension, or show the pinned one |
 
 `scenewright` is `apps/server/dist/cli.js` (use `pnpm link` or call it with `node`).
 
@@ -168,7 +168,7 @@ voice templates, YouTube channel assets). Main environment variables:
 | `SCENEWRIGHT_HOME` | `~/.scenewright` | Data directory |
 | `SCENEWRIGHT_DB` | `<home>/scenewright.db` | SQLite file |
 | `SCENEWRIGHT_OUTPUT_DIR` | `<home>/output` | Project media |
-| `SCENEWRIGHT_EXTENSION_ID` | — | Pair the extension without the CLI |
+| `SCENEWRIGHT_EXTENSION_ID` | — | Pin the extension without the CLI |
 | `FFMPEG_BIN`, `FFPROBE_BIN` | `ffmpeg`, `ffprobe` | Film assembly tools |
 
 Full list: [docs/project-workflow.md §6](docs/project-workflow.md#6-data-and-directories).

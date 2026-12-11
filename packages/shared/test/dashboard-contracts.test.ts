@@ -44,6 +44,7 @@ describe('queue status', () => {
     pause: { paused: false, reason: null, detail: null, job_id: null, batch_id: null, at: null },
     config,
     extension_connected: true,
+    extension_conflict: null,
     active: { kind: 'job', id: 'j1', reconcile: false },
     next_dispatch_at: null,
     in_flight: [{ job_id: 'j2', submitted_at: '2026-12-07T00:00:00.000Z', percent: 40 }],

@@ -11,7 +11,7 @@ let entities: Entity[];
 type Queued = { queued: QueueJob[]; skipped: { id: string; reason: string }[] };
 
 beforeEach(async () => {
-  env = await createQueueTestEnv({ credit_cost_estimates: { 'Nano Banana Pro': 0, 'Omni 1.2 Flash': 20 } });
+  env = await createQueueTestEnv({ credit_cost_estimates: { 'Nano Banana 3': 0, 'Omni 1.2 Flash': 20 } });
   ({ project, entities } = await seedProject(env.app));
 });
 afterEach(async () => {
@@ -95,6 +95,62 @@ describe('Flow characters', () => {
       { name: 'Pip', title: 'Pip', media_id: null, character: true },
       expect.objectContaining({ name: harbor.name, title: 'Harbor portrait' }),
     ]);
+  });
+
+  it('sends scene images that show a Flow character to the click driver when no driver is given', async () => {
+    const ext = await connect();
+    // Pip is drawn from his look: he has a Flow character but no reference image.
+    json(await post(`/projects/${project.id}/flow-characters`, { entity_ids: [entities[0]!.id] }), 202);
+    await vi.waitFor(() => expect(ext.of('job.assign')).toHaveLength(1));
+    const made = ext.of('job.assign')[0]!.job;
+    await env.app.queue.receive(ext, { type: 'job.submit_intent', job_id: made.job_id, visible_cost: 0, model_label: null, known_media_ids: [] });
+    await env.app.queue.receive(ext, { type: 'job.character_saved', job_id: made.job_id, flow_character_id: uuid(903), name: 'Pip', voice: null });
+
+    const { video } = await seedVideo(env.app, project.id, [
+      { prompt: 'Pip on the pier', character_names: ['Pip'] },
+      { prompt: '@Pip waves from the boat', character_names: [] },
+      { prompt: 'An empty pier at dawn', character_names: [] },
+    ]);
+    const result = json<Queued>(await post(`/videos/${video.id}/scene-images`, { orientation: 'VERTICAL' }), 202);
+    expect(result.skipped).toEqual([]);
+    expect(result.queued.map((job) => job.driver)).toEqual(['click', 'click', 'agent']);
+    expect((result.queued[0]!.extra as { ingredients: unknown[] }).ingredients).toEqual([{ name: 'Pip', title: 'Pip', media_id: null, character: true }]);
+
+    // Asked for Flow Agent explicitly, the scene is skipped with the way out.
+    const other = await seedVideo(env.app, project.id, [{ prompt: 'Pip alone on the pier', character_names: ['Pip'] }]);
+    const agent = json<Queued>(await post(`/videos/${other.video.id}/scene-images`, { orientation: 'VERTICAL', driver: 'agent' }), 202);
+    expect(agent.queued).toEqual([]);
+    expect(agent.skipped[0]!.reason).toBe('"Pip" is a Flow character with no reference image; Flow Agent cannot attach a Flow character, use driver "click"');
+  });
+
+  it('warns when a voiced Flow character speaks in a Veo video, and not on Omni', async () => {
+    const ext = await connect();
+    json(await env.app.inject({ method: 'PATCH', url: `/entities/${entities[0]!.id}`, payload: { flow_voice: 'Fenrir' } }), 200);
+    json(await post(`/projects/${project.id}/flow-characters`, { entity_ids: [entities[0]!.id] }), 202);
+    await vi.waitFor(() => expect(ext.of('job.assign')).toHaveLength(1));
+    const made = ext.of('job.assign')[0]!.job;
+    await env.app.queue.receive(ext, { type: 'job.submit_intent', job_id: made.job_id, visible_cost: 0, model_label: null, known_media_ids: [] });
+    await env.app.queue.receive(ext, { type: 'job.character_saved', job_id: made.job_id, flow_character_id: uuid(904), name: 'Pip', voice: 'Fenrir' });
+
+    const { video, scenes } = await seedVideo(env.app, project.id, [
+      { prompt: 'Pip on the pier', video_prompt: '@Pip waves and says: "Ahoy!"', character_names: [] },
+      { prompt: 'Pip on the boat', video_prompt: '@Pip waves and says: "Ahoy!"', character_names: [] },
+      { prompt: 'Pip runs', video_prompt: '@Pip runs along the pier, closed mouth, no one speaking', character_names: [] },
+    ]);
+    const veo = json<Queued & { warnings: { id: string; reason: string }[] }>(
+      await post(`/videos/${video.id}/scene-videos`, { orientation: 'VERTICAL', mode: 'text', duration_s: 8, model_label: 'Veo 3.1 - Lite', scene_ids: [scenes[0]!.id, scenes[2]!.id] }),
+      202,
+    );
+    expect(veo.queued).toHaveLength(2);
+    expect(veo.warnings).toEqual([
+      { id: scenes[0]!.id, reason: 'Veo 3.1 - Lite does not speak in the characters\' voices; @Pip will lose their voice. Use "Omni 1.2 Flash" for on-screen dialogue' },
+    ]);
+    const omni = json<Queued & { warnings: unknown[] }>(
+      await post(`/videos/${video.id}/scene-videos`, { orientation: 'VERTICAL', mode: 'text', duration_s: 8, model_label: 'Omni 1.2 Flash', scene_ids: [scenes[1]!.id] }),
+      202,
+    );
+    expect(omni.queued).toHaveLength(1);
+    expect(omni.warnings).toEqual([]);
   });
 
   it('draws characters from their look when they have no reference, and then makes no reference for them', async () => {

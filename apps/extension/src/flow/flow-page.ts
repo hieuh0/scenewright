@@ -223,11 +223,15 @@ export class FlowPage {
     if (!ok) throw new FlowUiError(`Flow Agent panel did not ${open ? 'open' : 'close'}`);
   }
 
-  /** Text of the Flow Agent panel (the region around its chat box). */
+  /**
+   * Flow Agent's own words, never the rest of the page (seen 11/12): the agent rows of the side
+   * panel's chat, or, with the agent in the composer, the reply line of its card (a live region).
+   * The sent message is left out: its prompts could read as a reply.
+   */
   agentPanelText(): string {
-    const box = findAll(this.doc, TEXTBOX_SELECTOR, this.labels.composerTextbox)[0];
-    const panel = box?.closest('aside, [role="complementary"], [role="dialog"], [role="log"], section');
-    return textOf(panel ?? this.doc.body);
+    const rows = [...this.doc.querySelectorAll<HTMLElement>('flow-agent-panel flow-chat-view .agent-row')].filter(isVisible);
+    const replies = rows.length ? rows : [...this.doc.querySelectorAll<HTMLElement>('flow-creative-agent-prompt-box [aria-live]')].filter(isVisible);
+    return replies.map((el) => textOf(el)).join(' ');
   }
 
   // ------------------------------------------------------------ composer
@@ -430,21 +434,31 @@ export class FlowPage {
     if (current() !== aspect) throw new FlowUiError(`Aspect menu shows "${current()}", expected ${aspect}`);
   }
 
-  async chooseModel(label: string): Promise<void> {
+  /**
+   * Select the first of `labels` (the wanted model, then its fallbacks) that
+   * Flow's model menu offers, and return it. Flow drops and adds models
+   * (Nano Banana Pro gone, Nano Banana 3 new, seen 10/12).
+   */
+  async chooseModel(labels: readonly string[]): Promise<string> {
     const family = findAll(this.doc, CONTROL_SELECTOR, this.labels.modelFamily)[0];
     if (!family) throw new FlowUiError('Model picker not found');
-    if (textOf(family).includes(label)) return;
+    const wanted = labels[0];
+    if (wanted === undefined) throw new FlowUiError('No model to choose');
+    if (textOf(family).includes(wanted)) return wanted;
     press(family);
-    const option = await this.waitFor(
-      () => findAll(this.doc, MENU_ITEM_SELECTOR, new RegExp(`(^|\\s)${escapeRegExp(label)}(\\s|$)`)).filter((el) => el !== family)[0],
-      3000,
-    );
-    if (!option) throw new FlowUiError(`Model "${label}" not offered`);
-    press(option);
+    const named = (label: string) => findAll(this.doc, MENU_ITEM_SELECTOR, new RegExp(`(^|\\s)${escapeRegExp(label)}(\\s|$)`)).filter((el) => el !== family)[0];
+    // The menu lists its models together: the first offered in order of preference wins.
+    const found = await this.waitFor(() => labels.map((label) => ({ label, option: named(label) })).find((entry) => entry.option) ?? null, 3000);
+    if (!found?.option) {
+      throw new FlowUiError(`Model "${labels[0]}" not offered${labels.length > 1 ? ` (nor ${labels.slice(1).map((l) => `"${l}"`).join(', ')})` : ''}`);
+    }
+    const label = found.label;
+    press(found.option);
     await this.sleep(500);
     // The settings button no longer names the model (seen 04/12): confirm it on the picker itself.
     const chosen = findAll(this.doc, CONTROL_SELECTOR, this.labels.modelFamily)[0];
     if (chosen && !textOf(chosen).includes(label)) throw new FlowUiError(`Model picker shows "${textOf(chosen)}", expected "${label}"`);
+    return label;
   }
 
   /** Credit cost Flow shows for the current settings, or null if it shows none. */
@@ -458,6 +472,9 @@ export class FlowPage {
   private pickerOpen(): boolean {
     return (
       findAll(this.doc, '[role="listbox"]', this.labels.assetPickerList).length > 0 ||
+      // In a project with no assets the picker opens on "All" with "No assets found." and no
+      // list at all (seen 10/12); its search box is there either way.
+      findAll(this.doc, TEXTBOX_SELECTOR, this.labels.assetSearch).length > 0 ||
       [...this.doc.querySelectorAll('h1, h2, h3, [role="heading"]')].some((el) => isVisible(el) && this.labels.assetPickerHeading.test(textOf(el)))
     );
   }
@@ -507,22 +524,63 @@ export class FlowPage {
 
   /** The composer's ingredient picker, opened. */
   async openComposerPicker(): Promise<Element | null> {
+    // Flow keeps the last session's settings; Video → Frames shows Start/End slots and no
+    // "Add ingredients" (seen 11/12), Image mode always shows it.
+    if (findAll(this.doc, CONTROL_SELECTOR, this.labels.addIngredients).length === 0) {
+      await this.openSettings();
+      try {
+        await this.choose(this.labels.mode.image, 'Image mode');
+      } finally {
+        await this.closeSettings();
+      }
+      await this.waitFor(() => findAll(this.doc, CONTROL_SELECTOR, this.labels.addIngredients).length > 0, 3000);
+    }
     return this.openPicker(this.one(CONTROL_SELECTOR, this.labels.addIngredients, 'Add ingredients button'));
   }
 
   /** Close an open picker with Escape, then with its opener if Escape left it open. Returns whether it closed. */
   async closePicker(): Promise<boolean> {
     if (!this.pickerOpen()) return true;
-    this.doc.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
-    if (await this.waitFor(() => !this.pickerOpen(), 2000)) return true;
+    // The frame picker ("Select a frame image") closes only on an Escape from inside it; one sent to
+    // the document leaves it open (seen 11/12). The composer's picker closes either way.
+    const inside = this.pickerRoot()?.querySelector<HTMLElement>('[role="option"], [role="tab"], input') ?? this.pickerRoot();
+    for (const target of [inside, this.doc]) {
+      if (!target) continue;
+      target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
+      if (await this.waitFor(() => !this.pickerOpen(), 2000)) return true;
+    }
     const opener = findAll(this.doc, CONTROL_SELECTOR, this.labels.addIngredients)[0];
     if (opener) press(opener);
     return (await this.waitFor(() => !this.pickerOpen(), 3000)) === true;
   }
 
-  async attachAsset(opener: HTMLElement | (() => void), title: string, options: { character?: boolean } = {}): Promise<void> {
+  async attachAsset(opener: HTMLElement | (() => void), title: string, options: { character?: boolean; mediaId?: string | null } = {}): Promise<void> {
     // Look inside the picker only: the sidebar's Characters entry has the same name and would leave the page.
     const picker = await this.openPicker(opener);
+    try {
+      await this.pickAsset(picker, title, options);
+    } catch (error) {
+      // Never leave a picker open over the page: the next job could not start (seen 11/12).
+      await this.closePicker().catch(() => false);
+      throw error;
+    }
+  }
+
+  /**
+   * The media id an option's thumbnail shows. Flow serves the same image to a grid tile and a
+   * picker option from one URL that differs only in its size suffix ("…=s512-rw"), and the grid
+   * tile carries the media id (seen 11/12). Null when no grid tile shows that image.
+   */
+  private optionMediaId(option: HTMLElement): string | null {
+    const base = (src: string) => src.split('=')[0] ?? '';
+    const img = option.querySelector('img');
+    const src = img ? base(img.currentSrc || img.src) : '';
+    if (!src) return null;
+    const tile = [...this.doc.querySelectorAll<HTMLImageElement>('img[data-media-id]')].find((el) => base(el.currentSrc || el.src) === src);
+    return tile?.getAttribute('data-media-id') ?? null;
+  }
+
+  private async pickAsset(picker: Element | null, title: string, options: { character?: boolean; mediaId?: string | null }): Promise<void> {
     const tabOf = (pattern: RegExp) =>
       picker ? (findAll(picker, '[role="tab"]', pattern)[0] ?? findAll(picker, CONTROL_SELECTOR, pattern)[0]) : undefined;
     const isSelected = (tab: HTMLElement) => !tab.hasAttribute('aria-selected') || tab.getAttribute('aria-selected') === 'true';
@@ -560,6 +618,17 @@ export class FlowPage {
       if (images.length === 1) found = images;
       else if (notVideos.length === 1) found = notVideos;
     }
+    if (options.mediaId && !options.character && found.length > 0) {
+      // Titles are Flow's own and repeat (a redone image keeps its prompt's title): pick by the image itself.
+      const ids = found.map((option) => this.optionMediaId(option));
+      const exact = found.filter((_, i) => ids[i] === options.mediaId);
+      if (exact.length === 1) found = exact;
+      else if (ids.some((id) => id !== null)) {
+        throw new FlowUiError(
+          `Asset "${title}": the picker does not list image ${options.mediaId} (it lists ${ids.map((id) => id ?? 'an unknown image').join(', ')}); an edit stack may show another version`,
+        );
+      }
+    }
     if (found.length !== 1) {
       const seen =
         found.length === 0
@@ -581,13 +650,13 @@ export class FlowPage {
     if (!(await this.waitFor(() => !this.pickerOpen(), 5000))) throw new FlowUiError('Asset picker stayed open');
   }
 
-  async attachIngredient(title: string, character = false): Promise<void> {
-    await this.attachAsset(this.one(CONTROL_SELECTOR, this.labels.addIngredients, 'Add ingredients button'), title, { character });
+  async attachIngredient(title: string, character = false, mediaId: string | null = null): Promise<void> {
+    await this.attachAsset(this.one(CONTROL_SELECTOR, this.labels.addIngredients, 'Add ingredients button'), title, { character, mediaId });
   }
 
-  async attachFrame(slot: 'start' | 'end', title: string): Promise<void> {
+  async attachFrame(slot: 'start' | 'end', title: string, mediaId: string | null = null): Promise<void> {
     const pattern = slot === 'start' ? this.labels.frameStart : this.labels.frameEnd;
-    await this.attachAsset(this.one(CONTROL_SELECTOR, pattern, `${slot} frame slot`), title);
+    await this.attachAsset(this.one(CONTROL_SELECTOR, pattern, `${slot} frame slot`), title, { mediaId });
     if (findAll(this.doc, CONTROL_SELECTOR, pattern).length) throw new FlowUiError(`Frame did not attach: ${slot}`);
   }
 
@@ -871,6 +940,82 @@ export class FlowPage {
   }
 
   /**
+   * Bring up the open detail page's prompt box. Since 11/12 the page shows a toolbar (Select, Crop,
+   * Edit, Animate) and no prompt box until Edit is pressed; an older page shows the box at once.
+   */
+  async openEditComposer(): Promise<void> {
+    if (await this.waitFor(() => this.hasComposer(), 2000)) return;
+    const edit = findAll(this.doc, CONTROL_SELECTOR, this.labels.detailEdit)[0];
+    if (edit) press(edit);
+    await this.waitFor(() => this.hasComposer(), 10_000);
+  }
+
+  /**
+   * Make this image the version its edit stack shows. Flow shows an edited image and its source as
+   * one stack: the grid and the frame picker list it once, under the source's title, as the version
+   * selected in the detail page's History (seen 11/12). A frame is picked by title, so select the
+   * wanted version first. An image that is on the grid already needs nothing.
+   */
+  async showVersion(mediaId: string, title: string, projectUrl: string): Promise<void> {
+    if (this.resultElement(mediaId)) return;
+    const stacks = [...this.doc.querySelectorAll(TILE_SELECTOR)]
+      .filter((tile) => tile.getAttribute('aria-label')?.trim() === title)
+      .map((tile) => tile.querySelector('img[data-media-id]')?.getAttribute('data-media-id'))
+      .filter((id): id is string => !!id);
+    for (const id of stacks) {
+      await this.openDetail(id);
+      const version = this.historyVersion(mediaId);
+      if (version) {
+        if (!version.classList.contains('selected')) {
+          press(version.querySelector<HTMLElement>('img') ?? version);
+          if (!(await this.waitFor(() => this.historyVersion(mediaId)?.classList.contains('selected'), 5000))) {
+            throw new FlowUiError(`Version ${mediaId} did not get selected in the History`);
+          }
+          await this.sleep(500);
+        }
+        await this.backToGrid(projectUrl);
+        if (!(await this.waitFor(() => this.resultElement(mediaId), 5000))) {
+          throw new FlowUiError(`The grid does not show version ${mediaId} after selecting it`);
+        }
+        return;
+      }
+      await this.backToGrid(projectUrl);
+    }
+    throw new FlowUiError(`Image ${mediaId} is neither on the grid nor in the History of an image titled "${title}"`);
+  }
+
+  /** The detail page's History entry (a `flow-tile-container`) for this media id, or null. */
+  private historyVersion(mediaId: string): HTMLElement | null {
+    const region = findAll(this.doc, '[role="region"]', this.labels.historyRegion)[0];
+    return region?.querySelector(`[data-media-id="${mediaId}"]`)?.closest<HTMLElement>('flow-tile-container') ?? null;
+  }
+
+  /**
+   * Show the project's results grid: leave a sidebar section (Characters, Images, Scenes) for
+   * All media. Flow stays on Characters after a character is saved, and that list has no
+   * result tiles, so a batch or a collect pass would never see its results there.
+   */
+  async showAllMedia(): Promise<void> {
+    const all = findAll(this.doc, CONTROL_SELECTOR, this.labels.allMediaNav)[0];
+    if (!all) return;
+    const current = (el: HTMLElement) =>
+      ['aria-current', 'aria-selected', 'aria-pressed'].some((name) => {
+        const value = el.getAttribute(name);
+        return value !== null && value !== 'false';
+      });
+    const characterList = () => findAll(this.doc, CONTROL_SELECTOR, this.labels.character.newCharacter).length > 0;
+    // The asset picker has tabs with the same names (Images, Characters): only the sidebar counts.
+    const sidebar = (el: HTMLElement) => !el.closest('[role="dialog"]') && !this.pickerRoot()?.contains(el);
+    const elsewhere = () => characterList() || findAll(this.doc, CONTROL_SELECTOR, this.labels.sectionNav).some((el) => sidebar(el) && current(el));
+    if (!elsewhere()) return;
+    press(all);
+    if (!(await this.waitFor(() => !elsewhere() && this.hasComposer(), 8000))) {
+      throw new FlowUiError('Could not switch the project to All media');
+    }
+    await this.sleep(500);
+  }
+
+  /**
    * Read the open detail page: media id from the URL, title, which of the
    * expected prompts it shows verbatim, ingredient count and image size.
    */
@@ -918,6 +1063,9 @@ export class FlowPage {
    */
   async startDownload(mediaId: string, kind: 'image' | 'video', realPress?: () => Promise<{ ok: boolean; message?: string }>): Promise<void> {
     const sizePattern = kind === 'video' ? this.labels.downloadVideo : this.labels.downloadImage;
+    // Original size first; else the first size the menu offers (menus differ by account and model).
+    const sizeItem = () =>
+      findAll(this.doc, MENU_ITEM_SELECTOR, sizePattern)[0] ?? findAll(this.doc, MENU_ITEM_SELECTOR, this.labels.downloadAnySize)[0];
     const card = this.cardFor(mediaId);
     const more = card ? findAll(card, CONTROL_SELECTOR, this.labels.moreOptions)[0] : undefined;
     if (!more) {
@@ -932,12 +1080,12 @@ export class FlowPage {
       } else {
         press(button);
       }
-      let size = await this.waitFor(() => findAll(this.doc, MENU_ITEM_SELECTOR, sizePattern)[0], 3000);
+      let size = await this.waitFor(sizeItem, 3000);
       if (!size && !realPress && !this.openMenuItems().length) {
         // Seen 04/12: a press on a freshly shown detail page was sometimes ignored. A second
         // press at most starts a second download, and only the first is taken.
         press(button);
-        size = await this.waitFor(() => findAll(this.doc, MENU_ITEM_SELECTOR, sizePattern)[0], 3000);
+        size = await this.waitFor(sizeItem, 3000);
       }
       if (size) {
         press(size);
@@ -952,7 +1100,7 @@ export class FlowPage {
     const download = await this.waitFor(() => findAll(this.doc, MENU_ITEM_SELECTOR, this.labels.download)[0], 3000);
     if (!download) throw new FlowUiError('Download menu item not found');
     press(download);
-    const size = await this.waitFor(() => findAll(this.doc, MENU_ITEM_SELECTOR, sizePattern)[0], 3000);
+    const size = await this.waitFor(sizeItem, 3000);
     if (!size) throw new FlowUiError('Download size option not found');
     press(size);
   }

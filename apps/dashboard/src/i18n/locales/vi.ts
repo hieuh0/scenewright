@@ -43,6 +43,7 @@ export const vi: Dictionary = {
   "app.language": "Ngôn ngữ",
   "app.extensionConnected": "Extension đã kết nối",
   "app.extensionDisconnected": "Extension chưa kết nối",
+  "app.extensionConflict": "Có 2 extension Scenewright cùng kết nối ({connected} đang kết nối, {refused} bị từ chối). Hãy tắt một trong hai ở chrome://extensions.",
   "logs.allTypes": "Tất cả loại",
   "logs.sev.any": "Tất cả",
   "logs.sev.info": "Thông tin",

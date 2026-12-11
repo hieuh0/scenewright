@@ -99,14 +99,31 @@ describe('Flow project driver', () => {
     expect(host.events).not.toContain('real-click');
   });
 
-  it('does not take the project it started on for the new one', async () => {
-    // "New project" is already shown on the project page, and Flow is slow to open the new one.
+  it('goes home first even when the project page shows "New project"', async () => {
+    // Pressed on a project page, Flow makes a project but stays without opening it (seen 10/12).
+    const home = new FakeHome();
+    const elsewhere = document.createElement('button');
+    elsewhere.textContent = 'add New project';
+    let pressedOnProjectPage = 0;
+    elsewhere.addEventListener('click', () => (pressedOnProjectPage += 1));
+    document.body.append(elsewhere);
+    await runClickJob(page, host, spec());
+    expect(pressedOnProjectPage).toBe(0);
+    expect(home.made).toBe(1);
+    expect(host.of('job.flow_project_created')[0]).toMatchObject({ flow_project_id: NEW_ID });
+  });
+
+  it('waits for Flow to open the new project when it is slow to', async () => {
     const root = document.createElement('section');
-    root.innerHTML = '<button>add New project</button>';
+    root.innerHTML = '<button aria-label="Home"></button>';
     document.body.prepend(root);
-    root.querySelector('button')!.addEventListener('click', () =>
-      flow.pending.push({ at: flow.now + 3000, make: () => openNewProject(root, true) }),
-    );
+    root.querySelector('button')!.addEventListener('click', () => {
+      history.pushState({}, '', '/');
+      root.innerHTML = '<button>add New project</button>';
+      root.querySelector('button')!.addEventListener('click', () =>
+        flow.pending.push({ at: flow.now + 3000, make: () => openNewProject(root, true) }),
+      );
+    });
     await runClickJob(page, host, spec());
     expect(host.of('job.failed')).toEqual([]);
     expect(host.of('job.flow_project_created')[0]).toMatchObject({ flow_project_id: NEW_ID });

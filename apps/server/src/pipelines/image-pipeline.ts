@@ -3,7 +3,9 @@ import type { Database } from 'better-sqlite3';
 import { z } from 'zod';
 import {
   DriverSchema,
+  type FlowAssetRef,
   IdSchema,
+  mentionedNames,
   OrientationSchema,
   type Orientation,
   type Project,
@@ -14,13 +16,14 @@ import { HttpError, notFound } from '../http/errors.js';
 import { readImageInfo } from '../media/image-size.js';
 import { localImageFile } from './local-image.js';
 import { getEntity, listProjectEntities } from '../repositories/entity-repository.js';
-import { sceneAssetFor } from '../repositories/flow-asset-repository.js';
-import { getFlowCharacter } from '../repositories/flow-character-repository.js';
+import { listFlowAssets, sceneAssetFor } from '../repositories/flow-asset-repository.js';
+import { getFlowCharacter, listFlowCharacters } from '../repositories/flow-character-repository.js';
 import { openCharacterJob } from './character-pipeline.js';
 import { getScene, listScenes, updateScene } from '../repositories/scene-repository.js';
 import { getVideo } from '../repositories/video-repository.js';
 import {
   createRequestAndJob,
+  findEntityByName,
   hasOpenRequest,
   resolveModelLabel,
   resolveReferences,
@@ -39,7 +42,11 @@ export const ReferenceImagesRequestSchema = z.strictObject({
 
 export const SceneImagesRequestSchema = z.strictObject({
   orientation: OrientationSchema,
-  driver: DriverSchema.default('agent'),
+  /**
+   * Left out, each scene picks its own: `click` when it shows a Flow character
+   * (in `character_names` or as an `@<name>` mention), otherwise `agent`.
+   */
+  driver: DriverSchema.optional(),
   scene_ids: z.array(IdSchema).max(500).optional(),
   force: z.boolean().default(false),
   model_label: z.string().min(1).optional(),
@@ -141,6 +148,32 @@ export function queueSceneImages(
   const wanted = input.scene_ids ? new Set(input.scene_ids) : null;
   const scenes = listScenes(db, videoId).filter((scene) => !wanted || wanted.has(scene.id));
   if (wanted && scenes.length !== wanted.size) throw new HttpError(400, 'Some scene_ids are not in this video');
+  const entities = listProjectEntities(db, video.project_id);
+  const characterNames = listFlowCharacters(db, video.project_id).map((fc) => fc.name);
+  /** True when the scene shows a Flow character, which only the click driver can attach. */
+  const showsFlowCharacter = (scene: Scene, prompt: string): boolean =>
+    mentionedNames(prompt, characterNames).length > 0 ||
+    (scene.character_names ?? []).some((name) => {
+      const entity = findEntityByName(entities, name);
+      return entity !== undefined && getFlowCharacter(db, video.project_id, entity.id) !== undefined;
+    });
+  /** Each project image's shape, by media id: from the orientation it was made in, else its size. */
+  const shapes = new Map(
+    listFlowAssets(db, video.project_id).map((asset) => [
+      asset.media_id,
+      asset.orientation ?? (asset.width && asset.height ? (asset.width > asset.height ? 'HORIZONTAL' : 'VERTICAL') : null),
+    ]),
+  );
+  /**
+   * Flow Agent draws a scene in the shape of its reference rather than the aspect its message asks
+   * for (live 11/12: 9:16 asked with a 16:9 location reference came back 1600x900, twice), so such a
+   * scene goes to the click driver, which sets the aspect in Flow's settings.
+   */
+  const shapeDiffers = (refs: readonly FlowAssetRef[]): boolean =>
+    refs.some((ref) => {
+      const shape = ref.media_id ? shapes.get(ref.media_id) : null;
+      return shape != null && shape !== orientation;
+    });
   const queued: QueueJob[] = [];
   const skipped: Skipped[] = [];
 
@@ -195,8 +228,20 @@ export function queueSceneImages(
       continue;
     }
 
-    // Flow Agent names its references in text; only the click driver can attach a Flow character.
-    const refs = resolveReferences(db, video.project_id, scene.character_names ?? [], { characters: input.driver === 'click' });
+    // Flow Agent attaches references by image title; only the click driver can attach a Flow
+    // character, so a scene that shows one goes to the click driver unless the caller chose a driver.
+    let driver = input.driver ?? (showsFlowCharacter(scene, prompt) ? 'click' : 'agent');
+    let refs = resolveReferences(db, video.project_id, scene.character_names ?? [], { characters: driver === 'click' });
+    // Flow Agent only speeds things up: a scene it cannot draw right (a reference of another shape) or
+    // cannot attach at all (a reference whose title is shared, a Flow character with no reference)
+    // goes to the click driver, which sets the aspect and picks references by their picture.
+    if (!input.driver && driver === 'agent' && (!refs.ok || shapeDiffers(refs.refs))) {
+      const click = resolveReferences(db, video.project_id, scene.character_names ?? [], { characters: true });
+      if (click.ok) {
+        driver = 'click';
+        refs = click;
+      }
+    }
     if (!refs.ok) {
       skipped.push({ id: scene.id, reason: refs.reason });
       continue;
@@ -210,7 +255,7 @@ export function queueSceneImages(
           scene_id: scene.id,
         },
         kind: 'image',
-        driver: input.driver,
+        driver,
         prompt,
         orientation,
         project_id: video.project_id,
@@ -218,7 +263,7 @@ export function queueSceneImages(
           target: { type: 'scene', scene_id: scene.id, slot: 'image' },
           model_label: modelLabel,
           // Flow Agent gets mentions through its batch message instead (see the coordinator).
-          ingredients: input.driver === 'click' ? withMentionedCharacters(db, video.project_id, prompt, refs.refs) : refs.refs,
+          ingredients: driver === 'click' ? withMentionedCharacters(db, video.project_id, prompt, refs.refs) : refs.refs,
         },
       }),
     );

@@ -11,7 +11,9 @@ If not provided, ask or list projects (`GET /projects`) and videos (`GET /projec
 
 ## Driver (optional)
 
-`--driver agent` (default): Flow Agent gets one message per batch of up to 10 images, sent with one real Enter press; results are verified afterwards and missing or mismatched images are re-made automatically with `click`.
+No `--driver` (default): the server picks per scene. Scenes that show a Flow character (in `character_names` or as an `@Name` mention) go to `click`, because Flow Agent cannot attach a Flow character. So do scenes whose reference image has another shape than the image asked for (a landscape location in a VERTICAL scene), because Flow Agent draws them in the reference's shape (seen twice, 11/12); `click` sets the aspect in Flow's settings. Every other scene goes to `agent`. Leave the driver out unless you need one.
+
+`--driver agent`: Flow Agent gets one message per batch of up to 10 images, sent with one real Enter press; results are verified afterwards and missing or mismatched images are re-made automatically with `click`.
 
 `--driver click`: the extension fills the composer and makes one real click on Generate per image. Use it to redo single images or when you need tight control.
 
@@ -38,7 +40,7 @@ curl -s http://127.0.0.1:8787/projects/<PID>/flow-assets
 
 - `extension_connected: true` and `pause.paused: false`; otherwise stop.
 - `flow_project_id` is set and that Flow project is open in the Chrome tab.
-- **ABORT** if any entity named in a scene's `character_names` is missing `media_id`. Tell user to run `/sw-gen-refs <PID>` first.
+- **ABORT** if an entity named in a scene's `character_names` has neither a Flow character (`GET /projects/<PID>/flow-characters`) nor a reference image (`media_id`). Tell the user to make its Flow character or run `/sw-gen-refs <PID>` first. An entity with a Flow character needs no reference image when the driver is left out or is `click`.
 - References are attached by Flow asset **title**. A reference flagged `duplicate_title` makes its scenes skip: the user renames one in Flow and records it with `PATCH /flow-assets/<ASSET_ID>` `{"title": "..."}`.
 - If Flow shows no credit cost for the model, `credit_cost_estimates["<model label>"]` must exist (`/sw-change-model`), otherwise jobs fail with `CREDIT_COST_UNKNOWN`.
 
@@ -69,10 +71,10 @@ The pipeline itself enforces the waves: one call queues every scene it can and r
 
 ```bash
 curl -s http://127.0.0.1:8787/videos/<VID>/scene-images -X POST -H 'Content-Type: application/json' \
-  -d '{"orientation": "<ORI>", "driver": "agent"}'
+  -d '{"orientation": "<ORI>"}'
 ```
 
-Optional body fields: `scene_ids` (default: all scenes of the video), `force`, `model_label`.
+Optional body fields: `driver` (default: chosen per scene, see Driver), `scene_ids` (default: all scenes of the video), `force`, `model_label`.
 
 The answer (HTTP 202) is `{"queued": [jobs], "skipped": [{"id", "reason"}]}`. What is skipped and why:
 
@@ -84,6 +86,7 @@ The answer (HTTP 202) is `{"queued": [jobs], "skipped": [{"id", "reason"}]}`. Wh
 | `parent scene image is not in Flow yet; generate the parent first` | CONTINUATION whose parent image does not exist in Flow yet — the next wave |
 | `unknown entity "<name>"` | A `character_names` entry matches no entity of the project |
 | `"<name>" has no reference image in Flow yet` | Run `/sw-gen-refs` |
+| `"<name>" is a Flow character with no reference image; ... use driver "click"` | Leave `driver` out or send `"click"` |
 | `the Flow title of "<name>"'s reference is not unique; ...` | Rename in Flow, then `PATCH /flow-assets/<ASSET_ID>` |
 
 ### Wave 1 — ROOT and INSERT scenes

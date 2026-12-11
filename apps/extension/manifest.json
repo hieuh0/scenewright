@@ -10,7 +10,7 @@
     "48": "icon-48.png",
     "128": "icon-128.png"
   },
-  "permissions": ["debugger", "downloads", "notifications", "storage"],
+  "permissions": ["alarms", "debugger", "downloads", "notifications", "storage"],
   "host_permissions": ["https://flow.google.com/*", "http://127.0.0.1/*"],
   "background": {
     "service_worker": "background.js"

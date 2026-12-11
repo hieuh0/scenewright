@@ -70,7 +70,8 @@ Mọi lỗi trả về:
 | Mã | Ý nghĩa |
 |---|---|
 | 400 | Input sai schema (`details` liệt kê từng lỗi), hoặc dữ liệu tham chiếu không hợp lệ |
-| 403 | Ghi chéo origin, hoặc không phải extension đã pair |
+| 403 | Ghi chéo origin, hoặc không phải extension đã pin |
+| 409 | Extension khác đang giữ socket hàng đợi (`extension_conflict` trong `GET /queue`) |
 | 404 | `"<Resource> not found"` |
 | 409 | Xung đột trạng thái (job không hủy được, vi phạm ràng buộc SQLite, thiếu clip...) |
 | 421 | `Host` không phải loopback |
@@ -386,6 +387,7 @@ Response có thêm `is_builtin`.
 GET /models → 200
 {
   "image_models": [
+    { "id": "NANO_BANANA_3", "kind": "image", "ui_label": "Nano Banana 3", "family": null, "verified_in_ui": true },
     { "id": "NANO_BANANA_PRO", "kind": "image", "ui_label": "Nano Banana Pro", "family": null, "verified_in_ui": true },
     { "id": "NANO_BANANA_2_1", "kind": "image", "ui_label": "Nano Banana 2.1", "family": null, "verified_in_ui": true },
     { "id": "NANO_BANANA_2_LITE", "kind": "image", "ui_label": "Nano Banana 2 Lite", "family": null, "verified_in_ui": true }
@@ -394,7 +396,7 @@ GET /models → 200
     { "id": "VEO_3_1_LITE", "kind": "video", "ui_label": "Veo 3.1 - Lite", "family": "veo", "verified_in_ui": true },
     { "id": "OMNI_1_2_FLASH", "kind": "video", "ui_label": "Omni 1.2 Flash", "family": "omni_flash", "verified_in_ui": true }
   ],
-  "default_image_model": "NANO_BANANA_PRO",
+  "default_image_model": "NANO_BANANA_3",
   "default_video_model": "VEO_3_1_LITE"
 }
 
@@ -405,3 +407,9 @@ PATCH /models
 Id không có trong catalog → `400`. Catalog nằm ở
 [`services/model-catalog.ts`](../apps/server/src/services/model-catalog.ts).
 Ở mọi route pipeline, `model_label` nhận **id hoặc nhãn UI**.
+
+Flow có những model ảnh nào tùy loại tài khoản (Ultra hay Pro) và đổi theo từng đợt phát hành, nên catalog giữ
+đủ cả và tiện ích tự chuyển khi Flow thiếu model được yêu cầu: **Nano Banana 3** chuyển sang **Nano Banana 2.1**,
+còn **Nano Banana Pro** chuyển sang Nano Banana 3 rồi 2.1. Job làm bằng model dự phòng có `extra.model_used` và
+`progress_message` ghi model thật sự đã dùng, và bước kiểm tra credit tính theo giá của model đó. Nếu Flow thiếu cả
+model lẫn mọi model dự phòng, job báo lỗi trước khi gửi bất cứ thứ gì.

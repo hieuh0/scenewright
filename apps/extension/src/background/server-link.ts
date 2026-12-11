@@ -39,9 +39,11 @@ export class ServerLink {
     this.socket = socket;
     socket.onopen = () => {
       this.backoff = MIN_BACKOFF_MS;
+      // Something goes out every interval, work or not: Chrome keeps a service
+      // worker alive while its WebSocket carries traffic, and stops an idle one,
+      // which would close this link until a Flow tab happened to wake it.
       this.heartbeat = setInterval(() => {
-        const beat = this.heartbeatPayload();
-        if (beat) this.send(beat);
+        this.send(this.heartbeatPayload() ?? { type: 'keepalive' });
       }, HEARTBEAT_MS);
       this.events.onOpen();
     };
