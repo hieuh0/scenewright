@@ -55,6 +55,7 @@ export const en = {
   'app.noActiveProject': 'None selected',
   'app.extensionConnected': 'Extension connected',
   'app.extensionDisconnected': 'Extension disconnected',
+  'app.extensionConflict': 'Two Scenewright extensions are trying to connect ({connected} is connected, {refused} is refused). Turn one of them off in chrome://extensions.',
 
   // ---- Queue ----
   'queue.title': 'Job queue',

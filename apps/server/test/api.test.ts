@@ -376,10 +376,10 @@ describe('materials', () => {
 describe('models', () => {
   it('lists Flow models by UI label and persists default choices', async () => {
     const catalog = json<ModelCatalog>(await app.inject({ method: 'GET', url: '/models' }), 200);
-    expect(catalog.default_image_model).toBe('NANO_BANANA_PRO');
+    expect(catalog.default_image_model).toBe('NANO_BANANA_3');
     expect(catalog.default_video_model).toBe('VEO_3_1_LITE');
-    // Only models Flow keeps offering, all seen in the live picker.
-    expect(catalog.image_models.map((m) => m.ui_label)).toEqual(['Nano Banana Pro', 'Nano Banana 2.1', 'Nano Banana 2 Lite']);
+    // Every model some account tier offers stays listed; the extension falls back when Flow lacks one.
+    expect(catalog.image_models.map((m) => m.ui_label)).toEqual(['Nano Banana 3', 'Nano Banana Pro', 'Nano Banana 2.1', 'Nano Banana 2 Lite']);
     expect(catalog.video_models.map((m) => m.ui_label)).toEqual(['Veo 3.1 - Lite', 'Omni 1.2 Flash']);
     expect([...catalog.image_models, ...catalog.video_models].every((m) => m.verified_in_ui)).toBe(true);
     expect((await app.inject({ method: 'PATCH', url: '/models', payload: { default_video_model: 'OMNI_1_1_FLASH' } })).statusCode).toBe(400);
@@ -391,6 +391,8 @@ describe('models', () => {
     expect(updated).toMatchObject({ default_image_model: 'NANO_BANANA_2_1', default_video_model: 'OMNI_1_2_FLASH' });
     expect(json<ModelCatalog>(await app.inject({ method: 'GET', url: '/models' }), 200).default_video_model).toBe('OMNI_1_2_FLASH');
     expect((await app.inject({ method: 'PATCH', url: '/models', payload: { default_image_model: 'IMAGEN_9' } })).statusCode).toBe(400);
+    const pro = json<ModelCatalog>(await app.inject({ method: 'PATCH', url: '/models', payload: { default_image_model: 'NANO_BANANA_PRO' } }), 200);
+    expect(pro.default_image_model).toBe('NANO_BANANA_PRO');
   });
 });
 

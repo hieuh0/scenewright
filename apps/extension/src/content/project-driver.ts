@@ -15,7 +15,7 @@ function visible(page: FlowPage): string {
 
 /**
  * The `flow_project` job: from Flow's home page press "New project", wait for
- * the new project's page, give it the job's title and report its id, which
+ * the new project's page (from a project page it goes home first), give it the job's title and report its id, which
  * the server links to the Scenewright project. Pressing "New project" makes
  * the project at once, so the server records the intent first and nothing
  * here is ever retried.
@@ -29,19 +29,20 @@ export async function runFlowProjectJob(page: FlowPage, host: DriverHost, spec: 
     const title = spec.flow_project?.title;
     if (!title) throw new FlowUiError('Flow project job without a title');
     guard(page, host, ids);
+    const current = () => l.page.exec(page.doc.location?.pathname ?? '')?.[1] ?? null;
     const newProject = () => findAll(page.doc, CONTROL_SELECTOR, l.newProject)[0] ?? null;
-    if (!newProject()) {
-      // On a project page: its Home control leads back to the list of projects.
+    // A project page can show "New project" too, but pressed there Flow made a project
+    // and left the tab on its home page without opening it (10/12): press it only on
+    // the home page, going there first from a project page.
+    if (current() !== null) {
       const home = findAll(page.doc, CONTROL_SELECTOR, l.home)[0];
-      if (!home) throw new FlowUiError(`Neither "New project" nor "Home" is shown; open Flow's home page in the Flow tab. Visible: ${visible(page)}`);
+      if (!home) throw new FlowUiError(`The project page shows no "Home"; open Flow's home page in the Flow tab. Visible: ${visible(page)}`);
       press(home);
     }
-    const start = await page.waitFor(newProject, PAGE_MS, 500);
-    if (!start) throw new FlowUiError(`Flow's home page did not show "New project"; visible: ${visible(page)}`);
+    const start = await page.waitFor(() => (current() === null ? newProject() : null), PAGE_MS, 500);
+    if (!start) throw new FlowUiError(`Flow's home page did not show "New project"; now on ${page.href}; visible: ${visible(page)}`);
     guard(page, host, ids);
 
-    const current = () => l.page.exec(page.doc.location?.pathname ?? '')?.[1] ?? null;
-    const before = current();
     const decision = await host.submitIntent({ type: 'job.submit_intent', job_id: spec.job_id, visible_cost: 0, model_label: null, known_media_ids: [] });
     if (!decision.allowed) return;
     phase = 'after_submit';
@@ -50,7 +51,7 @@ export async function runFlowProjectJob(page: FlowPage, host: DriverHost, spec: 
 
     made = await page.waitFor(() => {
       const id = current();
-      return id !== null && id !== before ? id : null;
+      return id;
     }, PAGE_MS, 500);
     if (!made) throw new FlowUiError(`Flow did not open a new project after "New project"; now on ${page.href}`);
     // Wait for the project to load its own name (box and tab title agree): a name typed

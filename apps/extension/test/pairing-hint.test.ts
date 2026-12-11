@@ -29,6 +29,14 @@ describe('disconnect badge', () => {
     expect(badge.title).toContain(`scenewright pair-extension ${ID}`);
   });
 
+  it('says when another extension holds the server, so the user turns one off', async () => {
+    const answer = json({ paired: true, trusted: true, connected_elsewhere: true });
+    const badge = await disconnectBadge({ baseUrl: BASE, extensionId: ID, fetch: answering(answer).fetch });
+    expect(badge.text).toBe('2X');
+    expect(badge.state).toBe('duplicate');
+    expect(badge.title).toContain('chrome://extensions');
+  });
+
   it('reports an unreachable server when the probe fails or answers oddly', async () => {
     expect(await disconnectBadge({ baseUrl: BASE, extensionId: ID, fetch: answering(new TypeError('Failed to fetch')).fetch })).toEqual(UNREACHABLE);
     expect(await disconnectBadge({ baseUrl: BASE, extensionId: ID, fetch: answering(json({ error: 'x' }, 404)).fetch })).toEqual(UNREACHABLE);

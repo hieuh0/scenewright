@@ -2,6 +2,7 @@ import type { Database } from 'better-sqlite3';
 import { z } from 'zod';
 import {
   IdSchema,
+  mentionedNames,
   OrientationSchema,
   VideoModeSchema,
   VideoResolutionSchema,
@@ -13,6 +14,7 @@ import {
 } from '@scenewright/shared';
 import { HttpError, notFound } from '../http/errors.js';
 import { assetSharingTitle, sceneAssetFor } from '../repositories/flow-asset-repository.js';
+import { listFlowCharacters } from '../repositories/flow-character-repository.js';
 import { listScenes } from '../repositories/scene-repository.js';
 import { getVideo } from '../repositories/video-repository.js';
 import { markSceneSlotProcessing } from './image-pipeline.js';
@@ -63,6 +65,20 @@ function allowedDurations(modelLabel: string): readonly number[] {
   return [8];
 }
 
+/** A spoken line: a speech verb or a quoted line ("..." or “...”). */
+const SPOKEN_LINE = /\b(say|says|said|ask|asks|asked|shout|shouts|shouted|whisper|whispers|whispered|reply|replies|replied|answer|answers|answered|tell|tells|told|speak|speaks|sing|sings)\b|"[^"]+"|“[^”]+”/i;
+
+/**
+ * Why a Veo video of this prompt will lose a character's voice, or null: Veo takes
+ * mentions but speaks lines in its own voice (seen 09/12); only Omni keeps `flow_voice`.
+ */
+export function veoDialogueWarning(modelLabel: string, prompt: string, voiced: readonly string[]): string | null {
+  if (!modelLabel.startsWith('Veo')) return null;
+  const speakers = mentionedNames(prompt, voiced);
+  if (speakers.length === 0 || !SPOKEN_LINE.test(prompt)) return null;
+  return `${modelLabel} does not speak in the characters' voices; ${speakers.map((name) => `@${name}`).join(', ')} will lose their voice. Use "Omni 1.2 Flash" for on-screen dialogue`;
+}
+
 function kindFor(mode: VideoMode): 'i2v' | 'r2v' | 't2v' {
   if (mode === 'reference') return 'r2v';
   if (mode === 'text') return 't2v';
@@ -99,6 +115,10 @@ export function queueSceneVideos(
   if (wanted && scenes.length !== wanted.size) throw new HttpError(400, 'Some scene_ids are not in this video');
   const queued: QueueJob[] = [];
   const skipped: Skipped[] = [];
+  const warnings: Skipped[] = [];
+  const voiced = listFlowCharacters(db, video.project_id)
+    .filter((fc) => fc.voice)
+    .map((fc) => fc.name);
 
   for (const scene of scenes) {
     const status = scene[orientation === 'VERTICAL' ? 'vertical_video_status' : 'horizontal_video_status'];
@@ -144,13 +164,16 @@ export function queueSceneVideos(
         continue;
       }
     }
-    // A frame or ingredient is attached by its Flow title: a shared title could attach another image.
+    // The extension picks a frame or ingredient that has a media id by its picture, so a title shared
+    // with another image does not matter (a redone image keeps its prompt's title), and it selects each
+    // frame's version of an edit stack before attaching it, so a scene can run into its CONTINUATION
+    // (seen 11/12). Only a ref without a media id is still picked by title alone.
     const ambiguous = [start, end, ...ingredients].find(
       (ref): ref is FlowAssetRef =>
-        ref !== null && !ref.character && assetSharingTitle(db, video.project_id, ref.title, ref.media_id ?? '') !== undefined,
+        ref !== null && !ref.character && !ref.media_id && assetSharingTitle(db, video.project_id, ref.title, '') !== undefined,
     );
     if (ambiguous) {
-      const other = assetSharingTitle(db, video.project_id, ambiguous.title, ambiguous.media_id ?? '');
+      const other = assetSharingTitle(db, video.project_id, ambiguous.title, '');
       skipped.push({
         id: scene.id,
         reason: `the Flow title "${ambiguous.title}" (${ambiguous.name}) is shared with another image in the project; rename one in Flow, then PATCH /flow-assets/${other?.id ?? '<id>'} with its new title`,
@@ -184,6 +207,8 @@ export function queueSceneVideos(
       }),
     );
     markSceneSlotProcessing(db, scene, orientation, 'video');
+    const warning = veoDialogueWarning(modelLabel, prompt, voiced);
+    if (warning) warnings.push({ id: scene.id, reason: warning });
   }
-  return { queued, skipped };
+  return { queued, skipped, warnings };
 }

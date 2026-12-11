@@ -24,6 +24,8 @@ export interface Media {
   errorTile?: boolean;
   /** A video result: the picker lists it as "<title> Video", an image as "<title> Image". */
   video?: boolean;
+  /** An earlier version of the image with this id: the grid shows only the newest, its History lists both (seen 11/12). */
+  under?: string;
 }
 
 let counter = 0;
@@ -38,6 +40,8 @@ export function installLayout(): void {
   };
 }
 
+/** Flow's signed picture URL for a media id at a size: the part before "=" names the picture. */
+const thumbnail = (id: string, size: number) => `https://flow.google.com/asb/fake-${id}=s${size}-rw`;
 const radio = (group: string, name: string, checked = false) =>
   `<button role="radio" data-group="${group}" aria-label="${name}" aria-checked="${checked}"></button>`;
 
@@ -48,6 +52,9 @@ export class FakeFlow {
   media: Media[];
   readonly log: string[] = [];
   readonly downloads: string[] = [];
+  /** The size options of the result download menu, and the ones pressed. */
+  downloadSizes = ['1K Original size', '2K Upscaled', 'Original size (720p)'];
+  readonly pickedSizes: string[] = [];
   /** Results whose detail page was opened, in order. */
   readonly opened: string[] = [];
   submissions: { prompt: string; settings: Record<string, string>; attached: string[]; length: string; model: string }[] = [];
@@ -88,6 +95,12 @@ export class FakeFlow {
     pickerKinds?: boolean;
     /** With `acceptUploads`: Flow holds the file behind its "Rights to use this image" dialog until "I agree". */
     rightsDialog?: boolean;
+    /** A detail page draws its prompt box this long after its URL changes (seen 11/12: only the title box after 0.8 s). */
+    detailComposerLateMs?: number;
+    /** A detail page shows its prompt box only once its "edit Edit" toolbar button is pressed (seen 11/12). */
+    detailEditButton?: boolean;
+    /** A detail page lists the image's versions in a History; selecting one makes the stack show it (seen 11/12). */
+    stacks?: boolean;
   } = {
     delayMs: 30_000,
   };
@@ -106,7 +119,13 @@ export class FakeFlow {
     doc.addEventListener(
       'keydown',
       (e) => {
-        if (e.key === 'Escape') this.$('#settings').hidden = true;
+        if (e.key === 'Escape') {
+          this.$('#settings').hidden = true;
+          // The frame picker closes only on an Escape from inside it (seen 11/12).
+          const slot = this.$('#picker').dataset.slot;
+          const frame = slot === 'start' || slot === 'end';
+          if (!frame || this.$('#picker').contains(e.target as Node)) this.$('#picker').hidden = true;
+        }
       },
       { signal },
     );
@@ -142,15 +161,16 @@ export class FakeFlow {
         ${radio('n', 'x1', true)}${radio('n', 'x2')}${radio('n', 'x3')}${radio('n', 'x4')}
         <button id="family" aria-label="Select model family">Nano Banana 2.1</button>
         <div id="models" role="menu" hidden>
-          <button role="menuitem">Nano Banana 2.1</button><button role="menuitem">Nano Banana Pro</button><button role="menuitem">Omni 1.2 Flash</button>
+          <button role="menuitem">Nano Banana 2.1</button><button role="menuitem">Nano Banana 3</button><button role="menuitem">Omni 1.2 Flash</button>
         </div>
       </div>
-      <aside id="agent" hidden>
+      <flow-agent-panel id="agent" hidden>
         <button aria-label="Open session history"></button>
         <button id="agent-close" aria-label="Close" hidden></button>
-        <div id="agent-log" role="log"></div>
+        <flow-chat-view><div class="messages-list" id="agent-log"></div></flow-chat-view>
         <div id="agent-box" role="textbox" contenteditable="true" aria-label="Describe your goal"></div>
-      </aside>
+      </flow-agent-panel>
+      <nav>dashboard All media accessibility_new Characters movie Scenes</nav>
       <div id="picker" hidden><div><button id="tab-all" role="tab" aria-selected="true">dashboard All</button><button role="tab">image Images</button><button id="tab-chars" role="tab" aria-selected="false">accessibility_new Characters</button></div><input aria-label="Search assets"><div id="options" role="listbox" aria-label="Asset list"></div><button id="add" aria-label="Add to prompt" hidden></button></div>
       <div id="menu" role="menu" hidden></div>
       <div id="notice"></div>`;
@@ -163,7 +183,7 @@ export class FakeFlow {
     if (m.errorTile) return `<flow-error-tile><div><span>${m.failed ?? ''}</span></div></flow-error-tile>`;
     if (m.failed) return `<span>warning</span><span>Failed</span><span>${m.failed}</span><button aria-label="refresh">refresh</button>`;
     if (this.behaviour.videoTiles) return `<img data-fake-id="${m.id}" alt="Generated video thumbnail" width="${m.width}" height="${m.height}"><button aria-label="More options" data-media="${m.id}"></button>`;
-    return `<img data-media-id="${m.id}" alt="${m.title}" width="${m.width}" height="${m.height}"><button aria-label="More options" data-media="${m.id}"></button>`;
+    return `<img data-media-id="${m.id}" src="${thumbnail(m.id, 512)}" alt="${m.title}" width="${m.width}" height="${m.height}"><button aria-label="More options" data-media="${m.id}"></button>`;
   }
 
   private tileHtml(m: Media): string {
@@ -185,12 +205,21 @@ export class FakeFlow {
     this.refreshGrid();
   }
 
+  /** Media ids of the images attached as ingredients, as the picker resolved them. */
+  ingredientIds: string[] = [];
+  /** Media ids of the frames attached to the Start and End slots, as the picker resolved their titles. */
+  framed: string[] = [];
+
+  private onGrid(): Media[] {
+    return this.media.filter((m) => !m.under);
+  }
+
   private renderGrid(): void {
     if (this.behaviour.tileLayout) {
-      this.$('#grid').innerHTML = this.media.map((m) => this.tileHtml(m)).join('');
+      this.$('#grid').innerHTML = this.onGrid().map((m) => this.tileHtml(m)).join('');
       return;
     }
-    this.$('#grid').innerHTML = this.media
+    this.$('#grid').innerHTML = this.onGrid()
       .map((m) =>
         m.rendering !== undefined
           ? `<div class="tile"><a href="/project/${PROJECT_ID}/edit/${m.id}"><span>${m.rendering}%</span></a>
@@ -213,12 +242,47 @@ export class FakeFlow {
     const media = this.media.find((m) => m.id === id);
     this.$('#grid').hidden = !!media;
     this.$('#detail').hidden = !media;
+    if (!media) this.$('#detail').innerHTML = ''; // Flow removes the detail page on leaving it
     if (media) {
       this.$('#detail').innerHTML = `<h1>${media.title}</h1><p>${media.prompt}</p>
         <img alt="${media.title}" width="${media.width}" height="${media.height}">
         ${'<img alt="Ingredient image" width="64" height="64">'.repeat(media.ingredients)}
         ${media.failed ? `<span>${media.failed}</span>` : ''}`;
     }
+    const late = this.behaviour.detailComposerLateMs;
+    if (media && this.behaviour.detailEditButton) {
+      this.$('#composer').hidden = true;
+      this.$('#detail').insertAdjacentHTML('beforeend', '<button id="detail-edit" aria-label="edit Edit" data-rect="20,20,60,24"></button>');
+      this.$('#detail-edit').addEventListener('click', () => {
+        this.log.push('detail-edit');
+        this.$('#composer').hidden = false;
+      });
+    }
+    if (media && late) {
+      this.$('#composer').hidden = true;
+      this.later(() => (this.$('#composer').hidden = false), late);
+    }
+    if (media && this.behaviour.stacks) this.renderHistory(media);
+  }
+
+  /** The detail page's History since 11/12: every version of a stack by media id; the selected one is what the grid shows. */
+  private renderHistory(media: Media): void {
+    const top = media.under ? this.media.find((m) => m.id === media.under)! : media;
+    const stack = [...this.media.filter((m) => m.under === top.id), top];
+    const shown = () => stack.find((m) => !m.under)!;
+    const html = () =>
+      stack
+        .map((v) => `<flow-tile-container class="high-emphasis${v === shown() ? ' selected' : ''}"><img data-media-id="${v.id}" alt="Tile displaying a user's image"></flow-tile-container>`)
+        .join('');
+    this.$('#detail').insertAdjacentHTML('beforeend', `<div role="region" aria-label="History" id="history">${html()}</div>`);
+    this.$('#history').addEventListener('click', (event) => {
+      const picked = this.media.find((m) => m.id === (event.target as HTMLElement).getAttribute('data-media-id'));
+      if (!picked) return;
+      for (const v of stack) v.under = v === picked ? undefined : picked.id;
+      this.$('#history').innerHTML = html();
+      this.refreshGrid(); // the stack's tile now shows this version
+      this.log.push(`version:${picked.id}`);
+    });
   }
 
   private wire(): void {
@@ -231,7 +295,10 @@ export class FakeFlow {
       el.addEventListener('click', () => {
         doc.querySelectorAll(`[data-group="${el.dataset.group}"]`).forEach((r) => r.setAttribute('aria-checked', 'false'));
         el.setAttribute('aria-checked', 'true');
-        this.$('#slot-start').hidden = this.$('#slot-end').hidden = !(this.checked('mode') === 'videocam Video' && this.checked('sub') === 'crop_free Frames');
+        const frames = this.checked('mode') === 'videocam Video' && this.checked('sub') === 'crop_free Frames';
+        this.$('#slot-start').hidden = this.$('#slot-end').hidden = !frames;
+        // Video → Frames shows the Start/End slots in place of "Add ingredients" (seen 11/12).
+        this.$('[aria-label="Add ingredients to the prompt box"]').hidden = frames;
       }),
     );
     this.$('#family').addEventListener('click', () => (this.$('#models').hidden = false));
@@ -247,6 +314,7 @@ export class FakeFlow {
       const open = this.$('#agent-toggle').getAttribute('aria-pressed') !== 'true';
       this.log.push(open ? 'agent-open' : 'agent-close');
       this.$('#agent').hidden = !open;
+      if (!open) this.$('#agent-log').replaceChildren(); // Flow drops the chat from the page when the panel closes (seen 11/12)
       this.$('#agent-toggle').setAttribute('aria-pressed', String(open));
       this.$('#box').hidden = open; // the agent chat takes over the prompt label
     });
@@ -266,11 +334,15 @@ export class FakeFlow {
     this.$('#agent-box').addEventListener('input', () => {
       if (this.$('#agent-box').textContent?.endsWith('@')) openPicker('mention');
     });
-    const showOptions = (names: string[]) => {
-      this.$('#options').innerHTML = names.map((name) => `<button role="option" aria-label="${name}"></button>`).join('');
+    // An image option shows the grid tile's picture at another size (seen 11/12): same URL up to "=".
+    const showOptions = (entries: { name: string; id?: string }[]) => {
+      this.$('#options').innerHTML = entries
+        .map(({ name, id }) => `<button role="option" aria-label="${name}"${id ? ` data-id="${id}"><img src="${thumbnail(id, 96)}" alt="">` : '>'}</button>`)
+        .join('');
       this.$('#options').querySelectorAll('button').forEach((o) =>
         o.addEventListener('click', () => {
           this.$('#picker').dataset.choice = o.getAttribute('aria-label') ?? '';
+          this.$('#picker').dataset.choiceId = o.dataset.id ?? '';
           this.$('#add').hidden = false;
         }),
       );
@@ -280,7 +352,7 @@ export class FakeFlow {
       this.$('#tab-all').setAttribute('aria-selected', String(tab === 'all'));
       this.$('#tab-chars').setAttribute('aria-selected', String(tab === 'chars'));
       const kind = (m: Media) => (this.behaviour.pickerKinds ? ` ${m.video ? 'Video' : 'Image'}` : '');
-      showOptions(tab === 'chars' ? this.characters.map((name) => `${name} Character`) : this.media.map((m) => `${m.title}${kind(m)}`));
+      showOptions(tab === 'chars' ? this.characters.map((name) => ({ name: `${name} Character` })) : this.onGrid().map((m) => ({ name: `${m.title}${kind(m)}`, id: m.id })));
     };
     const openPicker = (slot: string) => {
       this.$('#picker').hidden = false;
@@ -296,6 +368,8 @@ export class FakeFlow {
       const slot = this.$('#picker').dataset.slot ?? '';
       const choice = this.$('#picker').dataset.choice ?? '';
       this.attached.push(`${slot}:${choice}`);
+      if (slot === 'start' || slot === 'end') this.framed.push(this.$('#picker').dataset.choiceId ?? '');
+      if (slot === 'ingredient') this.ingredientIds.push(this.$('#picker').dataset.choiceId ?? '');
       if (slot === 'mention') {
         // The "@" becomes a mention chip in place, and the character an ingredient.
         const box = ['#box', '#agent-box'].map((id) => this.$(id)).find((el) => el.textContent?.endsWith('@')) ?? this.$('#box');
@@ -335,11 +409,12 @@ export class FakeFlow {
       }
       if (target.getAttribute('role') === 'menuitem' && target.textContent === 'Download') {
         const id = target.dataset.media ?? '';
-        this.$('#menu').innerHTML = `<button role="menuitem" data-media="${id}">1K Original size</button><button role="menuitem" data-media="${id}">2K Upscaled</button><button role="menuitem" data-media="${id}">Original size (720p)</button>`;
+        this.$('#menu').innerHTML = this.downloadSizes.map((size) => `<button role="menuitem" data-media="${id}">${size}</button>`).join('');
         return;
       }
-      if (target.getAttribute('role') === 'menuitem' && /Original size/.test(target.textContent ?? '')) {
+      if (target.getAttribute('role') === 'menuitem' && this.downloadSizes.includes(target.textContent ?? '')) {
         this.downloads.push(target.dataset.media ?? '');
+        this.pickedSizes.push(target.textContent ?? '');
         this.$('#menu').hidden = true;
       }
     }, { signal: this.listeners.signal });
@@ -363,7 +438,9 @@ export class FakeFlow {
       length: (this.doc.querySelector('[aria-label="Length"]') as HTMLInputElement).value,
       model: this.model,
     });
-    this.$('#box').textContent = '';
+    // An image edit closes the prompt box with the text still in it (seen 11/12); elsewhere the box is cleared.
+    if (isDetail && this.behaviour.detailEditButton) this.$('#composer').hidden = true;
+    else this.$('#box').textContent = '';
     submit.disabled = true;
     const portrait = this.checked('aspect') === 'crop_9_16 9:16';
     const ingredients = this.attached.length;
@@ -391,7 +468,6 @@ export class FakeFlow {
     } else {
       this.later(() => this.add({ ...result, ...(fail ? { failed: fail } : {}) }), delay);
     }
-    void isDetail;
   }
 
   /** A real Enter in the Flow Agent chat. */
@@ -403,7 +479,15 @@ export class FakeFlow {
     if (this.$('#agent').hidden || !message.trim()) return;
     this.agentMessages.push(message);
     box.textContent = '';
-    this.$('#agent-log').insertAdjacentHTML('beforeend', '<p>I will generate the images using your exact prompts.</p>');
+    // Rows as Flow's side panel draws them (seen 11/12): the sent message, then the agent's replies.
+    const row = (who: 'user' | 'agent', text: string) => {
+      const el = this.doc.createElement('div');
+      el.className = `message-row ${who}-row`;
+      el.textContent = text;
+      this.$('#agent-log').append(el);
+    };
+    row('user', message);
+    row('agent', 'I will generate the images using your exact prompts.');
     const prompts = [...message.matchAll(/^P\d+ \[[^\]]*\]: (.+)$/gm)].map((m) => m[1] ?? '');
     this.later(() => {
       prompts.forEach((prompt, i) => {
@@ -412,7 +496,7 @@ export class FakeFlow {
         this.add({ prompt, title: `Agent ${i + 1}`, width: 768, height: 1376, ingredients: refs ? refs.split('", "').length : 0 });
       });
       if (this.behaviour.agentExtra) this.add({ prompt: this.behaviour.agentExtra, title: 'Extra', width: 768, height: 1376, ingredients: 0 });
-      this.$('#agent-log').insertAdjacentHTML('beforeend', `<p>${this.behaviour.agentReply ?? `I've generated all ${prompts.length} images.`}</p>`);
+      row('agent', this.behaviour.agentReply ?? `I've generated all ${prompts.length} images.`);
     });
   }
 

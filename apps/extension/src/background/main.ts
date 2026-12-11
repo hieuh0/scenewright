@@ -17,6 +17,7 @@ import { UNREACHABLE, disconnectBadge } from './pairing-hint.js';
 import { refusalEndsWork } from './refusal.js';
 import { SelfCheckPoller, runSelfCheckInTab, type TabsApi } from './self-check-poller.js';
 import { ServerLink } from './server-link.js';
+import { bringTabToFront, type TabFrontApi } from './tab-front.js';
 import { summarizeWork, type Connection, type PopupStatus } from './status.js';
 import { WorkTracker } from './work-tracker.js';
 
@@ -79,6 +80,8 @@ async function findFlowTab(url: string | null): Promise<chrome.tabs.Tab | undefi
 const work = new WorkTracker({
   findTab: findFlowTab,
   sendToTab: (tabId, request) => chrome.tabs.sendMessage<BackgroundRequest, unknown>(tabId, request),
+  reloadTab: (tabId) => chrome.tabs.reload(tabId),
+  openTab: async (url) => (await chrome.tabs.create({ url, active: true })).id,
   sendToServer: (message) => link?.send(message) ?? false,
   setBadge,
 });
@@ -179,6 +182,15 @@ function awaitDecision(key: string, message: ExtensionMessage): Promise<Decision
 
 const NOT_RUNNING = 'not the tab and page running this work (it was aborted, lost or ended)';
 
+const tabFront: TabFrontApi = {
+  getTab: (tabId) => chrome.tabs.get(tabId),
+  activate: async (tabId) => {
+    await chrome.tabs.update(tabId, { active: true });
+  },
+  windowState: async (windowId) => (await chrome.windows.get(windowId)).state,
+  sleep,
+};
+
 /**
  * Real input for the run of `ids` in document `doc`. Checked when asked and
  * again before every input event: once the unit is aborted, lost or ended,
@@ -187,6 +199,9 @@ const NOT_RUNNING = 'not the tab and page running this work (it was aborted, los
 async function realInput(tab: chrome.tabs.Tab | undefined, kind: 'click' | 'key', doc: string, ids: UnitIds, run: string, target: RealClickTarget = 'submit') {
   if (!tab?.id || !tab.url) return { ok: false as const, code: 'DEBUGGER_FAILED' as const, message: 'no Flow tab' };
   const tabId = tab.id;
+  if (!work.runs(tabId, doc, ids)) return { ok: false as const, code: 'DEBUGGER_FAILED' as const, message: NOT_RUNNING };
+  const front = await bringTabToFront(tabFront, tabId).catch((error: unknown) => ({ ok: false as const, message: `Could not show the Flow tab: ${String(error)}` }));
+  if (!front.ok) return { ok: false as const, code: 'DEBUGGER_FAILED' as const, message: front.message };
   if (!work.runs(tabId, doc, ids)) return { ok: false as const, code: 'DEBUGGER_FAILED' as const, message: NOT_RUNNING };
   const stillRuns = () => {
     if (!work.runs(tabId, doc, ids)) throw new Error(NOT_RUNNING);
@@ -384,9 +399,21 @@ async function start(): Promise<void> {
       onMessage: onServerMessage,
       onClose: onServerClose,
     },
-    () => work.heartbeat(),
+    () => {
+      void work.tick();
+      return work.heartbeat();
+    },
   );
   link.connect();
 }
+
+// Backstop for the keepalive: if Chrome stopped the worker anyway (or the
+// server was down), the alarm starts it again and it reconnects without
+// waiting for a Flow tab. Registered at top level so the wake-up reaches it.
+const RECONNECT_ALARM = 'scenewright-reconnect';
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === RECONNECT_ALARM) link?.connect();
+});
+void chrome.alarms.create(RECONNECT_ALARM, { periodInMinutes: 0.5 });
 
 void start();

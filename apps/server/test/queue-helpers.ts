@@ -61,7 +61,7 @@ export async function createQueueTestEnv(config: Record<string, unknown> = {}): 
         min_delay_s: 0,
         max_delay_s: 0,
         download_roots: [downloads],
-        credit_cost_estimates: { 'Nano Banana Pro': 0 },
+        credit_cost_estimates: { 'Nano Banana 3': 0 },
         max_in_flight: 1,
         ...config,
       },

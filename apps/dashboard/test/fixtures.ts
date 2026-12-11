@@ -51,6 +51,7 @@ export function queueStatus(over: Partial<QueueStatus> = {}): QueueStatus {
       agent_timeout_s: 900, job_timeout_s: 600, max_in_flight: 4, lease_ttl_s: 120, ui_language: 'en', download_roots: ['/Users/me/Downloads'],
     },
     extension_connected: true,
+    extension_conflict: null,
     active: null,
     next_dispatch_at: null,
     in_flight: [],

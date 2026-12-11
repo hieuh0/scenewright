@@ -54,7 +54,7 @@ const submitIntent = (jobId: string, cost: number | null = 5) => ({
   type: 'job.submit_intent',
   job_id: jobId,
   visible_cost: cost,
-  model_label: 'Nano Banana Pro',
+  model_label: 'Nano Banana 3',
   known_media_ids: [uuid(90)],
 });
 
@@ -75,6 +75,19 @@ async function withReferences(): Promise<void> {
   }
   env.app.queue.disconnect(ext);
 }
+
+describe('extension link', () => {
+  it('keeps an idle link connected on keepalive without sending anything back', async () => {
+    const ext = await connect('ext-1');
+    const before = ext.messages.length;
+    await env.app.queue.receive(ext, { type: 'keepalive' });
+    await env.app.queue.receive(ext, { type: 'keepalive' });
+    expect(env.app.queue.status().extension_connected).toBe(true);
+    expect(env.app.queue.status().pause.paused).toBe(false);
+    expect(ext.messages.length).toBe(before);
+    expect(ext.closed).toBeNull();
+  });
+});
 
 describe('click jobs', () => {
   it('reconciles a job after the extension disconnects mid-job, without a second submit', async () => {
@@ -291,6 +304,8 @@ describe('agent batches', () => {
     });
     const download = ext.of('batch.download')[0]!;
     expect(download.items.map((i) => i.media_id)).toEqual([uuid(21), uuid(22)]);
+    // The background finds, and if need be recovers, the project tab by this URL.
+    expect(download.flow_project_url).toBe('https://flow.google.com/project/72da1ed2-b6c8-4b31-aae9-fecaf509cf67');
 
     const jobs = await listJobs(env.app);
     const missing = jobs.find((j) => j.id === batch.items[1]!.job_id)!;
@@ -355,7 +370,7 @@ describe('thumbnail jobs', () => {
     );
     const ext = await connect('ext-1');
     await vi.waitFor(() => expect(ext.of('job.assign')).toHaveLength(1));
-    expect(ext.of('job.assign')[0]!.job).toMatchObject({ job_id: job.id, aspect: '16:9', model_label: 'Nano Banana Pro', ingredients: [] });
+    expect(ext.of('job.assign')[0]!.job).toMatchObject({ job_id: job.id, aspect: '16:9', model_label: 'Nano Banana 3', ingredients: [] });
     expect(await getJob(env.app, job.id)).toMatchObject({ project_id: project.id, status: 'CLAIMED' });
   });
 
@@ -400,8 +415,27 @@ describe('jobs written without the job repository', () => {
       .run(uuid(77), JSON.stringify({ project_id: project.id }), now, now);
     const ext = await connect('ext-1');
     await vi.waitFor(() => expect(ext.of('job.assign')).toHaveLength(1));
-    expect(ext.of('job.assign')[0]!.job).toMatchObject({ job_id: uuid(77), aspect: '16:9', model_label: 'Nano Banana Pro', ingredients: [] });
+    expect(ext.of('job.assign')[0]!.job).toMatchObject({ job_id: uuid(77), aspect: '16:9', model_label: 'Nano Banana 3', ingredients: [] });
     expect(await getJob(env.app, uuid(77))).toMatchObject({ project_id: project.id, status: 'CLAIMED' });
+  });
+
+  it('sends a job the fallbacks of its model, and notes the one Flow made it with', async () => {
+    const now = new Date().toISOString();
+    env.app.db
+      .prepare(
+        `INSERT INTO provider_job (id, provider, kind, driver, status, prompt, orientation, extra, created_at, updated_at)
+         VALUES (?, 'flow', 'image', 'click', 'QUEUED', 'An old poster', 'HORIZONTAL', ?, ?, ?)`,
+      )
+      .run(uuid(78), JSON.stringify({ project_id: project.id, model_label: 'Nano Banana Pro' }), now, now);
+    const ext = await connect('ext-1');
+    await vi.waitFor(() => expect(ext.of('job.assign')).toHaveLength(1));
+    expect(ext.of('job.assign')[0]!.job).toMatchObject({ model_label: 'Nano Banana Pro', model_fallbacks: ['Nano Banana 3', 'Nano Banana 2.1'] });
+    // This account offers neither Pro nor 3: the extension took 2.1 and says so in its intent.
+    await env.app.queue.receive(ext, { ...submitIntent(uuid(78)), model_label: 'Nano Banana 2.1' });
+    await vi.waitFor(() => expect(ext.of('job.submit_decision')).toEqual([expect.objectContaining({ allowed: true })]));
+    const job = await getJob(env.app, uuid(78));
+    expect(job.extra).toMatchObject({ model_used: 'Nano Banana 2.1' });
+    expect(job.progress_message).toBe('Flow does not offer "Nano Banana Pro"; made with "Nano Banana 2.1" instead');
   });
 });
 
@@ -553,6 +587,19 @@ describe('releasing work the extension stopped', () => {
     }
   });
 
+  it('shows why the extension is still waiting for a Flow tab on the job, and changes nothing else', async () => {
+    const [job] = await queueReferences('click', [entity('Pip').id]);
+    const ext = await connect('ext-1');
+    await vi.waitFor(() => expect(ext.of('job.assign')).toHaveLength(1));
+    const reason = 'tab 7 is loading, not complete; waiting for it to finish loading';
+    await env.app.queue.receive(ext, { type: 'work.waiting', job_id: job!.id, batch_id: null, reason });
+    expect(await getJob(env.app, job!.id)).toMatchObject({ status: 'CLAIMED', progress_message: `waiting for the Flow tab: ${reason}` });
+    // Another unit's diagnostics are ignored.
+    await env.app.queue.receive(ext, { type: 'work.waiting', job_id: 'someone-else', batch_id: null, reason: 'x' });
+    expect((await getJob(env.app, job!.id)).progress_message).toBe(`waiting for the Flow tab: ${reason}`);
+    expect(ext.of('job.assign')).toHaveLength(1);
+  });
+
   it('a Flow tab closed before the submit intent puts the job back in the queue and assigns it again', async () => {
     const [job] = await queueReferences('click', [entity('Pip').id]);
     const ext = await connect('ext-1');
@@ -682,6 +729,32 @@ describe('releasing work the extension stopped', () => {
     }
   });
 
+  it('fails an unsubmitted job that stalls on its third claim instead of queueing it forever', async () => {
+    await env.cleanup();
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+    try {
+      env = await createQueueTestEnv({ job_timeout_s: 60 });
+      ({ project, entities } = await seedProject(env.app));
+      const [job] = await queueReferences('click', [entity('Pip').id]);
+      const ext = await connect('ext-1');
+      // The extension holds each claim (heartbeats) but its run never reports anything.
+      for (let claim = 1; claim <= 3; claim += 1) {
+        await vi.waitFor(() => expect(ext.of('job.assign')).toHaveLength(claim));
+        for (let t = 0; t < 4; t += 1) {
+          vi.advanceTimersByTime(120_000);
+          await env.app.queue.receive(ext, { type: 'heartbeat', job_id: job!.id, batch_id: null });
+        }
+      }
+      await vi.waitFor(async () => expect(await getJob(env.app, job!.id)).toMatchObject({ status: 'FAILED', error_code: 'TIMEOUT', retry_count: 3 }));
+      expect((await getJob(env.app, job!.id)).error_message).toContain('never moved forward');
+      expect(ext.of('abort')).toHaveLength(3);
+      expect(ext.of('job.assign')).toHaveLength(3);
+      expect((await status()).active).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('keeps the deadline a batch started with when agent_timeout_s is lowered while it waits', async () => {
     await env.cleanup();
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
@@ -792,7 +865,7 @@ describe('agent batch timeouts and ceilings', () => {
   });
 
   it('refuses a batch whose total cost is above max_credits_per_batch', async () => {
-    json(await env.app.inject({ method: 'PATCH', url: '/queue/config', payload: { credit_cost_estimates: { 'Nano Banana Pro': 3 }, max_credits_per_batch: 5 } }), 200);
+    json(await env.app.inject({ method: 'PATCH', url: '/queue/config', payload: { credit_cost_estimates: { 'Nano Banana 3': 3 }, max_credits_per_batch: 5 } }), 200);
     const { ext, batch } = await startBatch(['Pip waits', 'Pip sails']);
     await env.app.queue.receive(ext, { type: 'batch.send_intent', batch_id: batch.batch_id, visible_cost: null, known_media_ids: [] });
     expect(ext.of('batch.send_decision')[0]).toMatchObject({ allowed: false });

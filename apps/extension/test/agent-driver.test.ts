@@ -50,6 +50,9 @@ describe('agent driver', () => {
     const observed = host.of('batch.observed')[0]!;
     expect(observed.timed_out).toBe(false);
     expect(observed.agent_reply).toContain("I've generated all 3 images.");
+    // Only the agent's words: not the sidebar, not the message it was sent (its prompts could read as a reply).
+    expect(observed.agent_reply).not.toContain('All media');
+    expect(observed.agent_reply).not.toContain('Generate exactly');
     const byPrompt = Object.fromEntries(observed.items.map((m) => [m.prompt ?? 'none', m]));
     expect(Object.keys(byPrompt).sort()).toEqual(['A lighthouse at night', 'Pip waits on the pier', 'none']);
     expect(byPrompt['Pip waits on the pier']).toMatchObject({ ingredient_count: 1, width: 768, height: 1376 });
@@ -103,6 +106,70 @@ describe('agent driver', () => {
     const observed = host.of('batch.observed')[0]!;
     expect(observed.timed_out).toBe(true);
     expect(observed.items).toHaveLength(2);
+  });
+
+  it('ends the wait on Flow Agent saying "Generated the … image" even when a result is missing', async () => {
+    flow.behaviour.agentSkip = [2];
+    flow.behaviour.agentReply = 'spark Generated the 16:9 image of the calm mountain lake at golden hour with Nano Banana 3.';
+    await runAgentBatch(page, host, batch());
+    const observed = host.of('batch.observed')[0]!;
+    expect(observed.timed_out).toBe(false);
+    expect(observed.items).toHaveLength(2);
+  });
+
+  it('leaves the Characters list for All media before sending, so the new results are seen', async () => {
+    // After a character is saved Flow stays on its Characters list, which replaces the results grid.
+    const grid = flow.$('#grid');
+    const holder = grid.parentElement!;
+    grid.remove();
+    const list = document.createElement('button');
+    list.textContent = 'add New character';
+    const characters = document.createElement('button');
+    characters.setAttribute('aria-label', 'accessibility_new Characters');
+    characters.setAttribute('aria-current', 'page');
+    const all = document.createElement('button');
+    all.setAttribute('aria-label', 'dashboard All media');
+    let pressed = 0;
+    all.addEventListener('click', () => {
+      pressed += 1;
+      list.remove();
+      characters.removeAttribute('aria-current');
+      all.setAttribute('aria-current', 'page');
+      holder.append(grid);
+    });
+    document.body.prepend(all, characters, list);
+
+    await runAgentBatch(page, host, batch());
+    expect(pressed).toBe(1);
+    const observed = host.of('batch.observed')[0]!;
+    expect(observed.timed_out).toBe(false);
+    expect(observed.items).toHaveLength(3);
+  });
+
+  it('does not press All media when it is already showing', async () => {
+    const all = document.createElement('button');
+    all.setAttribute('aria-label', 'dashboard All media');
+    all.setAttribute('aria-current', 'page');
+    const characters = document.createElement('button');
+    characters.setAttribute('aria-label', 'accessibility_new Characters');
+    let pressed = 0;
+    all.addEventListener('click', () => (pressed += 1));
+    document.body.prepend(all, characters);
+    await runAgentBatch(page, host, batch());
+    expect(pressed).toBe(0);
+    expect(host.of('batch.observed')[0]?.timed_out).toBe(false);
+  });
+
+  it('reads the agent in the composer from its reply line only (seen 11/12)', () => {
+    document.body.insertAdjacentHTML(
+      'beforeend',
+      `<flow-creative-agent-prompt-box><div class="compact-layout agent-card">
+        <div aria-live="polite" class="reply"><p>Generated the 9:16 image of Suong Mai Lake with Nano Banana 3.</p></div>
+        <button>right_panel_open Use side panel</button>
+        <div role="textbox" contenteditable="true" aria-label="What’s next?"></div>
+      </div></flow-creative-agent-prompt-box>`,
+    );
+    expect(page.agentPanelText()).toBe('Generated the 9:16 image of Suong Mai Lake with Nano Banana 3.');
   });
 
   it('reconciles by observing without sending again', async () => {

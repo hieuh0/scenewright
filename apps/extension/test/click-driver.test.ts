@@ -43,6 +43,71 @@ function spec(over: Partial<ClickJobSpec> = {}): ClickJobSpec {
 }
 
 describe('click driver', () => {
+  it('picks the wanted model when Flow offers it, else its fallback, and names the one used', async () => {
+    await runClickJob(page, host, spec({ model_label: 'Nano Banana 3', model_fallbacks: ['Nano Banana 2.1'] }));
+    expect(host.of('job.submit_intent')[0]).toMatchObject({ model_label: 'Nano Banana 3' });
+
+    // Flow drops the model (as it dropped Nano Banana Pro, 10/12): the fallback runs instead.
+    flow = new FakeFlow(document, [PIP, MIRA]);
+    host = new TestHost(flow);
+    page = new FlowPage(document, labelsFor('en'), host.clock);
+    [...flow.$('#models').querySelectorAll('button')].find((b) => b.textContent === 'Nano Banana 3')!.remove();
+    await runClickJob(page, host, spec({ model_label: 'Nano Banana 3', model_fallbacks: ['Nano Banana 2.1'] }));
+    expect(host.of('job.failed')).toEqual([]);
+    expect(host.of('job.submit_intent')[0]).toMatchObject({ model_label: 'Nano Banana 2.1' });
+  });
+
+  it('waits for the edit page to draw its prompt box before preparing an image edit', async () => {
+    flow.behaviour.detailComposerLateMs = 3000;
+    await runClickJob(
+      page,
+      host,
+      spec({ kind: 'edit_image', prompt: 'Move the camera to the side of the dock', ingredients: [], source: { name: 'scene 1', title: PIP.title, media_id: PIP.id } }),
+    );
+    expect(host.of('job.failed')).toEqual([]);
+    expect(host.events).toContain('submit_intent');
+    expect(flow.submissions[0]?.prompt).toBe('Move the camera to the side of the dock');
+  });
+
+  it('presses Edit on a detail page that shows no prompt box, then edits the image', async () => {
+    flow.behaviour.detailEditButton = true;
+    await runClickJob(
+      page,
+      host,
+      spec({ kind: 'edit_image', prompt: 'Move the camera to the side of the dock', ingredients: [], source: { name: 'scene 1', title: PIP.title, media_id: PIP.id } }),
+    );
+    expect(host.of('job.failed')).toEqual([]);
+    expect(flow.log).toContain('detail-edit');
+    expect(flow.submissions[0]?.prompt).toBe('Move the camera to the side of the dock');
+    // Flow closes the edit box instead of clearing it: that is an accepted submit, and the result is taken.
+    expect(host.of('job.submitted')[0]).toMatchObject({ accepted: true });
+    expect(host.of('job.downloaded')).toHaveLength(1);
+  });
+
+  it('closes an asset picker a stopped run left open, whose Characters tab is not the sidebar (seen 11/12)', async () => {
+    const all = document.createElement('button');
+    all.setAttribute('aria-label', 'dashboard All media');
+    let pressed = 0;
+    all.addEventListener('click', () => (pressed += 1));
+    document.body.prepend(all);
+    // The run was cancelled while typing a mention: a draft ending in "@", the picker open on Characters.
+    flow.$('#box').textContent = 'Medium two-shot of @';
+    flow.$('#box').dispatchEvent(new Event('input'));
+    flow.$('#tab-chars').click();
+    expect(flow.$('#picker').hidden).toBe(false);
+
+    await runClickJob(page, host, spec());
+    expect(host.of('job.failed')).toEqual([]);
+    expect(pressed).toBe(0);
+    expect(flow.submissions[0]?.prompt).toBe('Pip and Mira shake hands on the pier');
+  });
+
+  it('fails before any submit when neither the model nor a fallback is offered', async () => {
+    await runClickJob(page, host, spec({ model_label: 'Nano Banana Pro' }));
+    expect(host.of('job.failed')[0]).toMatchObject({ code: 'PREPARE_FAILED', message: 'Model "Nano Banana Pro" not offered' });
+    expect(host.events).not.toContain('submit_intent');
+  });
+
   it('turns Flow Agent off, prepares the composer, records the intent, clicks once and downloads the new top card', async () => {
     flow.$('#agent-toggle').click(); // the agent panel was left open
     flow.log.length = 0;
@@ -189,6 +254,141 @@ describe('click driver', () => {
     expect(host.of('job.downloaded')).toHaveLength(1);
   });
 
+  const firstFrame = (start: { title: string; media_id: string }) =>
+    spec({
+      kind: 'i2v',
+      prompt: 'Hoa points at the lake',
+      model_label: 'Omni 1.2 Flash',
+      ingredients: [],
+      video: { mode: 'first_frame', duration_s: 8, resolution: '720p', start: { name: 'scene 1', ...start }, end: null },
+    });
+
+  /** Scene 2's image is an edit of scene 1's: Flow shows them as one stack, under the source's title, as the edit. */
+  function editStack(): { source: Media; edit: Media } {
+    flow = new FakeFlow(document, [{ ...PIP, title: 'Hoa and Hung sitting together' }, MIRA]);
+    host = new TestHost(flow);
+    page = new FlowPage(document, labelsFor('en'), host.clock);
+    flow.behaviour.tileLayout = true;
+    flow.behaviour.stacks = true;
+    const source = flow.media[0]!;
+    const edit = flow.add({ prompt: 'Transform this image', title: source.title, width: 768, height: 1376, ingredients: 0 });
+    source.under = edit.id;
+    flow.redrawGrid();
+    return { source, edit };
+  }
+
+  it('selects an edited-away start frame in its stack\'s History, then picks it by title', async () => {
+    const { source, edit } = editStack();
+    expect(document.querySelector(`[data-media-id="${source.id}"]`)).toBeNull();
+    await runClickJob(page, host, firstFrame({ title: source.title, media_id: source.id }));
+    expect(host.of('job.failed')).toEqual([]);
+    expect(flow.opened).toContain(edit.id);
+    expect(flow.log).toContain(`version:${source.id}`);
+    expect(flow.framed).toEqual([source.id]); // not the edit, which carries the same title
+    expect(flow.submissions[0]?.attached).toEqual([`start:${source.title}`]);
+  });
+
+  it('edits a source image again after its first edit hid it in the stack', async () => {
+    const { source, edit } = editStack();
+    expect(document.querySelector(`[data-media-id="${source.id}"]`)).toBeNull();
+    await runClickJob(
+      page,
+      host,
+      spec({ kind: 'edit_image', prompt: 'Keep their positions', ingredients: [], source: { name: 'scene 1', title: source.title, media_id: source.id } }),
+    );
+    expect(host.of('job.failed')).toEqual([]);
+    expect(flow.opened).toContain(edit.id);
+    expect(flow.log).toContain(`version:${source.id}`);
+    // The edit page is the source's (opened after its version was selected), not the earlier edit's.
+    expect(flow.opened.slice(flow.opened.indexOf(edit.id) + 1)).toContain(source.id);
+    expect(flow.submissions[0]?.prompt).toBe('Keep their positions');
+  });
+
+  /** A redone image keeps its prompt's title: two separate results, one title (seen 11/12). */
+  function sameTitles(): { wrong: Media; right: Media } {
+    flow = new FakeFlow(document, [{ ...PIP, title: 'Lam Thuy Lake diorama view' }, { ...MIRA, title: 'Lam Thuy Lake diorama view' }]);
+    host = new TestHost(flow);
+    page = new FlowPage(document, labelsFor('en'), host.clock);
+    flow.behaviour.tileLayout = true;
+    flow.redrawGrid();
+    return { wrong: flow.media[0]!, right: flow.media[1]! };
+  }
+
+  it('runs a scene into its CONTINUATION: start and end are two versions of one stack', async () => {
+    const { source, edit } = editStack();
+    await runClickJob(
+      page,
+      host,
+      spec({
+        kind: 'i2v',
+        prompt: 'Hoa points at the lake, then they turn to each other',
+        model_label: 'Omni 1.2 Flash', // the frames work the same on Veo 3.1 - Lite (seen 11/12)
+        ingredients: [],
+        video: {
+          mode: 'first_last',
+          duration_s: 8,
+          resolution: '720p',
+          start: { name: 'scene 1', title: source.title, media_id: source.id },
+          end: { name: 'scene 2', title: edit.title, media_id: edit.id },
+        },
+      }),
+    );
+    expect(host.of('job.failed')).toEqual([]);
+    // The picker only ever lists the version the stack shows: start first, then the end's version.
+    expect(flow.framed).toEqual([source.id, edit.id]);
+    expect(flow.log.filter((entry) => entry.startsWith('version:'))).toEqual([`version:${source.id}`, `version:${edit.id}`]);
+    expect(flow.submissions[0]?.attached).toEqual([`start:${source.title}`, `end:${edit.title}`]);
+  });
+
+  it('attaches a stack-hidden scene image as an ingredient of a reference video', async () => {
+    const { source, edit } = editStack();
+    await runClickJob(
+      page,
+      host,
+      spec({
+        kind: 'r2v',
+        prompt: 'Hoa points at the lake',
+        model_label: 'Omni 1.2 Flash',
+        ingredients: [{ name: 'scene 1', title: source.title, media_id: source.id }],
+        video: { mode: 'reference', duration_s: 8, resolution: '720p', start: null, end: null },
+      }),
+    );
+    expect(host.of('job.failed')).toEqual([]);
+    expect(flow.log).toContain(`version:${source.id}`);
+    expect(flow.ingredientIds).toEqual([source.id]); // not the edit, which the stack showed before
+    expect(flow.ingredientIds).not.toContain(edit.id);
+  });
+
+  it('picks the frame by its picture when two images share its title', async () => {
+    const { right } = sameTitles();
+    await runClickJob(page, host, firstFrame({ title: right.title, media_id: right.id }));
+    expect(host.of('job.failed')).toEqual([]);
+    expect(flow.framed).toEqual([right.id]);
+  });
+
+  it('closes the frame picker when a frame cannot be attached, so the next job can start', async () => {
+    await runClickJob(page, host, firstFrame({ title: 'Nobody here', media_id: PIP.id })); // on the grid, but no such title
+    expect(host.of('job.failed')[0]).toMatchObject({ code: 'ASSET_NOT_FOUND' });
+    expect(flow.$('#picker').hidden).toBe(true);
+  });
+
+  it('closes a frame picker left open by an earlier run, which ignores an Escape sent to the page', async () => {
+    flow.$('[aria-label="crop_free Frames"]').click();
+    flow.$('#slot-start').click();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(flow.$('#picker').hidden).toBe(false); // as seen live
+    await runClickJob(page, host, spec());
+    expect(host.of('job.failed')).toEqual([]);
+  });
+
+  it('picks a start frame the grid already shows without opening anything', async () => {
+    const { edit } = editStack();
+    await runClickJob(page, host, firstFrame({ title: edit.title, media_id: edit.id }));
+    expect(host.of('job.failed')).toEqual([]);
+    expect(flow.opened).not.toContain(edit.id);
+    expect(flow.framed).toEqual([edit.id]);
+  });
+
   it('sets up a Veo 3.1 - Lite video, which has no resolution or length control and makes 8 s', async () => {
     const veo = document.createElement('button');
     veo.setAttribute('role', 'menuitem');
@@ -310,6 +510,18 @@ describe('FlowPage', () => {
     expect(page.onDetailPage()).toBe(editId);
     expect(page.detailMediaId()).toBe(tileId);
     expect(page.readDetail([]).media_id).toBe(tileId);
+  });
+
+  it.each([
+    [['1K Original size (1K)', '2K Upscaled', '4K Upscaled'], '1K Original size (1K)'],
+    [['2K Original size', '4K Upscaled'], '2K Original size'],
+    [['2K Upscaled', '4K Upscaled'], '2K Upscaled'],
+  ])('picks the original size from the download menu %j, else the first size offered', async (sizes, picked) => {
+    const card = flow.add({ prompt: 'A lighthouse at dusk', title: 'Lighthouse', width: 768, height: 1376, ingredients: 0 });
+    flow.downloadSizes = sizes;
+    await page.startDownload(card.id, 'image');
+    expect(flow.downloads).toEqual([card.id]);
+    expect(flow.pickedSizes).toEqual([picked]);
   });
 
   it('downloads a grid tile without a menu button from its detail page', async () => {

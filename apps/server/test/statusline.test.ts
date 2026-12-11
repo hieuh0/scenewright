@@ -30,6 +30,13 @@ const CLAUDE_JSON = JSON.stringify({
   rate_limits: { five_hour: { used_percentage: 18 }, seven_day: { used_percentage: 67.2 } },
 });
 
+/**
+ * This block checks what the line shows, not how fast: under a full parallel test run one request can
+ * take longer than the statusline's own 800 ms budget and the line would read empty. Speed is checked
+ * by "reports down quickly" below.
+ */
+const CONTENT_TIMEOUT_MS = 10_000;
+
 describe('statusline against a live server', () => {
   let app: FastifyInstance;
   let base: string;
@@ -57,7 +64,7 @@ describe('statusline against a live server', () => {
     }
     json(await app.inject({ method: 'PUT', url: '/active-project', payload: { project_id: project.id } }), 200);
 
-    const running = plain(scenewrightSegment(await collect(base)));
+    const running = plain(scenewrightSegment(await collect(base, fetch, CONTENT_TIMEOUT_MS)));
     expect(running).toContain('ext:✗');
     expect(running).toContain('Operation Hormu ');
     expect(running).toContain('H 3sc img:2 vid:0');
@@ -65,7 +72,7 @@ describe('statusline against a live server', () => {
     expect(running).not.toContain('PAUSED');
 
     json(await app.inject({ method: 'POST', url: '/queue/pause', payload: { detail: 'checking Flow' } }), 200);
-    const paused = plain(scenewrightSegment(await collect(base)));
+    const paused = plain(scenewrightSegment(await collect(base, fetch, CONTENT_TIMEOUT_MS)));
     expect(paused).toContain('⏸ PAUSED (user: checking Flow)');
   });
 });

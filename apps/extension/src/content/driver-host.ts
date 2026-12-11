@@ -60,6 +60,9 @@ export async function ensureProjectGrid(page: FlowPage, projectUrl: string): Pro
   // A tab that was just (re)loaded may not have rendered yet: wait, by looking only, for the prompt box.
   await page.waitFor(() => page.restriction() !== null || page.hasComposer(), 20_000, 500);
   await page.backToGrid(projectUrl);
+  // A run that was stopped while typing a mention can leave the asset picker open over the page.
+  if (!(await page.closePicker())) throw new FlowUiError('An asset picker is open and did not close');
+  await page.showAllMedia();
 }
 
 /** Map an exception from a driver step to a failure code, or null when nothing should be reported. */

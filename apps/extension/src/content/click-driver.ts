@@ -43,6 +43,7 @@ async function applySettings(run: JobRun): Promise<{ cost: number | null; label:
   if (VIDEO_KINDS.has(spec.kind) && !video) throw new FlowUiError('Video job without video settings');
   await page.openSettings();
   let cost: number | null;
+  let label = spec.model_label;
   try {
     const { labels } = page;
     if (video) {
@@ -55,7 +56,8 @@ async function applySettings(run: JobRun): Promise<{ cost: number | null; label:
     await page.chooseAspect(spec.aspect);
     await page.choose(labels.singleOutput, 'One output');
     // The model first: it decides the lengths the length slider offers.
-    if (spec.model_label) await page.chooseModel(spec.model_label);
+    // Flow may no longer offer the wanted model: its fallbacks, in order, take its place.
+    if (spec.model_label) label = await page.chooseModel([spec.model_label, ...(spec.model_fallbacks ?? [])]);
     if (video) {
       // Veo 3.1 - Lite offers neither (seen 04/12): one resolution and a fixed 8 s, checked below.
       if (page.offers('[role="radio"]', labels.resolution[video.resolution])) {
@@ -73,13 +75,13 @@ async function applySettings(run: JobRun): Promise<{ cost: number | null; label:
   // The settings button summarises the settings, e.g. "Video · 720p · 6s crop_9_16 x1" (seen 04/12).
   // It names the model only in older layouts; the length must show before anything is paid for.
   const summary = page.modelLabel();
-  if (spec.model_label && /Nano Banana|Veo|Omni|Imagen/i.test(summary) && !summary.includes(spec.model_label)) {
-    throw new FlowUiError(`Model is "${summary}", expected "${spec.model_label}"`);
+  if (label && /Nano Banana|Veo|Omni|Imagen/i.test(summary) && !summary.includes(label)) {
+    throw new FlowUiError(`Model is "${summary}", expected "${label}"`);
   }
   if (video && /\d+s\b/.test(summary) && !new RegExp(`(^|\\D)${video.duration_s}s\\b`).test(summary)) {
     throw new FlowUiError(`Settings show "${summary}", expected a length of ${video.duration_s}s`);
   }
-  return { cost, label: spec.model_label };
+  return { cost, label };
 }
 
 /** Flow characters the prompt mentions as `@<name>`: typed as mention chips, not attached as ingredients. */
@@ -92,13 +94,22 @@ async function attachInputs(run: JobRun): Promise<void> {
   const inPrompt = new Set(mentioned(spec));
   if (spec.kind === 'i2v') {
     if (!spec.video?.start) throw new FlowUiError('Image-to-video job without a start frame');
-    await page.attachFrame('start', spec.video.start.title);
-    if (spec.video.end) await page.attachFrame('end', spec.video.end.title);
+    const { start, end } = spec.video;
+    await page.attachFrame('start', start.title, start.media_id);
+    if (!end) return;
+    // Flow lists an edit stack once, as the version its History selects (seen 11/12), so a scene and its
+    // CONTINUATION are never both in the picker. An attached frame stays while the page visits a detail
+    // page and comes back (seen 11/12): select the end's version only now, then attach it.
+    if (end.media_id) await page.showVersion(end.media_id, end.title, spec.flow_project_url);
+    await page.attachFrame('end', end.title, end.media_id);
     return;
   }
   for (const ingredient of spec.ingredients) {
     if (ingredient.character && inPrompt.has(ingredient.title)) continue; // its mention attaches it
-    await page.attachIngredient(ingredient.title, ingredient.character === true);
+    // An image the picker does not list (a hidden version of an edit stack) is selected first; what is
+    // already attached stays meanwhile (seen 11/12 for frames). A no-op for an image the grid shows.
+    if (!ingredient.character && ingredient.media_id) await page.showVersion(ingredient.media_id, ingredient.title, spec.flow_project_url);
+    await page.attachIngredient(ingredient.title, ingredient.character === true, ingredient.media_id);
   }
 }
 
@@ -251,7 +262,15 @@ export async function runClickJob(page: FlowPage, host: DriverHost, spec: ClickJ
     const failures = page.failureTexts();
     if (spec.kind === 'edit_image') {
       if (!spec.source?.media_id) throw new FlowUiError('Edit job without a source image');
+      // A source edited before is a stack version the grid does not show: make its stack show it first.
+      await page.showVersion(spec.source.media_id, spec.source.title, spec.flow_project_url);
       await page.openDetail(spec.source.media_id);
+      await page.openEditComposer();
+    } else if (spec.kind === 'i2v' && spec.video?.start?.media_id) {
+      // An edited-away start frame is listed in the picker only once its stack shows it; the end
+      // frame's version is selected after the start is attached (attachInputs).
+      const { start } = spec.video;
+      if (start.media_id) await page.showVersion(start.media_id, start.title, spec.flow_project_url);
     }
     await page.clearComposer();
     const settings = spec.kind === 'edit_image' ? { cost: page.visibleCost(), label: spec.model_label } : await applySettings(run);
@@ -280,6 +299,8 @@ export async function runClickJob(page: FlowPage, host: DriverHost, spec: ClickJ
       return;
     }
     const accepted = await page.waitFor(() => {
+      // An image edit closes its prompt box once Flow takes it (seen 11/12); everything else clears it.
+      if (spec.kind === 'edit_image' && page.onDetailPage() !== null && !page.hasComposer()) return true;
       try {
         return page.composerText() === '';
       } catch {

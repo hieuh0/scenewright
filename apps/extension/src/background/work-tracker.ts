@@ -14,13 +14,24 @@ export interface TrackedTab {
 
 /** What the tracker needs from Chrome and the server link; tests pass fakes. */
 export interface WorkTrackerDeps {
-  /** The Flow tab for this project URL (any Flow tab when null). */
-  findTab(url: string | null): Promise<TrackedTab | undefined>;
+  /** The Flow tab showing this project (or Flow's home page) URL. */
+  findTab(url: string): Promise<TrackedTab | undefined>;
   sendToTab(tabId: number, request: BackgroundRequest): Promise<unknown>;
+  /** Reload a tab (it then loads this build's content script). */
+  reloadTab(tabId: number): Promise<void>;
+  /** Open `url` in a new tab shown in front of its window; its id, or undefined when Chrome refused. */
+  openTab(url: string): Promise<number | undefined>;
   /** Fire-and-forget message to the server; false when the link is down. */
   sendToServer(message: ExtensionMessage): boolean;
   setBadge(text: string, color: string, title: string): Promise<void>;
+  /** Milliseconds now; tests pass a fake clock. */
+  now?: () => number;
 }
+
+/** Work not handed to a Flow tab this long after its last attempt gets the next recovery step. */
+export const STUCK_MS = 45_000;
+/** Reloads of the project tab the watchdog tries before it opens a fresh tab for the project. */
+const WATCHDOG_RELOADS = 2;
 
 interface Work {
   message: RunnableMessage;
@@ -29,12 +40,24 @@ interface Work {
   /** The content script document that accepted the work, once known. */
   doc: string | null;
   delivering: boolean;
+  /** A Flow tab became ready while a hand-over attempt was running: try once more when it ends. */
+  retry: boolean;
   /**
    * The latest document that started in the bound tab while the work was
    * being handed over. If it is not the one that took the work, the tab
    * reloaded under the hand-over and the run is already gone.
    */
   announced: string | null;
+  /** Tabs already reloaded for this work because they had no content script; each is reloaded once. */
+  reloaded: Set<number>;
+  /** For work that starts on Flow's home page: the tab opened for it, once open. */
+  opened: number | null;
+  /** That tab's content script has announced itself, so the work can be handed to it. */
+  openedReady: boolean;
+  /** When the current attempt to hand the work over started (null once a tab took it). */
+  waitingSince: number | null;
+  /** Recovery steps the watchdog took for this work (reloads, then a fresh tab). */
+  recoveries: number;
 }
 
 /** Driver messages that end the unit they name. */
@@ -65,11 +88,11 @@ function endsUnit(held: RunnableMessage, message: ExtensionMessage): boolean {
   return (message.type === 'job.submitted' || message.type === 'batch.sent') && !message.accepted;
 }
 
-function projectUrl(message: RunnableMessage): string | null {
+function projectUrl(message: RunnableMessage): string {
   if (message.type === 'job.assign' || message.type === 'job.reconcile') return message.job.flow_project_url;
   if (message.type === 'batch.assign' || message.type === 'batch.reconcile') return message.batch.flow_project_url;
   if (message.type === 'jobs.collect') return message.collect.flow_project_url;
-  return null;
+  return message.flow_project_url; // batch.download
 }
 
 const isRunResponse = (value: unknown): value is RunResponse =>
@@ -86,7 +109,6 @@ const isRunResponse = (value: unknown): value is RunResponse =>
  */
 export class WorkTracker {
   private work: Work | null = null;
-  private lastProjectUrl: string | null = null;
 
   constructor(private readonly deps: WorkTrackerDeps) {}
 
@@ -109,8 +131,71 @@ export class WorkTracker {
 
   /** New work from the server replaces whatever was held, and goes to the Flow tab. */
   assign(message: RunnableMessage): Promise<void> {
-    this.work = { message, tabId: null, doc: null, delivering: false, announced: null };
+    this.work = {
+      message,
+      tabId: null,
+      doc: null,
+      delivering: false,
+      retry: false,
+      announced: null,
+      reloaded: new Set(),
+      opened: null,
+      openedReady: false,
+      waitingSince: this.now(),
+      recoveries: 0,
+    };
     return this.deliver();
+  }
+
+  private now(): number {
+    return (this.deps.now ?? Date.now)();
+  }
+
+  /**
+   * Show on the badge, and tell the server, why the work is not in a tab yet. The server logs it and
+   * puts it on the work's jobs, so a hand-over that stalls says why instead of going quiet.
+   */
+  private async waiting(work: Work, badge: string, detail = badge): Promise<void> {
+    this.deps.sendToServer({ type: 'work.waiting', ...unitIds(work.message), reason: detail.slice(0, 300) });
+    await this.deps.setBadge('OPEN', '#e37400', badge);
+  }
+
+  /**
+   * Called on every heartbeat. Work that no tab has taken for STUCK_MS (its tab never got a
+   * content script, its reload stalled, or the hand-over never answered) is recovered without
+   * anyone's help: the project tab is reloaded again, and then a fresh tab is opened for the
+   * project. Nothing was submitted for such work, so starting it over in a new document is safe;
+   * a reload also ends any run of the old document.
+   */
+  async tick(): Promise<void> {
+    const work = this.work;
+    if (!work || work.doc !== null || work.waitingSince === null) return;
+    if (this.now() - work.waitingSince < STUCK_MS) return;
+    const url = projectUrl(work.message);
+    if (url === FLOW_ORIGIN) return; // a project being made has its own tab and timeout
+    work.waitingSince = this.now();
+    work.delivering = false;
+    work.tabId = null;
+    if (work.recoveries < WATCHDOG_RELOADS) {
+      const tab = work.opened ?? (await this.deps.findTab(url))?.id;
+      if (this.work !== work) return;
+      work.recoveries += 1;
+      if (tab !== undefined) {
+        await this.waiting(work, 'Reloading the Flow tab so Scenewright can reach it', `no tab took the work for ${Math.round(STUCK_MS / 1000)} s; reloading tab ${tab} (recovery ${work.recoveries})`);
+        await this.deps.reloadTab(tab).catch(() => undefined);
+        return;
+      }
+    }
+    if (work.recoveries === WATCHDOG_RELOADS) {
+      work.recoveries += 1;
+      await this.waiting(work, 'Opening a fresh Flow tab for the project', `no tab took the work after ${WATCHDOG_RELOADS} reloads; opening a fresh tab for ${url}`);
+      const opened = await this.deps.openTab(url);
+      if (this.work !== work) return;
+      work.opened = opened ?? null;
+      work.openedReady = false;
+      return;
+    }
+    await this.waiting(work, 'Scenewright could not reach a Flow tab; reload the Flow project tab', `recovery exhausted: no tab took the work, even a fresh one for ${url}`);
   }
 
   /** Forget the work only if it is the named unit. */
@@ -147,20 +232,47 @@ export class WorkTracker {
   /** Hand the work to the content script of its Flow project tab (waits for the tab if needed). */
   async deliver(): Promise<void> {
     const work = this.work;
-    if (!work || work.delivering || work.tabId !== null) return;
+    if (!work || work.tabId !== null) return;
+    if (work.delivering) {
+      // A load-complete or content-ready that lands during an attempt (which may have seen the tab
+      // still loading) must not be lost: nothing else would hand the work over.
+      work.retry = true;
+      return;
+    }
     work.delivering = true;
+    work.retry = false;
     try {
-      // Work that starts on Flow's home page (making a project) names no project: every Flow
-      // tab would match, so it goes to the tab of the last project worked in, or any Flow tab.
       const own = projectUrl(work.message);
-      const url = own === FLOW_ORIGIN ? this.lastProjectUrl : (own ?? this.lastProjectUrl);
-      if (own !== FLOW_ORIGIN) this.lastProjectUrl = url;
-      let tab = await this.deps.findTab(url);
-      // That project's tab may be gone or moved on (a project made just before): any Flow tab will do.
-      if (own === FLOW_ORIGIN && url !== null && tab === undefined) tab = await this.deps.findTab(null);
+      let tab: TrackedTab | undefined;
+      if (own === FLOW_ORIGIN) {
+        // Work that starts on Flow's home page (making a project) gets a tab of its own, opened
+        // in front for it: a fresh page with this build's content script, shown, so neither a
+        // stale tab nor a hidden one's slowed timers get in its way. The project it makes opens
+        // in that tab, where the project's later work finds it by its URL.
+        if (work.opened === null) {
+          const opened = await this.deps.openTab(FLOW_ORIGIN);
+          if (this.work !== work) return;
+          if (opened === undefined) {
+            await this.waiting(work, "Open Flow's home page so Scenewright can make the project", 'Chrome did not open a tab on Flow home');
+            return;
+          }
+          work.opened = opened;
+        }
+        // Its content script announces itself once the page has loaded (onContentReady).
+        if (!work.openedReady) return;
+        tab = { id: work.opened, status: 'complete', url: FLOW_ORIGIN };
+      } else {
+        // A fresh tab the watchdog opened for this work is used once its page is ready.
+        if (work.opened !== null && !work.openedReady) return;
+        tab = work.opened !== null ? { id: work.opened, status: 'complete', url: own } : await this.deps.findTab(own);
+      }
       if (this.work !== work) return;
       if (tab?.id === undefined || tab.status !== 'complete') {
-        await this.deps.setBadge('OPEN', '#e37400', 'Open the Flow project tab to continue');
+        await this.waiting(
+          work,
+          'Open the Flow project tab to continue',
+          tab?.id === undefined ? `no Flow tab shows ${own}` : `tab ${tab.id} is ${tab.status ?? 'in an unknown state'}, not complete; waiting for it to finish loading`,
+        );
         return;
       }
       work.tabId = tab.id;
@@ -169,14 +281,24 @@ export class WorkTracker {
       try {
         response = await this.deps.sendToTab(tab.id, { kind: 'run', message: work.message });
       } catch {
-        // No content script in that tab yet (it was open before the extension loaded).
-        // Unbind it, so that its reload (load complete or content script start) hands the work over.
+        // No content script in that tab yet (it was open before the extension loaded or
+        // reloaded). Unbind it, so that its reload (load complete or content script start)
+        // hands the work over. Nothing of this extension runs in it, so reloading it cuts
+        // off no run: do it once rather than hold the work until someone notices the badge.
         if (this.work === work && work.tabId === tab.id) work.tabId = null;
-        if (this.work === work) await this.deps.setBadge('OPEN', '#e37400', 'Reload the Flow tab so Scenewright can reach it');
+        if (this.work !== work) return;
+        if (!work.reloaded.has(tab.id)) {
+          work.reloaded.add(tab.id);
+          await this.waiting(work, 'Reloading the Flow tab so Scenewright can reach it', `tab ${tab.id} has no Scenewright content script; reloading it once`);
+          await this.deps.reloadTab(tab.id).catch(() => undefined);
+          return;
+        }
+        await this.waiting(work, 'Reload the Flow tab so Scenewright can reach it', `tab ${tab.id} still has no Scenewright content script after a reload; the watchdog takes over`);
         return;
       }
       if (this.work !== work || work.tabId !== tab.id) return;
       work.doc = isRunResponse(response) ? response.doc : null;
+      if (work.doc !== null) work.waitingSince = null;
       if (work.announced !== null && work.announced !== work.doc) {
         this.lost('tab_reloaded');
         return;
@@ -186,12 +308,13 @@ export class WorkTracker {
       await this.deps.setBadge('RUN', '#1a73e8', 'Scenewright is working in the Flow tab');
     } finally {
       work.delivering = false;
+      if (work.retry && this.work === work && work.tabId === null) void this.deliver();
     }
   }
 
   /** chrome.tabs.onRemoved */
   onTabRemoved(tabId: number): void {
-    if (this.work?.tabId === tabId) this.lost('tab_closed');
+    if (this.work?.tabId === tabId || (this.work?.opened === tabId && this.work.tabId === null)) this.lost('tab_closed');
   }
 
   /**
@@ -226,6 +349,7 @@ export class WorkTracker {
   onContentReady(tabId: number, doc: string): void {
     const work = this.work;
     if (!work) return;
+    if (work.opened === tabId) work.openedReady = true;
     if (work.tabId === tabId) {
       // Still handing the work over: compare with the document that takes it once the answer is in.
       if (work.delivering) {

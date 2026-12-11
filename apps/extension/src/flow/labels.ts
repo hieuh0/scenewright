@@ -27,6 +27,13 @@ export interface FlowLabels {
    * (seen 09/12).
    */
   agentPanelClose: RegExp;
+  /** Sidebar entry that shows every result of the project ("dashboard All media", seen 11/12). */
+  allMediaNav: RegExp;
+  /**
+   * Other sidebar sections that replace the results grid ("image Images", "accessibility_new Characters",
+   * "movie Scenes", seen 11/12). After a character is saved Flow stays on Characters, where no result tile shows.
+   */
+  sectionNav: RegExp;
   /** Settings radios. Seen 03/12 (names carry a Material icon word before the label). */
   mode: { image: RegExp; video: RegExp };
   videoMode: { frames: RegExp; ingredients: RegExp };
@@ -56,6 +63,12 @@ export interface FlowLabels {
   downloadMedia: RegExp;
   downloadImage: RegExp;
   downloadVideo: RegExp;
+  /**
+   * Any size option, taken when the menu has no "Original size" one: menus
+   * differ between account tiers and model releases (10/12 showed
+   * "1K Original size (1K)", "2K Upscaled", "4K Upscaled").
+   */
+  downloadAnySize: RegExp;
   /** Upload: "Add media menu" seen 03/12; the upload item is unverified. */
   addMedia: RegExp;
   uploadItem: RegExp;
@@ -68,6 +81,13 @@ export interface FlowLabels {
   ingredientImageAlt: string;
   /** Result links: /project/<project>/edit/<media uuid>. Seen 03/12. */
   editLink: RegExp;
+  /**
+   * The detail page's "Edit" button. Since 11/12 the page shows a toolbar (Select, Crop, Edit, Animate)
+   * and no prompt box until Edit is pressed.
+   */
+  detailEdit: RegExp;
+  /** The detail page's list of an image's versions; each version carries its media id (seen 11/12). */
+  historyRegion: RegExp;
   detailTitleSelector: string;
   /** Warnings that pause the whole queue (wording from Flow Kit's browser.js plus English). */
   restriction: { unusual_activity: RegExp; captcha: RegExp; extension_warning: RegExp };
@@ -156,6 +176,8 @@ const EN: FlowLabels = {
   agentToggle: /^Flow Agent$/,
   agentPanelMarker: /^Open session history$/,
   agentPanelClose: /^Close$/,
+  allMediaNav: /^(dashboard )?All media$/,
+  sectionNav: /^(image Images|accessibility_new Characters|movie Scenes)$/,
   mode: { image: /(^|\s)Image$/, video: /(^|\s)Video$/ },
   videoMode: { frames: /(^|\s)Frames$/, ingredients: /(^|\s)Ingredients$/ },
   aspect: { '9:16': /(^|\s)9:16$/, '16:9': /(^|\s)16:9$/ },
@@ -176,8 +198,9 @@ const EN: FlowLabels = {
   moreOptions: /^More options$/,
   download: /^Download$/,
   downloadMedia: /^Download media$/,
-  downloadImage: /^1K Original size$/,
+  downloadImage: /^\d+K Original size\b/i,
   downloadVideo: /Original size/i,
+  downloadAnySize: /^(\d+K|\d{3,4}p)\b/i,
   addMedia: /^Add media menu$/,
   uploadItem: /^(file_upload |upload )?Upload/i,
   uploadRights: {
@@ -186,6 +209,8 @@ const EN: FlowLabels = {
     dismiss: /^(\S+ )?(Cancel|Close|Back|No|Decline|Don['’]t agree)$/i,
   },
   ingredientImageAlt: 'Ingredient image',
+  detailEdit: /^(edit )?Edit$/,
+  historyRegion: /^History$/,
   editLink: /\/edit\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/,
   detailTitleSelector: 'h1, h2, [role="heading"]',
   restriction: {
@@ -196,7 +221,9 @@ const EN: FlowLabels = {
   },
   // A failed tile reads "warning Failed <reason>" (seen 08/12), the reason possibly Flow's unusual-activity notice.
   failure: /generation failed|failed to generate|could ?n['’]?t generate|unable to generate|violat|against our polic|policies|^failed$|unusual activity/i,
-  agentDone: /\b(I['’]ve|I have) (now )?(generated|created|finished)|\b(all|both) (\d+ |of the )?(images?|videos?) (are|have been) (generated|created|ready)|generated all/i,
+  // "Generated the 16:9 image of the calm mountain lake at golden hour with Nano Banana 3." seen 11/12.
+  agentDone:
+    /\b(I['’]ve|I have) (now )?(generated|created|finished)|\b(all|both) (\d+ |of the )?(images?|videos?) (are|have been) (generated|created|ready)|generated all|\b(generated|created) (the|both|your|an?|\d+) ([^.]*? )?(images?|videos?)\b/i,
   agentError: /something went wrong|an error occurred|(I can['’]?not|I can['’]t|I couldn['’]t|I was unable to|I'm unable to) (generate|create|complete|find)/i,
   creditCost: /(\d+)\s*credits?\b/i,
   outOfCredits: /You['’]re out of (Google )?Flow credits/i,

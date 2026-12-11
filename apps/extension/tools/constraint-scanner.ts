@@ -28,7 +28,8 @@ export const RULES = {
 } as const;
 type RuleId = keyof typeof RULES;
 
-const ALLOWED_PERMISSIONS = new Set(['debugger', 'downloads', 'notifications', 'storage']);
+// `alarms` only restarts a stopped service worker so it reconnects to the server; it reads nothing.
+const ALLOWED_PERMISSIONS = new Set(['alarms', 'debugger', 'downloads', 'notifications', 'storage']);
 const ALLOWED_HOSTS = new Set(['https://flow.google.com/*', 'http://127.0.0.1/*']);
 const ALLOWED_CDP = new Set(['Input.dispatchMouseEvent', 'Input.dispatchKeyEvent']);
 const CDP_METHOD =

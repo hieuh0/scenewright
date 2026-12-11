@@ -1,11 +1,10 @@
 /**
- * `scenewright pair-extension [<id>]`: the user confirms which Chrome
- * extension the server trusts. Until an extension is paired (or
- * SCENEWRIGHT_EXTENSION_ID is set), the server refuses every extension
- * socket, so another installed extension can never take over the queue.
+ * `scenewright pair-extension [<id>]`: optionally pin the server to one Chrome
+ * extension. Without a pin (or SCENEWRIGHT_EXTENSION_ID) any extension pairs
+ * itself on connect, one at a time; a pin refuses every other extension.
  */
 import type { Database } from 'better-sqlite3';
-import { isExtensionId, pinExtension, pinnedExtensionId, unpairedExtensionIds } from './repositories/extension-pin-repository.js';
+import { isExtensionId, pinExtension, pinnedExtensionId } from './repositories/extension-pin-repository.js';
 
 export interface PairExtensionDeps {
   db: Database;
@@ -17,7 +16,8 @@ export interface PairExtensionDeps {
 const USAGE = [
   'Usage: scenewright pair-extension [<extension id>]',
   '  Find the id on chrome://extensions (turn on Developer mode) under "Scenewright".',
-  '  No restart needed: the server reads the pairing on the next connection.',
+  '  Optional: without a pin, the Scenewright extension pairs itself when it connects.',
+  '  No restart needed: the server reads the pin on the next connection.',
 ].join('\n');
 
 export function runPairExtension(args: readonly string[], deps: PairExtensionDeps): number {
@@ -32,14 +32,7 @@ export function runPairExtension(args: readonly string[], deps: PairExtensionDep
       deps.out(`Paired extension: ${pinned}${deps.env.SCENEWRIGHT_EXTENSION_ID ? ' (from SCENEWRIGHT_EXTENSION_ID)' : ''}`);
       return 0;
     }
-    deps.out('Paired extension: none');
-    const seen = unpairedExtensionIds(deps.db);
-    if (seen.length > 0) {
-      // Any installed extension can try the socket, so these ids prove nothing.
-      deps.out('Extensions that tried to connect (UNVERIFIED: any installed extension can appear here):');
-      for (const id of seen) deps.out(`  ${id}`);
-      deps.out('Compare with the id chrome://extensions shows under "Scenewright" (Developer mode) and pair only that one.');
-    }
+    deps.out('Paired extension: none (any extension pairs itself on connect, one at a time)');
     deps.out(USAGE);
     return 0;
   }
@@ -48,7 +41,7 @@ export function runPairExtension(args: readonly string[], deps: PairExtensionDep
     return 2;
   }
   pinExtension(deps.db, id);
-  deps.out(`Paired the Scenewright extension ${id}. Other extensions are refused.`);
+  deps.out(`Pinned the Scenewright extension ${id}. Other extensions are refused.`);
   if (deps.env.SCENEWRIGHT_EXTENSION_ID && deps.env.SCENEWRIGHT_EXTENSION_ID !== id) {
     deps.out(`Note: SCENEWRIGHT_EXTENSION_ID=${deps.env.SCENEWRIGHT_EXTENSION_ID} is set and takes precedence over this pairing.`);
   }

@@ -2,7 +2,7 @@ import type { QueuePause } from '@scenewright/shared';
 import type { RunnableMessage } from '../runtime-messages.js';
 
 /** How the background stands with the local server, as the popup shows it. */
-export type Connection = 'connecting' | 'connected' | 'unreachable' | 'unpaired' | 'paired_elsewhere' | 'reconnecting';
+export type Connection = 'connecting' | 'connected' | 'unreachable' | 'unpaired' | 'paired_elsewhere' | 'duplicate' | 'reconnecting';
 
 /** What the work in hand is, in words a person reads. */
 export interface WorkSummary {

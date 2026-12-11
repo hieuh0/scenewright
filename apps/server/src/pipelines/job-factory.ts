@@ -28,6 +28,8 @@ export interface Skipped {
 export interface QueuedResult {
   queued: QueueJob[];
   skipped: Skipped[];
+  /** Queued items that will run but probably not as intended; each says why. */
+  warnings?: Skipped[];
 }
 
 /** Create the `request` row a pipeline step answers to, then its queue job. */
@@ -149,7 +151,8 @@ export function findEntityByName(entities: Entity[], name: string): Entity | und
  * Characters tab, so look and voice carry over), otherwise its reference image
  * by Flow title. Fails
  * with a readable reason when a name is unknown, has no reference in Flow yet,
- * or has a title shared with another entity (Flow Agent could pick the wrong one).
+ * or, for Flow Agent (no `characters`), has a title shared with another entity: Flow Agent picks by
+ * title only, while the click driver picks a reference by its picture (its media id).
  */
 export function resolveReferences(
   db: Database,
@@ -170,8 +173,11 @@ export function resolveReferences(
       continue;
     }
     const asset = referenceAssetFor(db, projectId, entity.id);
+    if (!asset?.title && !options.characters && getFlowCharacter(db, projectId, entity.id)) {
+      return { ok: false, reason: `"${entity.name}" is a Flow character with no reference image; Flow Agent cannot attach a Flow character, use driver "click"` };
+    }
     if (!asset?.title) return { ok: false, reason: `"${entity.name}" has no reference image in Flow yet` };
-    if (asset.flag === 'duplicate_title') {
+    if (asset.flag === 'duplicate_title' && !options.characters) {
       return { ok: false, reason: `the Flow title of "${entity.name}"'s reference is not unique; rename it in Flow and PATCH /flow-assets/${asset.id}` };
     }
     if (!refs.some((ref) => ref.media_id === asset.media_id)) {

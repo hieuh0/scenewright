@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
-import type { ServerMessage } from '@scenewright/shared';
+import type { QueueStatus, ServerMessage } from '@scenewright/shared';
 import { buildApp } from '../src/app.js';
 import { isLoopbackHost } from '../src/http/host-guard.js';
 import { runPairExtension } from '../src/pair-extension-cli.js';
-import { pinExtension, pinnedExtensionId, unpairedExtensionIds } from '../src/repositories/extension-pin-repository.js';
+import { pinExtension, pinnedExtensionId } from '../src/repositories/extension-pin-repository.js';
 import { createQueueTestEnv, type QueueTestEnv } from './queue-helpers.js';
 
 const PAIRED = 'a'.repeat(32);
@@ -60,6 +60,8 @@ describe('cross-origin writes', () => {
     expect((await pause({ origin: 'https://evil.example' })).statusCode).toBe(403);
     expect((await pause({ origin: 'http://localhost:5173' })).statusCode).toBe(403);
     expect((await pause({ origin: 'null' })).statusCode).toBe(403);
+    // A pinned id refuses other extensions; without a pin any extension may write.
+    pinExtension(env.app.db, PAIRED);
     expect((await pause({ origin: origin(OTHER) })).statusCode).toBe(403);
     expect((await env.app.inject({ method: 'POST', url: '/selfcheck', headers: { origin: 'https://evil.example' } })).statusCode).toBe(403);
     expect(okJson<{ pause: { paused: boolean } }>(await env.app.inject({ method: 'GET', url: '/queue' })).pause.paused).toBe(false);
@@ -124,51 +126,51 @@ describe('extension pairing', () => {
     return { socket, closed };
   }
 
-  it('trusts no extension until the user pairs one, and lists seen ids only as unverified', async () => {
+  async function queueStatus(): Promise<QueueStatus> {
+    return okJson<QueueStatus>(await env!.app.inject({ method: 'GET', url: '/queue' }));
+  }
+
+  it('lets an extension pair itself when none is pinned', async () => {
     const url = await listen();
-    expect(await refusedStatus(url, { origin: origin(PAIRED) })).toBe(403);
-    expect(await refusedStatus(url, { origin: origin(OTHER) })).toBe(403);
-    expect(unpairedExtensionIds(env!.app.db)).toEqual([OTHER, PAIRED]);
-
-    const out: string[] = [];
-    const deps = { db: env!.app.db, env: {}, out: (l: string) => out.push(l), err: (l: string) => out.push(l) };
-    expect(runPairExtension([], deps)).toBe(0);
-    const listing = out.join('\n');
-    expect(listing).toContain('UNVERIFIED');
-    expect(listing).toContain(PAIRED);
-    expect(listing).toContain('chrome://extensions');
-    // No ready-to-run command naming a seen id: the user picks the id from chrome://extensions.
-    expect(listing).not.toMatch(/pair-extension [a-p]{32}/);
-    expect(runPairExtension(['not-an-id'], deps)).toBe(2);
-    expect(runPairExtension([PAIRED], deps)).toBe(0);
-    expect(pinnedExtensionId(env!.app.db, {})).toBe(PAIRED);
-
     await open(url, PAIRED);
-    await vi.waitFor(async () => expect(okJson<{ extension_connected: boolean }>(await env!.app.inject({ method: 'GET', url: '/queue' })).extension_connected).toBe(true));
-  });
+    await vi.waitFor(async () => expect((await queueStatus()).extension_connected).toBe(true));
+    expect(pinnedExtensionId(env!.app.db, {})).toBeNull();
 
-  it('records and suggests no refused id once an extension is paired', async () => {
-    const url = await listen();
-    pinExtension(env!.app.db, PAIRED);
-    expect(await refusedStatus(url, { origin: origin(OTHER) })).toBe(403);
-    expect(unpairedExtensionIds(env!.app.db)).toEqual([]);
     const out: string[] = [];
     expect(runPairExtension([], { db: env!.app.db, env: {}, out: (l) => out.push(l), err: (l) => out.push(l) })).toBe(0);
-    expect(out).toEqual([`Paired extension: ${PAIRED}`]);
+    expect(out[0]).toContain('pairs itself');
   });
 
-  it('tells an extension whether it is paired, without recording the id', async () => {
+  it('refuses a second extension while one is connected and reports the conflict until the first leaves', async () => {
+    const url = await listen();
+    const first = await open(url, PAIRED);
+    await vi.waitFor(async () => expect((await queueStatus()).extension_connected).toBe(true));
+    expect((await queueStatus()).extension_conflict).toBeNull();
+
+    expect(await refusedStatus(url, { origin: origin(OTHER) })).toBe(409);
+    expect((await queueStatus()).extension_conflict).toMatchObject({ connected_id: PAIRED, refused_id: OTHER });
+    const pairing = (id: string) => env!.app.inject({ method: 'GET', url: `/extension/pairing?id=${id}` });
+    expect(okJson(await pairing(OTHER))).toEqual({ paired: true, trusted: true, connected_elsewhere: true });
+    expect(okJson(await pairing(PAIRED))).toEqual({ paired: true, trusted: true, connected_elsewhere: false });
+
+    // The user turns the first one off: the conflict ends and the other one may connect.
+    first.socket.close();
+    await vi.waitFor(async () => expect((await queueStatus()).extension_conflict).toBeNull());
+    await open(url, OTHER);
+    await vi.waitFor(async () => expect((await queueStatus()).extension_connected).toBe(true));
+  });
+
+  it('tells an extension whether a pin accepts it, without recording the id', async () => {
     env = await createQueueTestEnv();
     const status = (id: string) => env!.app.inject({ method: 'GET', url: `/extension/pairing?id=${id}` });
-    expect(okJson(await status(PAIRED))).toEqual({ paired: false, trusted: false });
-    expect(unpairedExtensionIds(env.app.db)).toEqual([]);
+    expect(okJson(await status(PAIRED))).toEqual({ paired: true, trusted: true, connected_elsewhere: false });
     pinExtension(env.app.db, PAIRED);
-    expect(okJson(await status(PAIRED))).toEqual({ paired: true, trusted: true });
-    expect(okJson(await status(OTHER))).toEqual({ paired: true, trusted: false });
+    expect(okJson(await status(PAIRED))).toEqual({ paired: true, trusted: true, connected_elsewhere: false });
+    expect(okJson(await status(OTHER))).toEqual({ paired: true, trusted: false, connected_elsewhere: false });
     expect((await status('nope')).statusCode).toBe(400);
   });
 
-  it('refuses web pages, other extensions and foreign Host headers', async () => {
+  it('refuses web pages, extensions other than a pinned one, and foreign Host headers', async () => {
     const url = await listen();
     pinExtension(env!.app.db, PAIRED);
     expect(await refusedStatus(url, { origin: 'https://evil.example' })).toBe(403);

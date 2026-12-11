@@ -50,6 +50,12 @@ describe('popup view', () => {
     }
   });
 
+  it('asks the user to turn one off when another Scenewright extension holds the server', () => {
+    const view = viewFor(status({ connection: 'duplicate' }));
+    expect(view).toMatchObject({ tone: 'danger', pill: 'Conflict', command: null, flow: null, dashboard: true });
+    expect(view.body).toContain('chrome://extensions');
+  });
+
   it('says how to start the server when nothing answers on the port', () => {
     const view = viewFor(status({ connection: 'unreachable', port: 9000 }));
     expect(view).toMatchObject({ tone: 'off', pill: 'Offline', dashboard: false });
