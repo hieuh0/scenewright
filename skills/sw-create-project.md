@@ -232,6 +232,8 @@ Dust cloud erupts from gravel. Camera positioned low, 30 meters from impact poin
 JSA blue buildings visible in far background, guard towers on both sides.
 ```
 
+**Never name a side for a character in a CONTINUATION prompt** ("the girl on the left"). Which side each character lands on in the parent image is decided only when that image is generated, so a side written in advance swaps them about half the time (11/12: swapped in two runs). Write `each character stays on the same side of the frame as in this image (do not swap them)` instead, and identify characters by their look ("the boy in the straw hat"), never by position.
+
 Key principles:
 1. **Describe what you want** — not what the previous scene was
 2. **Specify camera** — angle, distance, position (the most important factor for visual change)

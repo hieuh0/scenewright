@@ -214,7 +214,7 @@ Only files the database points to (and that have a media extension) are served.
 
 ## 16. Extension WebSocket
 
-`GET /ws/extension` (WebSocket upgrade) — **only** the paired Scenewright extension
+`GET /ws/extension` (WebSocket upgrade) — **only** a Chrome extension, one at a time (it pairs itself; a pinned id refuses others)
 (checked via the `Origin` header = `chrome-extension://<id>`); every other origin is
 rejected with `403`. Messages are JSON, at most 1 MiB.
 
@@ -224,7 +224,7 @@ in [`flow-job.ts`](../packages/shared/src/flow-job.ts). Summary:
 | Direction | Message types |
 |---|---|
 | Server → extension | `welcome`, `job.assign`, `job.reconcile`, `job.submit_decision`, `batch.assign`, `batch.reconcile`, `batch.send_decision`, `batch.download`, `jobs.collect`, `queue.paused`, `queue.resumed`, `extension.reload`, `abort` |
-| Extension → server | `hello`, `heartbeat`, `work.lost`, `job.submit_intent`, `job.submitted`, `job.status`, `job.downloaded`, `job.uploaded`, `job.character_saved`, `job.character_discarded`, `job.flow_project_created`, `job.voice_result`, `job.failed`, `batch.send_intent`, `batch.sent`, `batch.observed`, `batch.done`, `batch.failed`, `collect.done`, `warning` |
+| Extension → server | `hello`, `keepalive`, `heartbeat`, `work.waiting`, `work.lost`, `job.submit_intent`, `job.submitted`, `job.status`, `job.downloaded`, `job.uploaded`, `job.character_saved`, `job.character_discarded`, `job.flow_project_created`, `job.voice_result`, `job.failed`, `batch.send_intent`, `batch.sent`, `batch.observed`, `batch.done`, `batch.failed`, `collect.done`, `warning` |
 
 How these messages work together is described in
 [project-workflow.md §4](project-workflow.md#4-job-lifecycle).

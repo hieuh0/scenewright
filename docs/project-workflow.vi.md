@@ -9,6 +9,9 @@ an toàn, và quy trình phát triển mã nguồn. Chi tiết từng route nằ
 [api-reference.vi.md](api-reference.vi.md),
 [api-reference-flow.vi.md](api-reference-flow.vi.md) và
 [api-reference-post-production.vi.md](api-reference-post-production.vi.md).
+Agent sửa code tạo project, nhân vật, ảnh cảnh hoặc video: đọc
+[generation-workflow.md](generation-workflow.md) trước. Tool AI và app gọi API: nạp
+[ai-api-guide.md](ai-api-guide.md).
 
 ## 1. Ý tưởng cốt lõi
 
@@ -94,7 +97,7 @@ flowchart TD
 
 | # | Bước | Skill | Route chính |
 |---|---|---|---|
-| 0 | Khởi động server, mở Chrome có extension, pair một lần | `sw-doctor` | `scenewright pair-extension <id>`, `GET /queue`, `scenewright selfcheck` |
+| 0 | Khởi động server, mở Chrome có extension (tự pair) | `sw-doctor` | `GET /queue`, `scenewright selfcheck` |
 | 1 | Kiểm chứng dữ kiện, viết kịch bản | `sw-research`, `sw-scriptwriter` | — |
 | 2 | Tạo project (kèm entity), video, scene; đặt active project | `sw-create-project` | `POST /projects`, `POST /projects/:id/videos`, `POST /videos/:id/scenes`, `PUT /active-project` |
 | 3 | Liên kết project Flow (tạo tay rồi `PUT`, hoặc để extension tạo bằng `POST`) | `sw-create-project` | `PUT` / `POST /projects/:id/flow-project` |
@@ -140,8 +143,10 @@ không khớp được miệng: dùng cho cảnh B-roll, hành động, cảnh n
   entity trong `character_names`; `CONTINUATION` cần ảnh cảnh cha **đã có trên Flow**.
 - **Video** `first_frame` cần ảnh cảnh (sinh ra hoặc upload); `first_last`/`chain` cần thêm ảnh cảnh kế.
 - **Phim cuối** cần clip cục bộ của **mọi** cảnh theo hướng đã chọn.
-- Tiêu đề asset trên Flow phải **duy nhất**, vì extension đính kèm ảnh theo tiêu đề.
-  Khi trùng: đổi tên trong Flow rồi `PATCH /flow-assets/:id`.
+- Flow có thể đặt trùng tiêu đề (ảnh làm lại giữ tiêu đề theo prompt). Extension chọn ảnh mà
+  Scenewright đã ghi nhận theo chính hình ảnh, nên trùng tiêu đề không sao. Chỉ ảnh không có media id
+  bị trùng tiêu đề mới cần đổi tên trong Flow rồi `PATCH /flow-assets/:id`. Cảnh nối (chain) có ảnh
+  đầu là một ảnh và ảnh cuối là bản sửa của nó vẫn chạy được: driver chọn từng phiên bản trước khi gắn.
 - Pipeline không báo lỗi khi thiếu điều kiện: nó trả cảnh/entity đó trong
   `skipped[]` kèm `reason`. Luôn đọc `skipped`.
 
@@ -225,6 +230,8 @@ Các bước chính:
 |---|---|---|
 | Tab Flow bị đóng/reload/điều hướng | Extension gửi `work.lost`. Việc chưa có ý định submit quay lại hàng đợi; việc đã có thì chỉ được **đối soát** | Mở lại tab project |
 | Mất kết nối extension giữa chừng | Lease hết hạn; job đã submit được giao lại dạng `job.reconcile` | Không cần làm gì |
+| Extension giữ job nhưng không có tiến độ nào (không tab Flow nào nhận việc) | Sau thời gian chờ của driver cộng 5 phút, job được nhả ra. Extension tự xử lý trước: tải lại tab Flow ngay, sau 45 giây nếu vẫn chưa tab nào nhận việc thì tải lại thêm hai lần, rồi mở một tab mới cho project. Job chưa submit mà kẹt tới lần nhận thứ 3 sẽ chuyển `FAILED` với `TIMEOUT` | Không cần làm gì trong lúc nó tự xử lý. Chỉ khi badge báo không với tới được tab Flow: tải lại tab project (đã đăng nhập), rồi `POST /jobs/:id/retry` |
+| Việc đang chờ tab Flow | Extension báo lý do (`work.waiting`): server ghi log và hiện `waiting for the Flow tab: <lý do>` trong `progress_message` của job (không có tab của project, tab đang tải, tab chưa có extension, hoặc một bước tự gỡ kẹt) | Xem `GET /jobs/:id`; chỉ cần làm gì khi lý do là `no Flow tab shows …` (mở project) hoặc `recovery exhausted` (tải lại tab). Danh sách lý do: [ai-api-guide.md](ai-api-guide.md#4-what-the-server-and-extension-do-for-you) |
 | Flow hiện "unusual activity", captcha, cảnh báo extension, lỗi Agent | Gửi `warning` → **cả hàng đợi dừng** (`pause.reason`) | Xử lý trên Flow rồi `POST /queue/resume {"confirm": true}` |
 | Job thất bại | Đánh `FAILED` với `error_code`. **Không tự retry** | `POST /jobs/:id/retry` hoặc `/reconcile` |
 | Có bản build extension mới trên đĩa | Khi hàng đợi rảnh, server gửi `extension.reload` | — |
@@ -236,8 +243,10 @@ Chẩn đoán: `/sw-doctor`, `scenewright selfcheck` (kiểm tra mọi control F
 
 - Server chỉ nghe `127.0.0.1` và từ chối `Host` lạ (chống DNS rebinding).
 - Lệnh ghi từ trình duyệt phải cùng origin (dashboard) hoặc từ origin được bật rõ ràng.
-- Chỉ **extension đã pair** mới mở được WebSocket hàng đợi và gửi kết quả self-check.
-  Pair bằng `scenewright pair-extension <id>` hoặc `SCENEWRIGHT_EXTENSION_ID=<id>`.
+- Chỉ extension Chrome mới mở được WebSocket hàng đợi và gửi kết quả self-check, mỗi lúc
+  một extension. Extension tự pair khi kết nối; extension thứ hai bị từ chối và được báo
+  là `extension_conflict` trong `GET /queue`. Muốn pin một id và từ chối mọi extension khác,
+  dùng `scenewright pair-extension <id>` hoặc `SCENEWRIGHT_EXTENSION_ID=<id>`.
 - `output_path` của publishing phải nằm trong thư mục output, không được bắt đầu bằng `-`.
 
 ## 6. Dữ liệu và thư mục
@@ -284,7 +293,7 @@ pnpm --filter @scenewright/dashboard dev
 ```
 
 Nạp extension: `chrome://extensions` → bật Developer mode → *Load unpacked* →
-chọn `apps/extension/dist` → chép id → `scenewright pair-extension <id>`.
+chọn `apps/extension/dist`. Extension tự pair khi kết nối.
 
 ### 7.2 Quy ước
 

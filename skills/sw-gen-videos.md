@@ -45,6 +45,8 @@ Lip-sync comes only from Flow: the mouth moves with the words when the video mod
 - **On-screen voices are Flow voices only.** Pick and save them on the entity (`flow_voice`, `voice_style`) and hear the real line before spending video credits: `POST /projects/<PID>/flow-voices/preview` (up to 120 characters; check Vietnamese pronunciation here). A cloned or external voice cannot be given to an on-screen speaker. A wrong word means regenerating the clip.
 - **Do not narrate dialogue scenes.** `/sw-concat-fit-narrator` trims a narrated scene to its narration and ducks the clip's sound to `sfx_volume` (0.3), which would bury the dialogue. A scene with no narration keeps its full length and its own sound.
 - **Keep the two voices apart in the script**: dialogue lines in `video_prompt`, narration in `narrator_text`, never both in one scene.
+- **Omni can still give a line the wrong voice.** On 11/12 the same two Flow characters spoke correctly in one scene, but in the next (a closer two-shot) the young man's line came out in a high voice twice, once spoken by the girl. What fixed it: strict turns (`First, only @A speaks ... while @B listens with his mouth closed. Then @A keeps her mouth closed while @B answers ...`), laughter only after the last line, and the voice stated on the character (`@B is an adult man and always speaks in a deep, low-pitched adult male voice, never a child's voice`; Negative: `child voice for the boy`). Chibi or young-looking characters invite this.
+- **Check every dialogue clip before the film**, because a wrong voice costs a regeneration: transcribe it (`whisper-cli -l vi`) to see each line and when it is spoken, and measure the speaker's voice in that time window. A male Flow voice has a pitch of about 100-180 Hz and a clear share of energy below 220 Hz (about 8-13 % on 11/12); a female voice sits about 230-350 Hz with almost none below 220 Hz. Regenerate a clip whose speaker does not match the character's `flow_voice` gender (`GET /flow-voices`).
 
 ## Step 0: Detect orientation
 
@@ -91,7 +93,7 @@ The answer (HTTP 202) is `{"queued": [jobs], "skipped": [{"id", "reason"}]}`. Sk
 | `reference mode needs at least one reference image` | `reference` with no refs and no scene image |
 | `unknown entity ...` / `... has no reference image in Flow yet` / `... is not unique ...` | `reference` mode reference problems (see `/sw-gen-refs`) |
 | `scene has no video prompt` | No `video_prompt` and no `prompt` |
-| `the Flow title "<title>" (<name>) is shared with another image in the project; ...` | Two Flow images share a title: rename one in Flow, then `PATCH /flow-assets/<id>` with its new title |
+| `the Flow title "<title>" (<name>) is shared with another image in the project; ...` | An image without a media id shares its title: rename one in Flow, then `PATCH /flow-assets/<id>` with its new title |
 
 The prompt sent is `video_prompt`, otherwise `prompt` (clear a field with `null`: an empty string does not fall back).
 

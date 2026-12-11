@@ -94,7 +94,7 @@ Code: [`apps/server/src/pipelines/`](../apps/server/src/pipelines/). Mọi route
 Sinh ảnh tham chiếu cho entity. `location` ra khung ngang, còn lại khung dọc.
 
 ```json
-{ "driver": "agent", "entity_ids": ["e_1", "e_2"], "force": false, "model_label": "Nano Banana Pro" }
+{ "driver": "agent", "entity_ids": ["e_1", "e_2"], "force": false, "model_label": "Nano Banana 3" }
 ```
 
 | Trường | Mặc định | Ghi chú |
@@ -111,7 +111,7 @@ character; it needs no reference image`, `a reference image is already queued`,
 ### `POST /videos/:id/scene-images`
 
 ```json
-{ "orientation": "VERTICAL", "driver": "agent", "scene_ids": ["s_1"], "force": false, "model_label": "NANO_BANANA_PRO" }
+{ "orientation": "VERTICAL", "scene_ids": ["s_1"], "force": false, "model_label": "NANO_BANANA_3" }
 ```
 
 `orientation` bắt buộc. Scene `ROOT`/`INSERT` được sinh kèm ảnh tham chiếu của
@@ -119,6 +119,13 @@ entity trong `character_names`; scene `CONTINUATION` thành job `click` chỉnh 
 ảnh cảnh cha (bị bỏ qua với lý do `parent scene image is not in Flow yet` nếu cha
 chưa có ảnh). Khi entity đã có Flow character, driver `click` đính kèm character
 (ngoại hình + giọng) thay cho ảnh tham chiếu.
+
+`driver` không bắt buộc. Bỏ trống thì mỗi scene tự chọn: `click` khi scene có Flow character
+(entity có character trong `character_names`, hoặc prompt có `@<tên>` của một character), còn lại
+`agent`. Flow Agent gắn tham chiếu theo tiêu đề ảnh và không gắn được Flow character, nên khi ghi
+rõ `"driver": "agent"` thì scene như vậy cần ảnh tham chiếu của entity; không có thì bị bỏ qua với
+lý do `"<Name>" is a Flow character with no reference image; Flow Agent cannot attach a Flow
+character, use driver "click"`.
 
 ### `POST /videos/:id/scene-videos`
 
@@ -148,6 +155,12 @@ Prompt lấy theo thứ tự `video_prompt` → `prompt` (với `first_last` ưu
 thành mention của Flow. Lý do bỏ qua: `scene image is not in Flow yet`,
 `next scene image is not in Flow yet`, `a video is already queued`,
 `scene has no video prompt`, tiêu đề Flow trùng lặp...
+
+Kết quả còn có `warnings` (`[{ "id", "reason" }]`): cảnh đã vào hàng đợi nhưng nhiều khả năng
+không ra như ý. Hiện có một trường hợp: model là `Veo 3.1 - Lite`, prompt mention một Flow
+character có giọng, và có câu thoại (động từ nói như `says` hoặc câu trong ngoặc kép). Veo nói
+bằng giọng riêng nên lý do gợi ý `Omni 1.2 Flash`. Job vẫn được xếp hàng; huỷ bằng
+`POST /jobs/:id/cancel` nếu muốn đổi model.
 
 ### `POST /videos/:id/upscale`
 
@@ -373,7 +386,7 @@ cảnh báo của Flow. → `200 { "pause": QueuePause }`.
 
 ```json
 PATCH /queue/config
-{ "credit_cost_estimates": { "Nano Banana Pro": 0, "Veo 3.1 - Lite": 10 }, "max_in_flight": 2 }
+{ "credit_cost_estimates": { "Nano Banana 3": 0, "Veo 3.1 - Lite": 10 }, "max_in_flight": 2 }
 ```
 
 → `200 QueueConfig`.
@@ -469,8 +482,17 @@ Bản self-check mới nhất: `status` (`pending`, `done`, `expired`) và `resu
 | Route | Mô tả |
 |---|---|
 | `GET /selfcheck/next?wait_s=25` | Long-poll (0–30 s): yêu cầu đang chờ, hoặc `204` |
-| `POST /selfcheck/:id/result` | Chỉ extension đã pair (`403` nếu không). Body `{ "report": {...} , "error": null }` — đúng một trong hai |
-| `GET /extension/pairing?id=<32 ký tự a-p>` | `200 { "paired": true, "trusted": false }` — có extension nào đã pair chưa, và có phải id này không |
+| `POST /selfcheck/:id/result` | Chỉ extension (`403` với trang web, hoặc với extension khác khi đã pin một id). Body `{ "report": {...} , "error": null }` — đúng một trong hai |
+| `GET /extension/pairing?id=<32 ký tự a-p>` | `200 { "paired": true, "trusted": true, "connected_elsewhere": false }` — `trusted` chỉ false khi đã pin một id khác; `connected_elsewhere` là true khi extension khác đang giữ socket hàng đợi |
+
+Pair là tự động: khi chưa pin id nào, extension kết nối tới sẽ tự pair. Hàng
+đợi chỉ nhận **một extension mỗi lúc**. Extension thứ hai (Chrome profile khác,
+hoặc một bản unpacked thứ hai) bị từ chối với `409`, badge của nó hiện `2X`, và
+`GET /queue` báo `extension_conflict: { connected_id, refused_id, at }`
+(dashboard hiện màu đỏ) cho đến khi người dùng tắt một trong hai ở
+`chrome://extensions`. `scenewright pair-extension <id>` hoặc
+`SCENEWRIGHT_EXTENSION_ID=<id>` là tùy chọn: nó pin server vào id đó và từ chối
+mọi extension khác.
 
 CLI: `scenewright selfcheck [--project <id>] [--json]`,
-`scenewright pair-extension <id>`.
+`scenewright pair-extension [<id>]`.
